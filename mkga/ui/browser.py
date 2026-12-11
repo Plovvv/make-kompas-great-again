@@ -89,6 +89,27 @@ def resolve_service(name: str) -> str | None:
     return None
 
 
+def _main_thread_stack(limit: int = 8) -> str:
+    """Где сейчас главный поток (последние кадры Python): для сообщения сторожа о зависании.
+
+    Только кадры Python: если главный поток стоит в mainloop, значит, время уходит внутри Tk/Windows
+    (раскладка, перерисовка, модальный цикл перетаскивания рамки), а не в коде MKGA.
+    """
+    import sys
+    import threading
+    frame = sys._current_frames().get(threading.main_thread().ident)
+    if frame is None:
+        return ""
+    import os
+    frames = [f for f in traceback.extract_stack(frame)
+              if f.name not in ("_main_thread_stack", "_on_stall")]
+    ours = [f for f in frames
+            if any(part in f.filename.replace(os.sep, "/") for part in ("/mkga/", "/mods/", "mkga_"))]
+    picked = (ours or frames[-3:])[-limit:]
+    text = "".join(traceback.format_list(picked))
+    return "\nГлавный поток сейчас здесь:\n" + text.rstrip()
+
+
 class _WidgetTab:
     """Обёртка над голым виджетом, если runner вернул его без TabMod."""
 
@@ -440,6 +461,7 @@ class BrowserApp:
     def _on_stall(self, owner: str | None) -> None:
         if self._closing:
             return
+        where = _main_thread_stack()
         if owner:
             tab = None
             for model_window in self.model.windows:
@@ -447,9 +469,9 @@ class BrowserApp:
                 if tab is not None:
                     break
             who = f"{display_title(tab)} ({owner})" if tab is not None else owner
-            self.log(f"Сторож: интерфейс не отвечает, COM-поток занят вкладкой {who}.", tag="error")
+            self.log(f"Сторож: интерфейс не отвечает, COM-поток занят вкладкой {who}.{where}", tag="error")
         else:
-            self.log("Сторож: интерфейс не отвечает, COM-поток свободен.", tag="error")
+            self.log(f"Сторож: интерфейс не отвечает, COM-поток свободен.{where}", tag="error")
 
     def log(self, text: str, tag: str = "") -> None:
         window = self.main_window or next(iter(self.windows.values()), None)

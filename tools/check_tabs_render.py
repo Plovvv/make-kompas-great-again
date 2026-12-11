@@ -139,6 +139,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     win = app.main_window
     root = win.root
+    # Сторож как в настоящем хабе: зависание главного потока больше 2 с печатается сразу, со стеком
+    from mkga.ui.browser import _main_thread_stack
+    stalls: list[str] = []
+
+    def on_stall(owner):
+        text = f"СТОРОЖ: интерфейс не отвечает (COM: {owner or 'свободен'}){_main_thread_stack(12)}"
+        stalls.append(text)
+        print(text, flush=True)
+
+    app._on_stall = on_stall
+    app.start_watchdog()
     root.geometry("+40+40")
     settle(root, 1.5)
     start_res = gui_resources()
@@ -242,7 +253,9 @@ def main(argv: list[str] | None = None) -> int:
         root.destroy()
     except Exception:  # noqa: BLE001
         pass
-    summary = {"failures": failures, "steps": len(report), "gui_start": start_res, "gui_end": end_res,
+    if app.watchdog is not None:
+        app.watchdog.stop()
+    summary = {"stalls": len(stalls), "failures": failures, "steps": len(report), "gui_start": start_res, "gui_end": end_res,
                "out": str(out)}
     (out / "report.json").write_text(json.dumps({"summary": summary, "steps": report}, ensure_ascii=False, indent=1),
                                      encoding="utf-8")
