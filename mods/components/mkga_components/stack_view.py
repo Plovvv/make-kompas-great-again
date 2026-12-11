@@ -59,15 +59,17 @@ def draw(canvas, theme, parts: list[dict] | None, message: str = "", error: bool
             sd = part["shank_d"] * scale / 2
             canvas.create_rectangle(cx - sd, sy(part["bottom"]), cx + sd, sy(part["bottom"] - part["shank_len"]),
                                     fill=fills[i], outline=p.accent)
-    line_h = t.font_small.metrics("linespace") + t.px(2)
-    label_y = float("inf")                                      # подписи снизу вверх, не налезают друг на друга
+    free_y = float("inf")                                       # подписи снизу вверх; в узком окне они в 2 строки
     for i, part in enumerate(parts):
         y1, y2 = sy(part["bottom"] + part["height"]), sy(part["bottom"])
         half = part["width"] * scale / 2
         width = t.px(2) if part.get("seat") else 1
         canvas.create_rectangle(cx - half, y1, cx + half, y2, fill=fills[i], outline=p.accent, width=width)
-        label_y = min((y1 + y2) / 2, label_y)
         text = part["label"] + ("  (на плоскости)" if part.get("seat") and len(parts) > 1 else "")
-        canvas.create_line(cx + half, (y1 + y2) / 2, label_x - t.px(4), label_y, fill=p.border_strong)
-        canvas.create_text(label_x, label_y, anchor="w", text=text, fill=p.text, width=text_w, font=t.font_small)
-        label_y -= line_h
+        mid = (y1 + y2) / 2
+        item = canvas.create_text(label_x, mid, anchor="w", text=text, fill=p.text, width=text_w, font=t.font_small)
+        top, bottom = canvas.bbox(item)[1], canvas.bbox(item)[3]
+        shift = min(0, free_y - bottom)
+        canvas.move(item, 0, shift)
+        canvas.create_line(cx + half, mid, label_x - t.px(4), mid + shift, fill=p.border_strong)
+        free_y = top + shift - t.px(2)

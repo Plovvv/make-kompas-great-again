@@ -783,7 +783,7 @@ class ComponentsWindow(WindowBase):
         std_box.columnconfigure(0, weight=1)
         std_box.rowconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
-        self._ed_std_tree = ttk.Treeview(std_box, show="tree", selectmode="browse", height=4)
+        self._ed_std_tree = ttk.Treeview(std_box, show="tree", selectmode="browse", height=3)
         self._ed_std_tree.grid(row=0, column=0, sticky="nsew")
         std_scroll = ttk.Scrollbar(std_box, orient="vertical", command=self._ed_std_tree.yview)
         std_scroll.grid(row=0, column=1, sticky="ns")
@@ -802,14 +802,14 @@ class ComponentsWindow(WindowBase):
         self._ed_length_box.grid(row=0, column=3, sticky="w", padx=(0, t.pad_small))
         ttk.Button(pick, text="Добавить", style="Card.TButton", command=self._ed_add_part).grid(row=0, column=4, sticky="w")
 
-        ttk.Label(frame, text="Детали набора, как в стопке: сверху верхняя деталь (винт), снизу та, что ложится на плоскость",
+        ttk.Label(frame, text="Детали набора, как в стопке: сверху верхняя деталь (винт), снизу нижняя",
                   style="Card.Muted.TLabel", wraplength=wrap, justify="left").grid(row=6, column=0, sticky="w")
         parts_box = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
         parts_box.grid(row=7, column=0, sticky="nsew", pady=(0, t.pad_small))
         parts_box.columnconfigure(0, weight=1)
         parts_box.rowconfigure(0, weight=1)
         frame.rowconfigure(7, weight=1)
-        self._ed_parts_tree = ttk.Treeview(parts_box, show="tree", selectmode="browse", height=3)
+        self._ed_parts_tree = ttk.Treeview(parts_box, show="tree", selectmode="browse", height=4)
         self._ed_parts_tree.grid(row=0, column=0, sticky="nsew")
         parts_scroll = ttk.Scrollbar(parts_box, orient="vertical", command=self._ed_parts_tree.yview)
         parts_scroll.grid(row=0, column=1, sticky="ns")
@@ -841,7 +841,7 @@ class ComponentsWindow(WindowBase):
                          "по стопке. Винт или болт в наборе только один.",
                   style="Card.Small.Muted.TLabel", wraplength=wrap, justify="left").grid(
             row=12, column=0, sticky="w", pady=(t.px(4), 0))
-        self._ed_error = ttk.Label(frame, textvariable=self._ed_error_var, style="Card.Small.TLabel",
+        self._ed_error = ttk.Label(frame, textvariable=self._ed_error_var, style="Card.Small.Muted.TLabel",
                                    foreground=t.palette.error, wraplength=wrap, justify="left")
         self._ed_error.grid(row=13, column=0, sticky="w", pady=(t.px(4), 0))
 
@@ -1259,7 +1259,7 @@ class ComponentsWindow(WindowBase):
                             style="Card.TCheckbutton", command=self._on_dim_edited).pack(side="left")
             ttk.Button(bottom, text="Сбросить", style="Card.Ghost.TButton", command=self._reset_all_dims
                        ).pack(side="right")
-            ttk.Label(self.dims_frame, textvariable=self.dims_error_var, style="Card.Small.TLabel",
+            ttk.Label(self.dims_frame, textvariable=self.dims_error_var, style="Card.Small.Muted.TLabel",
                       foreground=t.palette.error, wraplength=t.px(320), justify="left"
                       ).grid(row=n + 1, column=0, columnspan=4, sticky="w")
         self._update_dims_button()
