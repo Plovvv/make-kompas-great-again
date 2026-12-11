@@ -18,12 +18,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_ui import display_available
-
 try:
     from mkga.ui import browser
+    from mkga.ui.theme import enable_dpi_awareness
+    # Как настоящий хаб: процесс знает масштаб Windows до первого окна Tk, иначе при 200% Windows отдаёт
+    # тесту экран вдвое меньше (1440 вместо 2880) и растягивает окна сам.
+    enable_dpi_awareness()
 except ImportError:  # нет tkinter
     browser = None  # type: ignore[assignment]
+
+from tests.test_ui import display_available  # noqa: E402  после enable_dpi_awareness
 
 ROOT = Path(__file__).resolve().parent.parent
 TAB_MODS = ("components", "versions", "agent", "bom")
@@ -163,7 +167,9 @@ class _RealModsBase(unittest.TestCase):
         """Окно не в прокрутке, не шире экрана; видна ровно одна вкладка, и она занимает всю область содержимого."""
         win, root = self.win, self.root
         self.assertFalse(win.scrolling, f"{where}: страница в прокрутке")
-        self.assertLessEqual(root.winfo_width(), root.winfo_screenwidth(), f"{where}: окно шире экрана")
+        # экран подменён MKGA_FAKE_SCREEN: окно хаба считает размеры от него, а не от экрана Xvfb/раннера
+        screen_w = max(self.screen_size()[0], root.winfo_screenwidth())
+        self.assertLessEqual(root.winfo_width(), screen_w, f"{where}: окно шире экрана")
         root.update_idletasks()
         content_w, content_h = win.content.winfo_width(), win.content.winfo_height()
         shown = [key for key, frame in win.frames.items() if frame.winfo_manager()]
