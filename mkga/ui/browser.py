@@ -39,7 +39,8 @@ from ..tabs_model import (
 from . import mod_icon
 from .base import WindowBase
 from .home import HomePage
-from .hub_pages import HubPagesMixin
+from .hub_pages import HubPagesMixin, THEME_LABEL
+from .hub_update import HubUpdateMixin
 from .tabs import TabStrip
 from .theme import Palette, apply_theme, enable_dpi_awareness, palette_by_name, screen_size
 
@@ -190,6 +191,8 @@ class BrowserApp:
         home_state: dict | None = None,
         updates_text: str | None = None,
         start_watchdog: bool = True,
+        update_ops=None,
+        resume: bool = False,
     ):
         self.registry = registry
         self.mods_dir = Path(mods_dir)
@@ -208,6 +211,10 @@ class BrowserApp:
         self.open_in_tab = open_in_tab_fn
         self.log_file = LogFile(log_dir) if log_dir is not None else None
         self.updates_text = updates_text
+        self.update_ops = update_ops        # updater.UpdateOps в рабочем хабе; None: обновления выключены (тесты)
+        # resume: окно пересоздано в том же процессе (смена темы), вкладки продолжают работу как были
+        self.resume = bool(resume)
+        self.restart_requested = False
         self._start_watchdog = start_watchdog
         self._bundled_problems: list[str] = []
         if bundled is None:
@@ -485,6 +492,20 @@ class BrowserApp:
             self.log_file.write(text)
 
     # --- завершение ------------------------------------------------------------------------
+    def request_restart(self) -> None:
+        """Пересоздать окна хаба в этом же процессе (смена темы): run_browser поднимет хаб заново с тем же сервером.
+
+        Вкладки и их состояние сохраняются в файл вкладок и восстанавливаются как есть (незавершённая работа не
+        сбрасывается, в отличие от запуска после закрытия).
+        """
+        if self._closing or self.main_window is None:
+            return
+        self.restart_requested = True
+        try:
+            self.main_window.root.quit()
+        except tk.TclError:
+            pass
+
     def close(self) -> None:
         if self._closing:
             return
@@ -522,7 +543,7 @@ class BrowserApp:
             pass
 
 
-class BrowserWindow(HubPagesMixin, WindowBase):
+class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
     """Окно хаба-браузера: полоса вкладок, рамки содержимого, домашняя и служебные страницы."""
 
     def __init__(self, app: BrowserApp, window_id: str, *, root: tk.Misc | None = None,
@@ -541,8 +562,9 @@ class BrowserWindow(HubPagesMixin, WindowBase):
         self._remover = app.remover
         self._bundled = app.bundled
         self._bundled_problems = list(app._bundled_problems)
-        self._update_ops = None
+        self._update_ops = app.update_ops if main else None
         self._update_release = None
+        self.update_started = False
         self._mods_offered = False
         self._row_icons: dict[tuple, mod_icon.IconChoice] = {}
         self._history_checks: dict = {}
@@ -567,7 +589,7 @@ class BrowserWindow(HubPagesMixin, WindowBase):
         self._log_tab_id: str | None = None
         self._app_destroying = False
         self._pump_after = None
-        self.restore_mode = bool(getattr(app, "_restoring", False))
+        self.restore_mode = bool(getattr(app, "_restoring", False)) and not getattr(app, "resume", False)
 
         ctx = ModContext(mod_dir=self.mods_dir, data_dir=self.mods_dir.parent / "data" / "hub",
                          backups=app.store, mod_id="hub")
@@ -583,10 +605,14 @@ class BrowserWindow(HubPagesMixin, WindowBase):
         for problem in self._bundled_problems:
             self.log(problem, tag="error")
         self.register("catalog", self._on_catalog)
+        self.register("update_found", self._on_update_found)
+        self.register("update_prepared", self._on_update_prepared)
         self.register("mod_exit", self._on_mod_exit)
         self.register("history_checked", self._on_history_checked)
         self._build_browser()
         self.sync_tabs()
+        if self.main:
+            self._start_update_logic(None)
 
     def _init_toplevel(self, ctx: ModContext, title: str, root: tk.Misc, palette: Palette) -> None:
         """Поднять Toplevel-окно с теми же полями, что WindowBase создаёт для Tk."""
@@ -1044,7 +1070,49 @@ class BrowserWindow(HubPagesMixin, WindowBase):
             self.app.raise_window(self.app.main_window)  # type: ignore[arg-type]
 
     def _home_update(self) -> None:
-        self.open_service("catalog")
+        """Строка «Доступна версия» на главной: обновить хаб, если есть новая версия, иначе каталог модов."""
+        if self._update_release is not None:
+            self._update_clicked()
+        else:
+            self.open_service("catalog")
+
+    # --- обновление хаба (HubUpdateMixin) --------------------------------------------------
+    def _show_update(self, release) -> None:
+        from ..release_stage import label as stage_label
+        self._update_release = release
+        self.app.updates_text = f"Доступна версия хаба {stage_label(release.version)}: обновить"
+        self._refresh_update_widgets()
+
+    def _hide_update(self) -> None:
+        self._update_release = None
+        self.app.updates_text = None
+        self._refresh_update_widgets()
+
+    def _refresh_update_widgets(self) -> None:
+        try:
+            self.app_refresh_home()
+        except tk.TclError:
+            pass
+        refresh = getattr(self, "_refresh_update_box", None)
+        if callable(refresh):
+            refresh()
+
+    def app_refresh_home(self) -> None:
+        for window in list(self.app.windows.values()) or [self]:
+            window.refresh_home_pages()
+
+    def _close_for_update(self) -> None:
+        """Скрипт замены ждёт, пока процесс хаба закроется, и открывает новую версию."""
+        self.update_started = True
+        self.app.close()
+
+    def _set_theme_from_page(self, name: str) -> None:
+        """Сохранить тему и сразу применить: хаб пересоздаёт окна в этом же процессе, вкладки остаются."""
+        self.ctx.settings.set("theme", name)
+        self.theme_name = name
+        self.app.theme_name = name
+        self.log(f"Тема: {THEME_LABEL.get(name, name)}. Применяю…", tag="muted")
+        self.app.request_restart()
 
     def _home_pin(self, mod_id: str, pinned: bool) -> None:
         if pinned:
@@ -1466,33 +1534,48 @@ def run_browser(registry: str, mods_dir: str | Path, store: BackupStore | None =
     if isinstance(initial, dict) and isinstance(initial.get("windows"), list):
         installed = {m.id for m in list_installed(mods_dir)}
         model = TabsModel.from_dict(initial, installed=installed)
+    from .. import updater
     app: BrowserApp | None = None
+    first = True
     try:
-        app = BrowserApp(registry=registry, mods_dir=mods_dir, store=store, model=model,
-                         log_dir=default_log_dir())
-        app.server = server
-        app.start()
-        # До этого момента on_command=None: сервер копил команды, пока строилось окно.
-        # Назначаем обработчик после start, иначе команда потерялась бы без main_window.
-        server.on_command = app.on_server_command
-        if isinstance(initial, dict):
-            # initial["cmd"] проверялся acquire_or_forward только для передачи УЖЕ запущенному
-            # хабу; новый процесс выполняет команду сам.
-            mod_id = initial.get("mod") if initial.get("cmd") == "open_mod" else initial.get("open_mod")
-            if mod_id is None and not initial.get("cmd"):
-                mod_id = initial.get("mod")
-            if isinstance(mod_id, str) and mod_id:
-                title = initial.get("title")
-                if isinstance(title, str) and title:
-                    app.open_mod(mod_id, title)
-                else:
-                    app.open_mod(mod_id)
-        app.main_window.mainloop()  # type: ignore[union-attr]
+        while True:
+            # Смена темы: окна пересоздаются в этом же процессе с тем же сервером команд, вкладки читаются
+            # из файла вкладок, который только что сохранило закрытие (resume: работа во вкладках не сбрасывается).
+            app = BrowserApp(registry=registry, mods_dir=mods_dir, store=store, model=model if first else None,
+                             log_dir=default_log_dir(), update_ops=updater.UpdateOps(), resume=not first)
+            app.server = server
+            app.start()
+            # До этого момента on_command=None: сервер копил команды, пока строилось окно.
+            # Назначаем обработчик после start, иначе команда потерялась бы без main_window.
+            server.on_command = app.on_server_command
+            if first and isinstance(initial, dict):
+                # initial["cmd"] проверялся acquire_or_forward только для передачи УЖЕ запущенному
+                # хабу; новый процесс выполняет команду сам.
+                mod_id = initial.get("mod") if initial.get("cmd") == "open_mod" else initial.get("open_mod")
+                if mod_id is None and not initial.get("cmd"):
+                    mod_id = initial.get("mod")
+                if isinstance(mod_id, str) and mod_id:
+                    title = initial.get("title")
+                    if isinstance(title, str) and title:
+                        app.open_mod(mod_id, title)
+                    else:
+                        app.open_mod(mod_id)
+            app.main_window.mainloop()  # type: ignore[union-attr]
+            if not app.restart_requested:
+                break
+            server.on_command = None
+            app.server = None                 # сервер переходит к следующему окну, закрытие его не трогает
+            app.close()
+            first = False
+            import gc
+            gc.collect()                      # в главном потоке: объекты Tk старых окон удаляются безопасно
     finally:
         if app is not None:
             app.close()
-        else:
-            server.close()
+        try:
+            server.close()                    # повторное закрытие безопасно
+        except OSError:
+            pass
     return app
 
 
