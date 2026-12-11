@@ -9,7 +9,6 @@
   "entry": "main.py",
   "icon": "icon.png",
   "kompas_versions": [
-    24,
     25
   ],
   "tags": [
