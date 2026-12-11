@@ -124,7 +124,7 @@ def _kompas_menu(args, mods_dir) -> int:
         if r.session_id:
             print(f"  откат: python -m mkga undo {r.session_id}")
     if args.action == "add" and not args.dry_run:
-        print("Откройте КОМПАС: пункты появятся в меню «Приложения → Утилиты».")
+        print("Откройте КОМПАС: пункт «MKGA» появится в меню «Приложения → Утилиты».")
     return 0
 
 
