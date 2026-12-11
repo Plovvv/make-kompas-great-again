@@ -29,6 +29,8 @@ COMPONENTS_DIR = ROOT / "mods" / "components"
 class LiveBomTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        for folder in (BOM_DIR, COMPONENTS_DIR):
+            sys.path.insert(0, str(folder))
         from mkga.core.kompas import connect
         from mkga.core.safe_io import BackupStore
         from mkga.runner import ModContext
@@ -41,8 +43,6 @@ class LiveBomTests(unittest.TestCase):
         cls.ctx = ModContext(mod_dir=COMPONENTS_DIR, data_dir=cls.root / "data", connect=lambda: cls.k,
                              mod_id="bom", backups=cls.store)
         cls.catalog = load_catalog(COMPONENTS_DIR / "data")
-        for folder in (BOM_DIR, COMPONENTS_DIR):
-            sys.path.insert(0, str(folder))
 
     @classmethod
     def tearDownClass(cls):
@@ -59,7 +59,7 @@ class LiveBomTests(unittest.TestCase):
         self.marks = ProfileMarks(self.work / "data")
         self.profile_1000 = self.create("profile-20", "20х20", 1000)
         self.profile_500 = self.create("profile-20", "20х20", 500, variant="чёрный")
-        self.profile_bbox = self.create("profile-30", "30х30", 700)
+        self.profile_bbox = self.custom_beam("Балка своя", 700)    # не из каталога: длина по габариту
         self.fastener = self.create("din-912", "M8", 25)
         self.marks.set(self.profile_bbox, True)
         self.subassembly = self.make_assembly("Узел.a3d", "Узел",
@@ -78,12 +78,25 @@ class LiveBomTests(unittest.TestCase):
                       variant=variant, open_after=False)
         return create_part(self.ctx, req).path
 
+    def custom_beam(self, title: str, length: float) -> Path:
+        from mkga.core.model3d import Part
+        target = self.work / f"{title}.m3d"
+        with self.store.begin("bom-live", title) as session:
+            with Part.new(self.k) as part:
+                with part.sketch("XOY") as sk:
+                    sk.rect(0, 0, 30, 30)
+                part.extrude(sk, length)
+                part.set_title(title)
+                part.save_as(session, target)
+        return target
+
     def make_assembly(self, filename: str, title: str, components) -> Path:
         from mkga.core import constants as C
         doc = self.k.new_document(C.ksDocumentAssembly, False)
         target = self.work / filename
         try:
             doc.TopPart.Name = title
+            doc.TopPart.Update()                  # без Update имя не сохраняется (живой v25)
             for path, count in components:
                 for _ in range(count):
                     self.assertTrue(doc.TopPart.Parts.AddFromFile(str(path), True, False))
@@ -119,7 +132,10 @@ class LiveBomTests(unittest.TestCase):
         self.assertFalse(p1000.needs_check)
         self.assertAlmostEqual(p1000.length_mm, 1000.0, delta=0.01)
         self.assertAlmostEqual(p500.length_mm, 500.0, delta=0.01)
-        self.assertTrue(profiles[self.profile_bbox.name].needs_check)
+        beam = profiles[self.profile_bbox.name]
+        self.assertEqual((beam.length_source, beam.needs_check), ("bbox", True))
+        self.assertAlmostEqual(beam.length_mm, 700.0, delta=0.01)
+        self.assertEqual(row("Узел.a3d").name, "Узел")
 
         csv_data = export.to_csv(bom.rows)
         self.assertTrue(csv_data.startswith(b"\xef\xbb\xbf"))
