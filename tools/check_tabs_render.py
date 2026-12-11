@@ -56,10 +56,16 @@ def force_redraw(root) -> None:
     settle(root)
 
 
+STALL = {"max_ms": 0.0}
+
+
 def settle(root, seconds: float = 0.6) -> None:
+    """Обработать события; самый долгий root.update() запоминается: зависание главного потока = недорисованное окно."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
+        t0 = time.perf_counter()
         root.update()
+        STALL["max_ms"] = max(STALL["max_ms"], (time.perf_counter() - t0) * 1000)
         time.sleep(0.01)
 
 
@@ -94,16 +100,17 @@ def save_png(path: Path, img: tuple[int, int, bytes]) -> None:
     path.write_bytes(bench._png_bytes(img[0], img[1], img[2]))
 
 
-def build_app(tmp: Path, theme: str | None):
+def build_app(tmp: Path, theme: str | None, mods_from: Path | None = None, real_kompas: bool = False):
     from mkga.runner import open_in_tab
     from mkga.ui import browser
     mods = tmp / "mods"
     mods.mkdir()
+    source = mods_from or ROOT / "mods"
     for mod in TAB_MODS:
-        if (ROOT / "mods" / mod).is_dir():
-            shutil.copytree(ROOT / "mods" / mod, mods / mod)
+        if (source / mod).is_dir():
+            shutil.copytree(source / mod, mods / mod)
     app = browser.BrowserApp(registry="file:///nonexistent", mods_dir=mods, tabs_path=tmp / "tabs.json",
-                             data_root=tmp / "data", fake_kompas=True, open_in_tab_fn=open_in_tab,
+                             data_root=tmp / "data", fake_kompas=not real_kompas, open_in_tab_fn=open_in_tab,
                              loader=lambda _r: [], bundled=[], log_dir=tmp / "log", start_watchdog=False,
                              theme_name=theme, launcher=lambda *a, **k: None)
     app.start()
@@ -114,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--theme", choices=("light", "dark"), default="light")
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--mods-from", type=Path, default=None,
+                        help="взять моды из этой папки (копией), например %%APPDATA%%\\MKGA\\mods")
+    parser.add_argument("--real-kompas", action="store_true", help="подключаться к запущенному КОМПАС, а не к фейку")
     parser.add_argument("--threshold", type=float, default=0.002, help="допустимая доля различий (0.2%)")
     args = parser.parse_args(argv)
     out = args.out or ROOT / "build" / f"render-{time.strftime('%Y%m%d-%H%M%S')}-{args.theme}"
@@ -123,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     report: list[dict] = []
     failures = 0
     try:
-        app = build_app(tmp, args.theme)
+        app = build_app(tmp, args.theme, args.mods_from, args.real_kompas)
     except Exception as e:  # noqa: BLE001
         print(f"Не удалось открыть хаб: {e}")
         return 2
@@ -140,7 +150,9 @@ def main(argv: list[str] | None = None) -> int:
         force_redraw(root)
         after = grab_rgb(root)
         res = gui_resources()
-        entry = {"step": name, "size": f"{root.winfo_width()}x{root.winfo_height()}", **res}
+        entry = {"step": name, "size": f"{root.winfo_width()}x{root.winfo_height()}",
+                 "stall_ms": round(STALL["max_ms"]), **res}
+        STALL["max_ms"] = 0.0
         if before is not None and after is not None:
             ratio, diff = diff_ratio(before, after)
             entry["diff"] = round(ratio, 5)
@@ -174,7 +186,8 @@ def main(argv: list[str] | None = None) -> int:
     for mod in TAB_MODS:
         if (tmp / "mods" / mod).is_dir():
             app.open_mod(mod)
-            step(f"open-{mod}")
+            opened = any(t.target == mod for t in tabs())
+            step(f"open-{mod}" if opened else f"open-{mod}-NOT-IN-TAB")
     for rnd in range(2):
         maximize(True)
         step(f"max{rnd}")
