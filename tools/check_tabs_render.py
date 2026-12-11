@@ -188,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
             app.open_mod(mod)
             opened = any(t.target == mod for t in tabs())
             step(f"open-{mod}" if opened else f"open-{mod}-NOT-IN-TAB")
+    win.fit_min_size()        # как mainloop настоящего хаба: именно здесь окно уходило в прокрутку (11.12.2026)
+    step("fit-min-size" + ("-SCROLLING" if win.scrolling else ""))
+    if win.scrolling:
+        failures += 1
     for rnd in range(2):
         maximize(True)
         step(f"max{rnd}")
@@ -216,6 +220,12 @@ def main(argv: list[str] | None = None) -> int:
             select(others[0])
         maximize(False)
         step(f"max-switch-restore-{tab.target or tab.kind}")
+    # колесо мыши над каждой вкладкой
+    for tab in tabs():
+        select(tab)
+        for _ in range(3):
+            root.event_generate("<MouseWheel>", delta=-120, x=20, y=20)
+        step(f"wheel-{tab.target or tab.kind}")
     # закрыть и открыть вкладки
     for tab in [t for t in tabs() if t.kind != "home"]:
         win.close_tab(tab.id)

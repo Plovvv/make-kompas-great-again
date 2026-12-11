@@ -631,6 +631,37 @@ class BrowserWindow(HubPagesMixin, WindowBase):
         self.footer.grid(row=2, column=0, sticky="ew")
         self.strip.bind_shortcuts(self.root)
 
+    def fit_min_size(self) -> None:
+        """Минимальный размер окна-браузера, без прокручиваемой страницы.
+
+        У окна мода `WindowBase.fit_min_size` кладёт страницу в Canvas, если содержимое шире 95% экрана. В хабе
+        со вкладками так нельзя (поломка 11.12.2026 на Windows при 200%): запрошенный размер самой широкой вкладки
+        уводил всё окно в прокрутку, развёрнутое окно становилось шире экрана, а страница, которую Canvas сдвигает
+        как встроенное окно, оставляла на экране чёрные прямоугольники и обрывки старой раскладки при развороте,
+        колесе мыши и переключении вкладок. Здесь вкладки не раздувают окно (рамки не передают размер наверх),
+        минимум не больше 60% экрана, а окно не больше экрана.
+        """
+        root = self.root
+        try:
+            root.update_idletasks()
+        except tk.TclError:
+            return
+        if self.scrolling:                     # на случай, если кто-то включил прокрутку раньше
+            WindowBase._set_scrolling(self, False)
+        screen_w, screen_h = screen_size(root)
+        cap_w, cap_h = int(screen_w * 0.6), int(screen_h * 0.6)
+        t = self.theme
+        min_w, min_h = min(t.px(760), cap_w), min(t.px(480), cap_h)
+        root.minsize(min_w, min_h)
+        width, height = root.winfo_width(), root.winfo_height()
+        if width > 1 and (width > screen_w or height > screen_h):
+            root.geometry(f"{min(width, screen_w)}x{min(height, screen_h)}")
+
+    def _set_scrolling(self, on: bool) -> None:
+        """Прокручиваемой страницы у окна-браузера нет (см. fit_min_size)."""
+        if not on and self.scrolling:
+            WindowBase._set_scrolling(self, False)
+
     def _pump(self) -> None:
         """Очередь сообщений окна; следующий after запоминается, чтобы закрыть только своё окно.
 
@@ -818,6 +849,10 @@ class BrowserWindow(HubPagesMixin, WindowBase):
         frame = self._frames.get(tab.id)
         if frame is None:
             frame = ttk.Frame(self.content)
+            # Размер вкладки задаёт окно, а не содержимое: иначе самая широкая вкладка раздувала бы окно
+            # шире экрана (см. fit_min_size). Мод сам раскладывается в отведённую ему рамку.
+            frame.pack_propagate(False)
+            frame.grid_propagate(False)
             self._frames[tab.id] = frame
         return frame
 
