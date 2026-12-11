@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "type": "assembly",
+  "name": "Рама станка 600x400x400",
+  "params": {"L": 600, "B": 400, "Hl": 360, "p": 40, "zb": 80},
+  "parts": {
+    "leg":   {"standard": {"id": "profile-40", "size": "40х40", "length": 360, "variant": "серебристый"}},
+    "long":  {"standard": {"id": "profile-40", "size": "40х40", "length": 600, "variant": "серебристый"}},
+    "short": {"standard": {"id": "profile-40", "size": "40х40", "length": 320, "variant": "серебристый"}},
+    "lowl":  {"standard": {"id": "profile-40", "size": "40х40", "length": 520, "variant": "серебристый"}},
+    "rail":  {"standard": {"id": "hiwin-hgr-rail", "size": "HGR15", "length": 560}},
+    "block": {"standard": {"id": "hiwin-hgh-block", "size": "HGH15CA"}},
+    "gantry": {"recipe": {
+      "schema": 1, "name": "Плита портала 100x420x10",
+      "params": {"a": 100, "b": 420, "t": 10, "yc": 180, "e": 13, "d": 4.5},
+      "ops": [
+        {"op": "sketch", "id": "s1", "plane": "XOY", "shapes": [{"rect": {"x": "-a/2", "y": "-b/2", "w": "a", "h": "b"}}]},
+        {"op": "extrude", "sketch": "s1", "depth": "t"},
+        {"op": "sketch", "id": "h", "plane": "XOY", "shapes": [
+          {"circle": {"x": "-e", "y": "-yc-e", "r": "d/2"}}, {"circle": {"x": "e", "y": "-yc-e", "r": "d/2"}},
+          {"circle": {"x": "-e", "y": "-yc+e", "r": "d/2"}}, {"circle": {"x": "e", "y": "-yc+e", "r": "d/2"}},
+          {"circle": {"x": "-e", "y": "yc-e", "r": "d/2"}}, {"circle": {"x": "e", "y": "yc-e", "r": "d/2"}},
+          {"circle": {"x": "-e", "y": "yc+e", "r": "d/2"}}, {"circle": {"x": "e", "y": "yc+e", "r": "d/2"}},
+          {"circle": {"x": 0, "y": 0, "r": 11}}]},
+        {"op": "cut_extrude", "sketch": "h", "direction": "both"}
+      ],
+      "props": {"title": "Плита портала", "material": {"name": "АМг6", "density_g_cm3": 2.64}},
+      "expect": {"volume_mm3": "a*b*t - 8*pi*(d/2)**2*t - pi*11**2*t", "volume_tol": 1e-6}
+    }},
+    "motor": {"recipe": {
+      "schema": 1, "name": "Плита двигателя 60x120x8",
+      "params": {"a": 60, "b": 120, "t": 8, "m": 15.5, "ds": 5.5, "dm": 3.4, "dc": 22.5},
+      "ops": [
+        {"op": "sketch", "id": "s1", "plane": "XOY", "shapes": [{"rect": {"x": "-a/2", "y": "-b/2", "w": "a", "h": "b"}}]},
+        {"op": "extrude", "sketch": "s1", "depth": "t"},
+        {"op": "sketch", "id": "h", "plane": "XOY", "shapes": [
+          {"circle": {"x": 0, "y": -45, "r": "ds/2"}}, {"circle": {"x": 0, "y": 45, "r": "ds/2"}},
+          {"circle": {"x": "-m", "y": "-m", "r": "dm/2"}}, {"circle": {"x": "m", "y": "-m", "r": "dm/2"}},
+          {"circle": {"x": "m", "y": "m", "r": "dm/2"}}, {"circle": {"x": "-m", "y": "m", "r": "dm/2"}},
+          {"circle": {"x": 0, "y": 0, "r": "dc/2"}}]},
+        {"op": "cut_extrude", "sketch": "h", "direction": "both"}
+      ],
+      "props": {"title": "Плита двигателя NEMA 17", "material": {"name": "АМг6", "density_g_cm3": 2.64}},
+      "expect": {"volume_mm3": "a*b*t - 2*pi*(ds/2)**2*t - 4*pi*(dm/2)**2*t - pi*(dc/2)**2*t", "volume_tol": 1e-6}
+    }}
+  },
+  "components": [
+    {"id": "leg1", "part": "leg", "position": [-280, -180, 0], "fixed": true},
+    {"id": "leg2", "part": "leg", "position": [280, -180, 0], "fixed": true},
+    {"id": "leg3", "part": "leg", "position": [280, 180, 0], "fixed": true},
+    {"id": "leg4", "part": "leg", "position": [-280, 180, 0], "fixed": true},
+    {"id": "top1", "part": "long", "position": [-300, -180, 380], "rotate": [{"axis": "OY", "angle": 90}], "fixed": true},
+    {"id": "top2", "part": "long", "position": [-300, 180, 380], "rotate": [{"axis": "OY", "angle": 90}], "fixed": true},
+    {"id": "cr1", "part": "short", "position": [-280, -160, 380], "rotate": [{"axis": "OX", "angle": -90}], "fixed": true},
+    {"id": "cr2", "part": "short", "position": [280, -160, 380], "rotate": [{"axis": "OX", "angle": -90}], "fixed": true},
+    {"id": "low1", "part": "short", "position": [-280, -160, 80], "rotate": [{"axis": "OX", "angle": -90}], "fixed": true},
+    {"id": "low2", "part": "short", "position": [280, -160, 80], "rotate": [{"axis": "OX", "angle": -90}], "fixed": true},
+    {"id": "low3", "part": "lowl", "position": [-260, -180, 80], "rotate": [{"axis": "OY", "angle": 90}], "fixed": true},
+    {"id": "low4", "part": "lowl", "position": [-260, 180, 80], "rotate": [{"axis": "OY", "angle": 90}], "fixed": true},
+    {"id": "rail1", "part": "rail", "position": [-280, -180, 415], "rotate": [{"axis": "OY", "angle": 90}, {"axis": "OX", "angle": 90}], "fixed": true},
+    {"id": "rail2", "part": "rail", "position": [-280, 180, 415], "rotate": [{"axis": "OY", "angle": 90}, {"axis": "OX", "angle": 90}], "fixed": true},
+    {"id": "blk1", "part": "block", "position": [0, -180, 428], "rotate": [{"axis": "OY", "angle": 90}, {"axis": "OX", "angle": 90}]},
+    {"id": "blk2", "part": "block", "position": [0, 180, 428], "rotate": [{"axis": "OY", "angle": 90}, {"axis": "OX", "angle": 90}]},
+    {"id": "gantry", "part": "gantry", "position": [0, 0, 428]},
+    {"id": "motor", "part": "motor", "position": [-280, 0, 400], "fixed": true}
+  ],
+  "props": {"title": "Рама станка 600x400x400"},
+  "expect": {"components": 18}
+}
