@@ -51,7 +51,9 @@ def force_redraw(root) -> None:
     if sys.platform == "win32":
         import ctypes
         hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
-        flags = 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400   # INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW | FRAME
+        # INVALIDATE | ERASE | ALLCHILDREN | FRAME. Без UPDATENOW: синхронная перерисовка из чужого потока
+        # останавливала таймеры Tk до следующего события окна (ложные «Сторож: интерфейс не отвечает»).
+        flags = 0x0001 | 0x0004 | 0x0080 | 0x0400
         ctypes.windll.user32.RedrawWindow(hwnd, None, None, flags)
     settle(root)
 

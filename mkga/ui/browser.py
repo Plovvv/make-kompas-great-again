@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import queue
+import time
 import traceback
 from dataclasses import replace
 from pathlib import Path
@@ -462,6 +463,9 @@ class BrowserApp:
         if self._closing:
             return
         where = _main_thread_stack()
+        # Строка журнала получает время, когда главный поток ожил (конец паузы); начало паузы пишем сами.
+        threshold = getattr(getattr(self, "watchdog", None), "threshold", 2.0)
+        where = f" Пауза началась около {time.strftime('%H:%M:%S', time.localtime(time.time() - threshold))}." + where
         if owner:
             tab = None
             for model_window in self.model.windows:
