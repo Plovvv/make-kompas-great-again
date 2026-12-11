@@ -222,7 +222,7 @@ class BomWindow(ModWindow):
         profiles = {file_key(row.file): row for row in self.bom.profiles}
         shown = set()
         for row in self.bom.rows:
-            if row.kind == "assembly":
+            if row.kind in ("assembly", "standard", "purchased"):     # крепёж и покупные на своей вкладке
                 continue
             profile = profiles.get(file_key(row.file))
             iid = tree.insert("", "end", values=self._profile_values(row, profile))
