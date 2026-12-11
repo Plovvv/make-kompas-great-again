@@ -808,7 +808,7 @@ class SettingsPageMixin:
     def _build_settings_page(self, parent: tk.Misc) -> ttk.Frame:
         """Служебная страница «Настройки» для окна-браузера."""
         t = self.theme
-        page = ttk.Frame(parent, padding=(0, t.pad, t.pad, 0))
+        page = ttk.Frame(parent, padding=(t.pad, t.pad, t.pad, 0))
         page.columnconfigure(0, weight=1)
         ttk.Label(page, text="Настройки", style="Title.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(page, text="Тема, пункты меню КОМПАС и папки MKGA.", style="Small.Muted.TLabel").grid(

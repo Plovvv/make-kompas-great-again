@@ -1560,6 +1560,18 @@ def run_browser(registry: str, mods_dir: str | Path, store: BackupStore | None =
                         app.open_mod(mod_id, title)
                     else:
                         app.open_mod(mod_id)
+            if not first:
+                # после смены темы новое окно должно сразу принимать клавиатуру (Windows не отдаёт ему фокус сам)
+                window = app.main_window
+
+                def focus(window=window) -> None:
+                    BrowserApp.raise_window(window)
+                    try:
+                        window.root.focus_force()
+                    except tk.TclError:
+                        pass
+
+                window.root.after_idle(focus)  # type: ignore[union-attr]
             app.main_window.mainloop()  # type: ignore[union-attr]
             if not app.restart_requested:
                 break
