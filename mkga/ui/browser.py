@@ -561,6 +561,8 @@ class BrowserWindow(HubPagesMixin, WindowBase):
         self.register("history_checked", self._on_history_checked)
         self._build_browser()
         self.sync_tabs()
+        if main:
+            self._start_menu_migration()       # прежние пункты модов в меню КОМПАС -> один пункт хаба
 
     def _init_toplevel(self, ctx: ModContext, title: str, root: tk.Misc, palette: Palette) -> None:
         """Поднять Toplevel-окно с теми же полями, что WindowBase создаёт для Tk."""
