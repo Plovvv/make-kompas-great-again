@@ -291,3 +291,21 @@ def updates_line(hub_update: object, mod_updates: object) -> str | None:
     if not parts:
         return None
     return "Есть обновления: " + ", ".join(parts)
+
+
+def mod_updates_text(rows: Iterable[object]) -> str | None:
+    """Строка «Новые версии модов: Каталог комплектующих 0.18.0 → 0.19.0, …» для главной (None, если обновлять нечего).
+
+    `rows`: строки каталога (`ModRow`) с полями name, installed_version, latest_tag.
+    """
+    parts = []
+    for row in rows or []:
+        name = str(getattr(row, "name", "") or "")
+        new = _version_text(getattr(row, "latest_tag", "") or "")
+        old = _version_text(getattr(row, "installed_version", "") or "")
+        if not name or not new:
+            continue
+        parts.append(f"{name} {old} → {new}" if old else f"{name} {new}")
+    if not parts:
+        return None
+    return ("Новая версия мода: " if len(parts) == 1 else "Новые версии модов: ") + ", ".join(parts)

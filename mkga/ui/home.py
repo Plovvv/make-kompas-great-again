@@ -116,6 +116,8 @@ class HomePage(ttk.Frame):
         self.update_button.grid(row=0, column=1, sticky="e", padx=(t.pad_small, 0))
         self.update_btn = self.update_button
         self.updates_row.grid_remove()
+        # длинная строка (несколько модов) переносится, кнопка «Обновить» остаётся видна
+        self.updates_row.bind("<Configure>", self._wrap_updates, add="+")
 
         self.tiles_frame = ttk.Frame(self)
         self.tiles_frame.grid(row=2, column=0, sticky="nsew")
@@ -173,6 +175,13 @@ class HomePage(ttk.Frame):
                         icon=str(getattr(item, "icon", "") or ""),
                         pinned=bool(getattr(item, "pinned", False)),
                         last_opened=getattr(item, "last_opened", None))
+
+    def _wrap_updates(self, event=None) -> None:
+        try:
+            width = self.updates_row.winfo_width() - self.update_button.winfo_reqwidth() - self.theme.px(48)
+            self.updates_label.configure(wraplength=max(self.theme.px(200), width))
+        except (tk.TclError, AttributeError):
+            pass
 
     def _show_updates(self, text: str | None) -> None:
         if text:
