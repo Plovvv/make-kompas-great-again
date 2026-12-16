@@ -360,7 +360,10 @@ class HubPagesSplitTests(unittest.TestCase):
         split = self.win._history_split
         split.set_positions([0])
         self.win.wait_idle()
-        self.assertGreaterEqual(split.positions()[0], self.win.theme.px(320))
+        from mkga.ui.split import clamp_positions
+        expected = clamp_positions([0], split._current_mins(), split.total(), split.sash_px)
+        self.assertEqual(split.positions(), expected)        # граница не ушла левее минимума списка
+        self.assertGreater(split.positions()[0], 0)
         sash = split.positions()[0] + 2
         split.event_generate("<ButtonPress-1>", x=sash, y=30)
         split.event_generate("<B1-Motion>", x=sash + 50, y=30)
