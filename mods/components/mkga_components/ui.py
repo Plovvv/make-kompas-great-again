@@ -138,8 +138,9 @@ class ComponentsWindow(WindowBase):
         body.columnconfigure(0, weight=1)
         body.rowconfigure(1, weight=1)
 
-        # Переключатель режима «Детали» | «Наборы крепежа» (T15): виден в обоих режимах, над каталогом.
-        self._build_mode_toggle(body).grid(row=0, column=0, sticky="w", pady=(0, t.pad_small))
+        # Переключатель режима «Детали» | «Наборы крепежа» (T15): в шапке слева, виден в обоих режимах (отдельный ряд
+        # над колонками не помещался по высоте на 1366x768)
+        self._build_mode_toggle(header).grid(row=0, column=2, sticky="w", padx=(t.pad, 0))
 
         # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл / журнал».
         rows = Split(body, orient="vertical", key="components.rows", settings=settings)

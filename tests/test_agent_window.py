@@ -204,7 +204,10 @@ class AgentWindowTests(unittest.TestCase):
         window.root.update()
         window._apply_layout(window.theme.px(1300))
         window.root.update()
-        self.assertEqual(len(window.split_wide.panes()), 3)   # sidebar | переписка | расход
+        panes = [str(p) for p in window.split_wide.panes()]
+        # sidebar | переписка (| расход, если окно на деле шире 1250 px: на Windows <Configure> даёт настоящую ширину)
+        self.assertIn(str(window._sidebar_pane), panes)
+        self.assertIn(str(window._center_pane), panes)
         self.assertEqual(len(window.chat_split.panes()), 2)   # переписка | ввод
         self.assertEqual(window.split_wide.key, "agent.wide")
         self.assertEqual(window.chat_split.key, "agent.chat")
