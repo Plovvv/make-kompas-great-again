@@ -6,9 +6,11 @@
     split.add_pane(drawing_card, min_px=t.px(300), weight=1)
     split.grid(row=0, column=0, sticky="nsew")
 
-- Границу тянут мышью; блок не становится меньше своего `min_px` и меньше запрошенного размера содержимого (ничего
-  не обрезается молча: блок, который должен сжиматься сильнее, держит содержимое в `ScrollFrame` или в растягиваемом
-  виджете: списке, холсте, тексте). Окно не сжимается меньше суммы: `WindowBase.fit_min_size` берёт запрос страницы.
+- Границу тянут мышью; блок не становится меньше своего `min_px` (`min_px=None`: меньше своего содержимого). Окно
+  не сжимается меньше размера, при котором все блоки получают нужное содержимому (`natural_size`, по нему запрос
+  Split и `WindowBase.fit_min_size`), поэтому при раскладке по умолчанию ничего не обрезается, а перетаскиванием
+  блок можно сделать уже содержимого (до min_px); то, что должно оставаться доступным, держат `ScrollFrame`
+  или растягиваемые виджеты (список, холст, текст).
 - Двойной щелчок по границе возвращает раскладку по умолчанию (`reset()`).
 - Положения сохраняются в `settings` (обычно `ctx.settings`) под ключом `split.<key>` как доли от общего размера
   (переживают смену размера окна и масштаба) и восстанавливаются при первом показе.
@@ -120,7 +122,8 @@ class Split(ttk.Panedwindow):
         self.settings = settings
         self._mins: list[int] = []
         self._weights: list[int] = []
-        self._all: list[tuple[tk.Misc, int, int]] = []     # все блоки в порядке добавления (и скрытые)
+        self._all: list[tuple[tk.Misc, int, int]] = []
+        self._user_layout = False       # границы двигал человек (или восстановлены из настроек)     # все блоки в порядке добавления (и скрытые)
         self._drag: int | None = None
         self._restored = False
         self._last_total = 0
@@ -141,26 +144,52 @@ class Split(ttk.Panedwindow):
         self._update_request()
 
     def _current_mins(self) -> list[int]:
-        """Минимум блока: не меньше min_px и не меньше запрошенного размера содержимого (иначе оно обрезается молча;
-        блок, который должен сжиматься сильнее, кладёт содержимое в ScrollFrame или растягиваемый виджет)."""
-        out = []
-        for name, mn in zip(self.panes(), self._mins):
-            w = self.nametowidget(str(name))
-            req = w.winfo_reqwidth() if self.horizontal else w.winfo_reqheight()
-            out.append(max(mn, req))
-        return out
+        """Минимум блока при перетаскивании: min_px (у min_px=None запрошенный размер содержимого). Блок можно сжать
+        меньше его содержимого до min_px: так человек делает одну часть окна уже, а другую шире (T16); содержимое,
+        которое должно оставаться доступным, держат ScrollFrame или растягиваемые виджеты."""
+        return [mn if mn >= 0 else self._req_of(name) for name, mn in zip(self.panes(), self._mins)]
+
+    def _req_of(self, name) -> int:
+        w = self.nametowidget(str(name))
+        return w.winfo_reqwidth() if self.horizontal else w.winfo_reqheight()
+
+    def natural_size(self) -> int:
+        """Размер, при котором каждый блок получает всё нужное содержимому (не меньше минимума)."""
+        sizes = [max(mn, self._req_of(name)) for name, mn in zip(self.panes(), self._current_mins())]
+        return sum(sizes) + self.sash_px * max(0, len(sizes) - 1)
 
     def refresh_request(self) -> None:
         """Пересчитать запрошенный размер (после смены содержимого блоков с min_px=None) и поправить границы."""
         self._update_request()
         if self._restored and self.total() > 1:
-            self.set_positions(self.positions())
+            if self._user_layout:
+                self.set_positions(self.positions())
+            else:
+                # раскладку не трогали руками: она следует за содержимым (блоки не уже того, что им нужно);
+                # ttk после смены запросов блоков сам переделит место по весам на простое, поэтому ещё раз позже
+                self.set_positions(self.default())
+                self._reapply_default_later()
+
+    def _reapply_default_later(self) -> None:
+        if getattr(self, "_reapply_pending", False):
+            return
+        self._reapply_pending = True
+
+        def run() -> None:
+            self._reapply_pending = False
+            try:
+                if not self._user_layout and self.total() > 1:
+                    self.set_positions(self.default())
+            except tk.TclError:
+                pass                                       # окно закрыто
+        self.after_idle(lambda: self.after_idle(run))
 
     def _update_request(self) -> None:
-        """Запрошенный размер вдоль границ = сумма минимумов (ttk.Panedwindow сам его не пересчитывает при смене
-        содержимого блоков): по нему `WindowBase.fit_min_size` не даёт окну сжаться так, что блоки обрежутся."""
+        """Запрошенный размер вдоль границ = размер, при котором ничего не обрезается (ttk.Panedwindow сам его не
+        пересчитывает при смене содержимого блоков): по нему `WindowBase.fit_min_size` задаёт наименьший размер окна,
+        а запас для перетаскивания дают блоки с min_px меньше содержимого."""
         if self._mins:
-            self.configure(**{"width" if self.horizontal else "height": self.minsize()})
+            self.configure(**{"width" if self.horizontal else "height": self.natural_size()})
 
     def set_visible(self, widget: tk.Misc, visible: bool) -> None:
         """Скрыть или вернуть блок (узкая/широкая раскладка) без пересоздания виджетов.
@@ -252,6 +281,7 @@ class Split(ttk.Panedwindow):
 
     def reset(self) -> None:
         """Раскладка по умолчанию; сохранённое положение забывается."""
+        self._user_layout = False
         self.set_positions(self.default())
         self._save(clear=True)
 
@@ -290,8 +320,14 @@ class Split(ttk.Panedwindow):
         if not self._restored:
             self._restored = True
             saved = self.saved()
-            target = from_fractions(saved, total) if saved else self.default()
-            self.after_idle(lambda: self.set_positions(target))
+            self._user_layout = saved is not None
+            if saved:
+                target = from_fractions(saved, total)
+                self.after_idle(lambda: self.set_positions(target))
+            else:
+                self.after_idle(lambda: self.set_positions(self.default()))   # по запросам блоков на момент раскладки
+        elif total != self._last_total and not self._user_layout:
+            self._reapply_default_later()                                 # раскладка следует за содержимым
         elif total != self._last_total:
             cur = self.positions()
             fixed = clamp_positions(cur, self._current_mins(), total, self.sash_px)
@@ -329,6 +365,7 @@ class Split(ttk.Panedwindow):
         if self._drag is None:
             return None
         self._drag = None
+        self._user_layout = True
         self._save()
         return "break"
 

@@ -164,11 +164,12 @@ class ComponentsWindow(WindowBase):
         create_card = self._build_create_card(rows)
         create_card.update_idletasks()
         create_req = create_card.winfo_reqheight()
-        rows.add_pane(top, min_px=None, weight=1)          # колонки не ниже содержимого (чертёж, наборы)
+        # колонки можно сделать ниже (журнал выше): дерево и чертёж растягиваются, «Параметры» прокручиваются
+        rows.add_pane(top, min_px=t.px(220), weight=1)
         rows.add_pane(create_card, min_px=create_req if create_req > 20 else t.px(90), weight=0)
         log_card = self.build_log_card(rows, height=1)
         log_card.update_idletasks()
-        rows.add_pane(log_card, min_px=max(t.px(60), log_card.winfo_reqheight()), weight=0)
+        rows.add_pane(log_card, min_px=t.px(60), weight=0)
         self.columns_split = columns
         self.rows_split = rows
         self._top_row = top

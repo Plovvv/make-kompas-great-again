@@ -112,6 +112,26 @@ class SplitWindowTests(unittest.TestCase):
         sp2.reset()
         self.assertIsNone(store["split.m"])
 
+    def test_drag_works_when_window_is_at_its_natural_size(self):
+        # замечание владельца 16.12: при окне по размеру содержимого граница не двигалась (минимум = содержимое)
+        from tkinter import ttk
+        sp = split.Split(self.root, "horizontal", key=None, settings=None)
+        panes = [ttk.Frame(sp, width=300, height=100) for _ in range(3)]
+        for p in panes:
+            sp.add_pane(p, min_px=100, weight=1)
+        sp.pack(fill="both", expand=True)
+        self.root.geometry(f"{sp.natural_size()}x200")
+        self.root.update()
+        self.root.update()
+        start = sp.positions()[0]
+        x = start + 2
+        sp.event_generate("<ButtonPress-1>", x=x, y=50)
+        sp.event_generate("<B1-Motion>", x=x - 120, y=50)
+        sp.event_generate("<ButtonRelease-1>", x=x - 120, y=50)
+        self.root.update()
+        self.assertLess(sp.positions()[0], start - 100)
+        self.assertGreaterEqual(sp.positions()[0], 100)
+
     def test_set_visible_keeps_order_and_minimums(self):
         from tkinter import ttk
         sp = split.Split(self.root, "horizontal", key="v", settings=None)
