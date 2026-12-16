@@ -111,6 +111,7 @@ class Split(ttk.Panedwindow):
         self.settings = settings
         self._mins: list[int] = []
         self._weights: list[int] = []
+        self._all: list[tuple[tk.Misc, int, int]] = []     # все блоки в порядке добавления (и скрытые)
         self._drag: int | None = None
         self._restored = False
         self._last_total = 0
@@ -125,6 +126,35 @@ class Split(ttk.Panedwindow):
         self.add(widget, weight=weight)
         self._mins.append(int(min_px))
         self._weights.append(int(weight))
+        self._all.append((widget, int(min_px), int(weight)))
+
+    def set_visible(self, widget: tk.Misc, visible: bool) -> None:
+        """Скрыть или вернуть блок (узкая/широкая раскладка) без пересоздания виджетов.
+
+        Блок возвращается на своё место по порядку добавления. Положение границ запоминается отдельно для
+        каждого числа видимых блоков; после смены раскладка восстанавливается заново.
+        """
+        shown = [str(w) for w in self.panes()]
+        if (str(widget) in shown) == bool(visible):
+            return
+        if not visible:
+            i = shown.index(str(widget))
+            self.forget(widget)
+            del self._mins[i]
+            del self._weights[i]
+        else:
+            index = 0
+            for w, mn, wt in self._all:
+                if w is widget:
+                    self.insert(index, widget, weight=wt)
+                    self._mins.insert(index, mn)
+                    self._weights.insert(index, wt)
+                    break
+                if str(w) in shown:
+                    index += 1
+        self._restored = False
+        self._last_total = 0
+        self.after_idle(self._on_configure)
 
     @property
     def horizontal(self) -> bool:
@@ -176,7 +206,9 @@ class Split(ttk.Panedwindow):
     # --- сохранение ----------------------------------------------------------------------------------
     @property
     def _settings_key(self) -> str:
-        return f"split.{self.key}"
+        # при скрытых блоках (set_visible) своё положение на каждое число видимых блоков
+        n = len(self._mins)
+        return f"split.{self.key}" if n == len(self._all) else f"split.{self.key}.{n}"
 
     def _save(self, clear: bool = False) -> None:
         if self.settings is None or not self.key:

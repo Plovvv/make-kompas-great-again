@@ -112,6 +112,23 @@ class SplitWindowTests(unittest.TestCase):
         sp2.reset()
         self.assertIsNone(store["split.m"])
 
+    def test_set_visible_keeps_order_and_minimums(self):
+        from tkinter import ttk
+        sp = split.Split(self.root, "horizontal", key="v", settings=None)
+        panes = [ttk.Frame(sp, width=200) for _ in range(3)]
+        for i, p in enumerate(panes):
+            sp.add_pane(p, min_px=100 + i, weight=1)
+        sp.pack(fill="both", expand=True)
+        self.root.update()
+        sp.set_visible(panes[0], False)
+        self.assertEqual(sp._mins, [101, 102])
+        self.assertEqual(sp._settings_key, "split.v.2")
+        sp.set_visible(panes[0], True)
+        self.root.update()
+        self.assertEqual([str(x) for x in sp.panes()], [str(p) for p in panes])
+        self.assertEqual(sp._mins, [100, 101, 102])
+        self.assertEqual(sp._settings_key, "split.v")
+
 
 if __name__ == "__main__":
     unittest.main()
