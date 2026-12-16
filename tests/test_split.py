@@ -124,6 +124,8 @@ class SplitWindowTests(unittest.TestCase):
         self.assertEqual(sp._mins, [101, 102])
         self.assertEqual(sp._settings_key, "split.v.2")
         sp.set_visible(panes[0], True)
+        sp.set_visible(panes[2], False)
+        sp.set_visible(panes[2], True)              # вставка в конец
         self.root.update()
         self.assertEqual([str(x) for x in sp.panes()], [str(p) for p in panes])
         self.assertEqual(sp._mins, [100, 101, 102])

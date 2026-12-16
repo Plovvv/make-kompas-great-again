@@ -146,7 +146,10 @@ class Split(ttk.Panedwindow):
             index = 0
             for w, mn, wt in self._all:
                 if w is widget:
-                    self.insert(index, widget, weight=wt)
+                    if index >= len(shown):
+                        self.add(widget, weight=wt)          # ttk insert не принимает индекс «после последнего»
+                    else:
+                        self.insert(index, widget, weight=wt)
                     self._mins.insert(index, mn)
                     self._weights.insert(index, wt)
                     break
