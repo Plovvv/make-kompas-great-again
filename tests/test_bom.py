@@ -374,6 +374,8 @@ class BomWindowTests(unittest.TestCase):
     def test_splits_have_panes_minimums_and_saved_key(self):
         from mkga.ui import split
         self.win.root.update()
+        self.win.fit_min_size()            # окно не меньше суммы минимумов блоков (как при показе, mainloop)
+        self.win.root.update()
         main, right = self.win.body_split, self.win.right_split
         self.assertEqual(len(main.panes()), 2, "главный split: параметры | (вкладки и журнал)")
         self.assertEqual(len(right.panes()), 2, "правый split: вкладки | журнал")

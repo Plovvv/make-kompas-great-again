@@ -74,6 +74,7 @@ class ScrollFrame(ttk.Frame):
         self._tag = f"MkgaScroll{id(self)}"
         self._fixed_height = height
         self.canvas.bind("<Configure>", self._on_resize, add="+")
+        self.bind("<Configure>", self._on_resize, add="+")
         self.inner.bind("<Configure>", self._on_inner, add="+")
         self.bind_class(self._tag, "<MouseWheel>", self._on_wheel)
         self.bind_class(self._tag, "<Shift-MouseWheel>", self._on_shift_wheel)
@@ -82,6 +83,7 @@ class ScrollFrame(ttk.Frame):
         # размер содержимого меняется без события у inner (его размер задан явно), но потомки получают <Configure>
         self.bind_class(self._tag, "<Configure>", self._schedule_layout, add="+")
         self._pending = None
+        self._last_state = None
         self._tag_tree(self)
 
     # --- служебное ---------------------------------------------------------------------------------
@@ -94,12 +96,26 @@ class ScrollFrame(ttk.Frame):
 
     def _yset(self, first, last) -> None:
         self.vbar.set(first, last)
-        self._show_bar(self.vbar, float(first) > 0.0 or float(last) < 1.0, row=0, column=1, sticky="ns")
 
     def _xset(self, first, last) -> None:
         if self.hbar is not None:
             self.hbar.set(first, last)
-            self._show_bar(self.hbar, float(first) > 0.0 or float(last) < 1.0, row=1, column=0, sticky="ew")
+
+    def _decide_bars(self, rw: int, rh: int) -> None:
+        """Какие полосы нужны: по размеру всей области (а не холста, который сам меняется от полос), иначе на границе
+        полосы включаются и выключаются по кругу."""
+        full_w, full_h = self.winfo_width(), self.winfo_height()
+        if full_w <= 1 or full_h <= 1:
+            return
+        bw = self.vbar.winfo_reqwidth()
+        bh = self.hbar.winfo_reqheight() if self.hbar is not None else 0
+        need_v = rh > full_h
+        need_h = self.hbar is not None and rw > full_w - (bw if need_v else 0)
+        if need_h and not need_v:
+            need_v = rh > full_h - bh
+        self._show_bar(self.vbar, need_v, row=0, column=1, sticky="ns")
+        if self.hbar is not None:
+            self._show_bar(self.hbar, need_h, row=1, column=0, sticky="ew")
 
     @staticmethod
     def _show_bar(bar: ttk.Scrollbar, show: bool, **grid) -> None:
@@ -115,6 +131,10 @@ class ScrollFrame(ttk.Frame):
     def _deferred_layout(self) -> None:
         self._pending = None
         try:
+            state = (self.canvas.winfo_width(), self.canvas.winfo_height(), self.inner.winfo_reqwidth(),
+                     self.inner.winfo_reqheight())
+            if state == self._last_state:
+                return                              # ничего не поменялось: не зацикливаться на событиях потомков
             self._layout()
             self._tag_tree(self.inner)
         except tk.TclError:
@@ -137,8 +157,10 @@ class ScrollFrame(ttk.Frame):
         self._tag_tree(self.inner)
 
     def _layout(self) -> None:
-        cw, ch = self.canvas.winfo_width(), self.canvas.winfo_height()
         rw, rh = self.inner.winfo_reqwidth(), self.inner.winfo_reqheight()
+        self._decide_bars(rw, rh)
+        cw, ch = self.canvas.winfo_width(), self.canvas.winfo_height()
+        self._last_state = (cw, ch, rw, rh)
         w = max(cw, rw) if self.horizontal else max(cw, 1)
         h = max(ch, rh)
         self.canvas.itemconfigure(self._item, width=w, height=h)

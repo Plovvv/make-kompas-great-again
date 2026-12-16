@@ -6,8 +6,9 @@
     split.add_pane(drawing_card, min_px=t.px(300), weight=1)
     split.grid(row=0, column=0, sticky="nsew")
 
-- Границу тянут мышью; блок не становится меньше своего `min_px` (и окно не сжимается меньше суммы минимумов:
-  `minsize()` возвращает её, `WindowBase.fit_min_size` берёт запрошенный размер страницы).
+- Границу тянут мышью; блок не становится меньше своего `min_px` и меньше запрошенного размера содержимого (ничего
+  не обрезается молча: блок, который должен сжиматься сильнее, держит содержимое в `ScrollFrame` или в растягиваемом
+  виджете: списке, холсте, тексте). Окно не сжимается меньше суммы: `WindowBase.fit_min_size` берёт запрос страницы.
 - Двойной щелчок по границе возвращает раскладку по умолчанию (`reset()`).
 - Положения сохраняются в `settings` (обычно `ctx.settings`) под ключом `split.<key>` как доли от общего размера
   (переживают смену размера окна и масштаба) и восстанавливаются при первом показе.
@@ -96,6 +97,14 @@ def to_fractions(positions: Sequence[int], total: int) -> list[float]:
     return [round(p / total, 4) for p in positions] if total > 0 else []
 
 
+def refresh_all(widget: tk.Misc) -> None:
+    """Пересчитать запросы всех Split внутри виджета (вызывает `WindowBase.fit_min_size` перед замером страницы)."""
+    for child in widget.winfo_children():
+        if isinstance(child, Split):
+            child.refresh_request()
+        refresh_all(child)
+
+
 def from_fractions(fractions: Sequence[float], total: int) -> list[int]:
     return [int(round(f * total)) for f in fractions]
 
@@ -123,8 +132,7 @@ class Split(ttk.Panedwindow):
 
     # --- блоки ---------------------------------------------------------------------------------------
     def add_pane(self, widget: tk.Misc, *, min_px: int | None = 0, weight: int = 1) -> None:
-        """min_px=None: минимум = запрошенный размер блока вдоль границ в момент проверки (блок без своей прокрутки,
-        который нельзя сжимать меньше содержимого)."""
+        """min_px: нижняя граница размера блока; кроме неё блок не сжимается меньше запроса своего содержимого."""
         self.add(widget, weight=weight)
         mn = -1 if min_px is None else int(min_px)
         self._mins.append(mn)
@@ -133,12 +141,13 @@ class Split(ttk.Panedwindow):
         self._update_request()
 
     def _current_mins(self) -> list[int]:
+        """Минимум блока: не меньше min_px и не меньше запрошенного размера содержимого (иначе оно обрезается молча;
+        блок, который должен сжиматься сильнее, кладёт содержимое в ScrollFrame или растягиваемый виджет)."""
         out = []
         for name, mn in zip(self.panes(), self._mins):
-            if mn < 0:
-                w = self.nametowidget(str(name))
-                mn = w.winfo_reqwidth() if self.horizontal else w.winfo_reqheight()
-            out.append(mn)
+            w = self.nametowidget(str(name))
+            req = w.winfo_reqwidth() if self.horizontal else w.winfo_reqheight()
+            out.append(max(mn, req))
         return out
 
     def refresh_request(self) -> None:
@@ -148,9 +157,10 @@ class Split(ttk.Panedwindow):
             self.set_positions(self.positions())
 
     def _update_request(self) -> None:
-        """Запрошенный размер вдоль границ = сумма минимумов: окно (fit_min_size) сжимается до них, а не до полного
-        размера содержимого; поперёк размер по-прежнему по содержимому блоков."""
-        self.configure(**{"width" if self.horizontal else "height": self.minsize()})
+        """Запрошенный размер вдоль границ = сумма минимумов (ttk.Panedwindow сам его не пересчитывает при смене
+        содержимого блоков): по нему `WindowBase.fit_min_size` не даёт окну сжаться так, что блоки обрежутся."""
+        if self._mins:
+            self.configure(**{"width" if self.horizontal else "height": self.minsize()})
 
     def set_visible(self, widget: tk.Misc, visible: bool) -> None:
         """Скрыть или вернуть блок (узкая/широкая раскладка) без пересоздания виджетов.

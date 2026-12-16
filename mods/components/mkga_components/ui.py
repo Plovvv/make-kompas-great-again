@@ -177,14 +177,6 @@ class ComponentsWindow(WindowBase):
         self._catalog_actions = [self.add_action("Создать деталь", self._create, primary=True, icon="play"),
                                  self.add_action("Свои детали…", self._custom, icon="info")]
 
-    def fit_min_size(self) -> None:
-        # минимум ряда колонок зависит от содержимого (легенда чертежа, карточка наборов): пересчитать до окна
-        for name in ("columns_split", "rows_split"):
-            split = getattr(self, name, None)
-            if split is not None:
-                split.refresh_request()
-        super().fit_min_size()
-
     def add_action(self, text: str, handler, *, primary: bool = False, icon: str | None = None) -> ttk.Button:
         btn = ttk.Button(self._actions, text=self.label(text, icon),
                          style="Primary.TButton" if primary else "TButton", command=handler)
@@ -272,7 +264,7 @@ class ComponentsWindow(WindowBase):
         outer.columnconfigure(0, weight=1)
         outer.rowconfigure(0, weight=1)
         # T14/T16: всё содержимое карточки прокручивается (колесо, полоса), когда карточку сузили или раскрыли «Размеры»
-        self.dims_scroll = ScrollFrame(outer, style="CardInner.TFrame", horizontal=True)
+        self.dims_scroll = ScrollFrame(outer, style="CardInner.TFrame")
         self.dims_scroll.grid(row=0, column=0, sticky="nsew")
         card = self.dims_scroll.inner
         card.columnconfigure(0, weight=1)

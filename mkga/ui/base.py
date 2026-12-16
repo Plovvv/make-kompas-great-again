@@ -20,7 +20,7 @@ from typing import Callable
 from ..core.kompas import KompasError, com_thread
 from ..core.safe_io import SafeIOError
 from ..runner import ModContext
-from . import mod_icon
+from . import mod_icon, split
 from .theme import ICONS, LIGHT, Palette, Theme, apply_theme, enable_dpi_awareness, screen_size
 
 _PILL = {"ok": "PillOk.TLabel", "error": "PillError.TLabel", "muted": "PillMuted.TLabel"}
@@ -297,6 +297,8 @@ class WindowBase:
         if self.embedded:
             return
         root = self.root
+        root.update_idletasks()
+        split.refresh_all(self.page)                 # подвижные границы (T16): минимумы блоков по их содержимому
         root.update_idletasks()
         screen_w, screen_h = screen_size(root)
         cap_w, cap_h = int(screen_w * 0.95), int(screen_h * 0.92)

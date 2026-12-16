@@ -75,7 +75,7 @@ class SplitWindowTests(unittest.TestCase):
 
         store = Store()
         sp = split.Split(self.root, "horizontal", key="m", settings=store)
-        a, c = ttk.Frame(sp, width=200), ttk.Frame(sp, width=200)
+        a, c = ttk.Frame(sp, width=50), ttk.Frame(sp, width=50)
         b = ScrollFrame(sp)
         for i in range(40):
             ttk.Entry(b.inner).grid(row=i, column=0, sticky="ew")
@@ -103,7 +103,7 @@ class SplitWindowTests(unittest.TestCase):
         # новая панель с теми же настройками восстанавливает положение
         sp2 = split.Split(self.root, "horizontal", key="m", settings=store)
         for _ in range(3):
-            sp2.add_pane(ttk.Frame(sp2, width=200), min_px=150, weight=1)
+            sp2.add_pane(ttk.Frame(sp2, width=50), min_px=150, weight=1)
         sp.pack_forget()
         sp2.pack(fill="both", expand=True)
         self.root.update()
@@ -115,7 +115,7 @@ class SplitWindowTests(unittest.TestCase):
     def test_set_visible_keeps_order_and_minimums(self):
         from tkinter import ttk
         sp = split.Split(self.root, "horizontal", key="v", settings=None)
-        panes = [ttk.Frame(sp, width=200) for _ in range(3)]
+        panes = [ttk.Frame(sp, width=50) for _ in range(3)]
         for i, p in enumerate(panes):
             sp.add_pane(p, min_px=100 + i, weight=1)
         sp.pack(fill="both", expand=True)
