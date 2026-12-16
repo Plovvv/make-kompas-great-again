@@ -1,0 +1,255 @@
+"""Подвижные границы между блоками окна (T16).
+
+    split = Split(body, "horizontal", key="main", settings=ctx.settings)
+    split.add_pane(tree_card, min_px=t.px(220), weight=0)
+    split.add_pane(params_card, min_px=t.px(260), weight=0)
+    split.add_pane(drawing_card, min_px=t.px(300), weight=1)
+    split.grid(row=0, column=0, sticky="nsew")
+
+- Границу тянут мышью; блок не становится меньше своего `min_px` (и окно не сжимается меньше суммы минимумов:
+  `minsize()` возвращает её, `WindowBase.fit_min_size` берёт запрошенный размер страницы).
+- Двойной щелчок по границе возвращает раскладку по умолчанию (`reset()`).
+- Положения сохраняются в `settings` (обычно `ctx.settings`) под ключом `split.<key>` как доли от общего размера
+  (переживают смену размера окна и масштаба) и восстанавливаются при первом показе.
+- Блоки вкладываются: в панель Split можно положить другой Split с другой ориентацией.
+- Чистая логика (`clamp_positions`, `default_positions`, `to_fractions`, `from_fractions`) без Tk, для тестов.
+
+Основа: `ttk.Panedwindow` (стиль `TPanedwindow`, полоса `Sash` из темы). Своё перетаскивание: стандартное
+ttk не знает минимумов.
+"""
+
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk
+from typing import Any, Sequence
+
+
+# --- логика без Tk ---------------------------------------------------------------------------------
+def clamp_positions(positions: Sequence[int], mins: Sequence[int], total: int, sash: int) -> list[int]:
+    """Положения границ (координата начала каждой полосы), поправленные так, чтобы каждый блок был не меньше минимума.
+
+    n блоков, n-1 границ. Блок i занимает [начало, граница i); начало блока i+1 = граница i + sash.
+    Если места не хватает на все минимумы, минимумы уменьшаются пропорционально (ни один блок не исчезает).
+    """
+    n = len(mins)
+    if n < 2:
+        return []
+    pos = [int(p) for p in positions][: n - 1]
+    while len(pos) < n - 1:
+        pos.append(0)
+    room = max(0, total - sash * (n - 1))
+    need = sum(mins)
+    m = list(mins) if need <= room or need == 0 else [mi * room // need for mi in mins]
+    # проход слева: граница i не левее суммы минимумов слева
+    lo = 0
+    for i in range(n - 1):
+        lo_i = lo + m[i]
+        pos[i] = max(pos[i], lo_i)
+        lo = pos[i] + sash
+    # проход справа: граница i не правее, чем позволяет сумма минимумов справа
+    hi = total
+    for i in range(n - 2, -1, -1):
+        hi_i = hi - m[i + 1] - sash
+        pos[i] = min(pos[i], hi_i)
+        hi = pos[i]
+    # проход слева ещё раз (на случай, когда правый проход сдвинул слишком влево при нехватке места)
+    lo = 0
+    for i in range(n - 1):
+        pos[i] = max(pos[i], lo + m[i])
+        lo = pos[i] + sash
+    return pos
+
+
+def sizes_from_positions(positions: Sequence[int], total: int, sash: int) -> list[int]:
+    """Размеры блоков по положениям границ."""
+    sizes, start = [], 0
+    for p in positions:
+        sizes.append(p - start)
+        start = p + sash
+    sizes.append(total - start)
+    return sizes
+
+
+def default_positions(reqs: Sequence[int], weights: Sequence[int], mins: Sequence[int], total: int,
+                      sash: int) -> list[int]:
+    """Раскладка по умолчанию: каждый блок получает свой запрошенный размер, остаток (или нехватка) делится по весам."""
+    n = len(reqs)
+    if n < 2:
+        return []
+    sizes = [max(r, m) for r, m in zip(reqs, mins)]
+    extra = total - sash * (n - 1) - sum(sizes)
+    wsum = sum(weights)
+    if extra != 0:
+        shares = [w / wsum for w in weights] if wsum > 0 else [1.0 / n] * n
+        given = [int(extra * s) for s in shares]
+        given[-1 if wsum == 0 else max(range(n), key=lambda i: weights[i])] += extra - sum(given)
+        sizes = [s + g for s, g in zip(sizes, given)]
+    pos, start = [], 0
+    for s in sizes[:-1]:
+        pos.append(start + s)
+        start = start + s + sash
+    return clamp_positions(pos, mins, total, sash)
+
+
+def to_fractions(positions: Sequence[int], total: int) -> list[float]:
+    return [round(p / total, 4) for p in positions] if total > 0 else []
+
+
+def from_fractions(fractions: Sequence[float], total: int) -> list[int]:
+    return [int(round(f * total)) for f in fractions]
+
+
+# --- виджет ------------------------------------------------------------------------------------------
+class Split(ttk.Panedwindow):
+    """Блоки с подвижными границами, минимумами и запоминанием положения."""
+
+    def __init__(self, parent: tk.Misc, orient: str = "horizontal", *, key: str | None = None,
+                 settings: Any = None, style: str = "TPanedwindow", **kw):
+        super().__init__(parent, orient=orient, style=style, **kw)
+        self.key = key
+        self.settings = settings
+        self._mins: list[int] = []
+        self._weights: list[int] = []
+        self._drag: int | None = None
+        self._restored = False
+        self._last_total = 0
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_motion)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<Double-Button-1>", self._on_double)
+        self.bind("<Configure>", self._on_configure, add="+")
+
+    # --- блоки ---------------------------------------------------------------------------------------
+    def add_pane(self, widget: tk.Misc, *, min_px: int = 0, weight: int = 1) -> None:
+        self.add(widget, weight=weight)
+        self._mins.append(int(min_px))
+        self._weights.append(int(weight))
+
+    @property
+    def horizontal(self) -> bool:
+        return str(self.cget("orient")) == "horizontal"
+
+    @property
+    def sash_px(self) -> int:
+        try:
+            v = ttk.Style(self).lookup("Sash", "sashthickness")
+            return int(v) if v not in ("", None) else 5
+        except (tk.TclError, ValueError):
+            return 5
+
+    def total(self) -> int:
+        return self.winfo_width() if self.horizontal else self.winfo_height()
+
+    def positions(self) -> list[int]:
+        return [int(self.sashpos(i)) for i in range(len(self.panes()) - 1)]
+
+    def set_positions(self, positions: Sequence[int]) -> None:
+        pos = clamp_positions(positions, self._mins, self.total(), self.sash_px)
+        # слева направо, когда граница уходит вправо, иначе справа налево (ttk не пускает границу через соседку)
+        order = range(len(pos))
+        cur = self.positions()
+        if pos and cur and pos[0] > cur[0]:
+            order = reversed(range(len(pos)))
+        for i in order:
+            self.sashpos(i, pos[i])
+
+    def minsize(self) -> int:
+        """Сумма минимумов и полос: меньше этого блок сжимать нельзя."""
+        return sum(self._mins) + self.sash_px * max(0, len(self._mins) - 1)
+
+    def _reqs(self) -> list[int]:
+        out = []
+        for name in self.panes():
+            w = self.nametowidget(str(name))
+            out.append(w.winfo_reqwidth() if self.horizontal else w.winfo_reqheight())
+        return out
+
+    def default(self) -> list[int]:
+        return default_positions(self._reqs(), self._weights, self._mins, self.total(), self.sash_px)
+
+    def reset(self) -> None:
+        """Раскладка по умолчанию; сохранённое положение забывается."""
+        self.set_positions(self.default())
+        self._save(clear=True)
+
+    # --- сохранение ----------------------------------------------------------------------------------
+    @property
+    def _settings_key(self) -> str:
+        return f"split.{self.key}"
+
+    def _save(self, clear: bool = False) -> None:
+        if self.settings is None or not self.key:
+            return
+        try:
+            self.settings.set(self._settings_key, None if clear else to_fractions(self.positions(), self.total()))
+        except Exception:
+            pass                       # настройки не должны ронять окно
+
+    def saved(self) -> list[float] | None:
+        if self.settings is None or not self.key:
+            return None
+        try:
+            value = self.settings.get(self._settings_key)
+        except Exception:
+            return None
+        if isinstance(value, list) and len(value) == len(self._mins) - 1 and all(
+                isinstance(v, (int, float)) and 0 <= v <= 1 for v in value):
+            return [float(v) for v in value]
+        return None
+
+    # --- события -------------------------------------------------------------------------------------
+    def _on_configure(self, _event=None) -> None:
+        total = self.total()
+        if total <= 1 or len(self._mins) < 2:
+            return
+        if not self._restored:
+            self._restored = True
+            saved = self.saved()
+            target = from_fractions(saved, total) if saved else self.default()
+            self.after_idle(lambda: self.set_positions(target))
+        elif total != self._last_total:
+            cur = self.positions()
+            fixed = clamp_positions(cur, self._mins, total, self.sash_px)
+            if fixed != cur:
+                self.after_idle(lambda: self.set_positions(fixed))
+        self._last_total = total
+
+    def _sash_at(self, x: int, y: int) -> int | None:
+        try:
+            r = self.tk.call(self._w, "identify", x, y)
+        except tk.TclError:
+            return None
+        try:
+            return int(r) if r != "" else None
+        except (TypeError, ValueError):
+            return None
+
+    def _on_press(self, event):
+        idx = self._sash_at(event.x, event.y)
+        if idx is None:
+            return None
+        self._drag = idx
+        return "break"
+
+    def _on_motion(self, event):
+        if self._drag is None:
+            return None
+        pos = self.positions()
+        pos[self._drag] = event.x if self.horizontal else event.y
+        # двигается только перетаскиваемая граница; соседние сдвигаются, только если упёрлись в минимум
+        self.set_positions(pos)
+        return "break"
+
+    def _on_release(self, _event):
+        if self._drag is None:
+            return None
+        self._drag = None
+        self._save()
+        return "break"
+
+    def _on_double(self, event):
+        if self._sash_at(event.x, event.y) is None:
+            return None
+        self.reset()
+        return "break"

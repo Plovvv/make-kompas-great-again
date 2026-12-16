@@ -570,6 +570,9 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
 
     style.configure("TSeparator", background=p.border)
     style.configure("TPanedwindow", background=p.bg)
+    # граница блоков (mkga/ui/split.py): полоса цвета фона, при наведении курсор изменения размера
+    style.configure("Sash", sashthickness=px(8), gripcount=0, background=p.bg, lightcolor=p.bg,
+                    darkcolor=p.bg, bordercolor=p.bg, troughcolor=p.bg, sashrelief="flat")
 
     # clam подставляет СВОЙ серый фон для состояний active/pressed (открытый список комбобокса!), readonly и
     # disabled. Он закрасил бы скруглённые углы, поэтому фон виджета закрепляется во ВСЕХ состояниях.
