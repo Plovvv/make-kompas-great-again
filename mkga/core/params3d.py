@@ -79,13 +79,19 @@ class Param:
         return False
 
     @property
+    def unit(self) -> str:
+        """Единица для показа. У переменных детали тип ненадёжен (число витков `n` пружины из библиотеки
+        на v25 помечено как длина), поэтому единица показывается только у размеров операций."""
+        return _UNITS.get(self.kind, "") if self.scope == "feature" else ""
+
+    @property
     def editable(self) -> bool:
         return not self.read_only and not self.driven and self.kind != "flag"
 
     def as_dict(self) -> dict:
         return {"key": self.key, "scope": self.scope, "feature": self.feature, "name": self.name,
                 "note": self.note, "value": self.value, "expression": self.expression, "kind": self.kind,
-                "unit": _UNITS.get(self.kind, ""), "editable": self.editable, "driven": self.driven,
+                "unit": self.unit, "editable": self.editable, "driven": self.driven,
                 "read_only": self.read_only, "external": self.external}
 
 
@@ -240,7 +246,7 @@ def apply(params: Sequence[Param], changes: Iterable[Mapping[str, Any]]) -> list
     for param, value in planned:
         with com_errors(f"запись размера «{param.key}»"):
             com_iface.put(param.obj, "IVariable7", "Value", float(value))
-        changed.append({"param": param.key, "old": param.value, "new": value, "unit": _UNITS.get(param.kind, "")})
+        changed.append({"param": param.key, "old": param.value, "new": value, "unit": param.unit})
     return changed
 
 

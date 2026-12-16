@@ -96,7 +96,7 @@ class CoreTests(_Base):
         session = self.store.begin("test", "правка")
         result = params3d.edit_part_params(self.kompas, self.path, [{"param": "n", "value": 8}], session, target)
         session.commit()
-        self.assertEqual(result.changed, [{"param": "n", "old": 6.0, "new": 8.0, "unit": "мм"}])
+        self.assertEqual(result.changed, [{"param": "n", "old": 6.0, "new": 8.0, "unit": ""}])
         self.assertAlmostEqual(result.volume_before, spring_volume(6))
         self.assertAlmostEqual(result.volume_after, spring_volume(8))
         self.assertAlmostEqual(result.bbox_after[5], 8 * 5 + 1)
@@ -190,6 +190,17 @@ class ToolTests(_Base):
         self.assertTrue(result.is_error)
         self.assertIn("открыт в КОМПАС", result.text())
         self.assertEqual(self.proposals, [])
+
+    def test_big_picture_is_left_out_but_file_is_written(self):
+        from unittest import mock
+        with mock.patch.object(param_tools, "MAX_IMAGE_BYTES", 10):
+            preview = self.call("part_params_set", {"path": str(self.path), "preview": True,
+                                                    "changes": [{"param": "n", "value": 8}]})
+            self.assertFalse(preview.is_error, preview.text())
+            self.assertNotIn("image", [c["type"] for c in preview.content])
+            result = self.call("part_params_set", {"path": str(self.path), "changes": [{"param": "n", "value": 8}]})
+        self.assertFalse(result.is_error, result.text())
+        self.assertIn("mkga undo", result.text())
 
     def test_param_error_is_reported(self):
         result = self.call("part_params_set", {"path": str(self.path), "changes": [{"param": "half", "value": 3}]})

@@ -23,6 +23,11 @@ from .read_tools import BadPath, _connect, _num, _readable, checked_part_path
 from .tools import Tool, ToolEnv, ToolResult, error_result, image_result, text_result
 
 MAX_CHANGES = 20
+#: Картинка в результате не больше этого (base64 растёт на треть, весь результат ограничен 200 КБ):
+#: PNG большого колеса z=125 при 150 dpi весит 1,4 МБ (v25, 16.12.2026), поэтому снимаем при 72 dpi,
+#: а если и так много, отдаём результат без картинки.
+MAX_IMAGE_BYTES = 120_000
+IMAGE_DPI = 72
 
 
 def _part_path(arguments: dict) -> Path:
@@ -33,7 +38,7 @@ def _part_path(arguments: dict) -> Path:
 
 
 def _param_line(param: params3d.Param) -> str:
-    unit = {"length": " мм", "angle": "°"}.get(param.kind, "")
+    unit = f" {param.unit}" if param.unit == "мм" else param.unit
     line = f"- «{param.key}» = {_num(param.value)}{unit}"
     if param.driven:
         line += f" (= {param.expression}, вычисляется: меняйте переменную из выражения)"
@@ -130,7 +135,8 @@ def part_params_set(env: ToolEnv, arguments: dict) -> ToolResult:
         session = store.begin("mcp", "Предпросмотр размеров (MCP)")
         try:
             result = params3d.edit_part_params(kompas, path, changes, session, edited)
-            image = Path(inspect3d.render_image(kompas, edited, png, fmt="png", session=session)).read_bytes()
+            image = Path(inspect3d.render_image(kompas, edited, png, fmt="png", dpi=IMAGE_DPI,
+                                                session=session)).read_bytes()
             session.commit()
         except params3d.ParamError as e:
             return error_result(f"Размеры не изменены: {e}")
@@ -140,9 +146,11 @@ def part_params_set(env: ToolEnv, arguments: dict) -> ToolResult:
         data = {"file": path.name, "changed": result.changed, "volume_before_mm3": result.volume_before,
                 "volume_after_mm3": result.volume_after,
                 "bbox_after_mm": list(result.bbox_after) if result.bbox_after else None}
+        if len(image) > MAX_IMAGE_BYTES:      # ответ должен уместиться: проверяем ДО записи файла
+            lines.append("Картинка слишком большая для ответа и не приложена (её видно в окне подтверждения).")
         if preview_only:
             lines.append("Это предпросмотр: файл не изменён. Для записи повторите без preview.")
-            return image_result("\n".join(lines), image, data=data)
+            return _result(lines, image, data)
 
         proposal = {
             "schema": 1,
@@ -186,9 +194,15 @@ def part_params_set(env: ToolEnv, arguments: dict) -> ToolResult:
     lines += [f"Файл записан: {path}",
               f"Откат: хаб MKGA → «История изменений» или команда `mkga undo {session_id}`."]
     data["session"] = session_id
-    out = image_result("\n".join(lines), image, data=data)
+    out = _result(lines, image, data)
     out.log.update(decision="allowed", files=[str(path)], session=session_id)
     return out
+
+
+def _result(lines: list[str], image: bytes, data: dict) -> ToolResult:
+    if len(image) > MAX_IMAGE_BYTES:
+        return text_result("\n".join(lines), data)
+    return image_result("\n".join(lines), image, data=data)
 
 
 _PATH = {"type": "string", "maxLength": 1000,
