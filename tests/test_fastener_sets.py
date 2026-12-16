@@ -411,34 +411,42 @@ class WindowSmokeTests(unittest.TestCase):
     def test_editor_creates_reorders_and_saves_a_set(self):
         w = self.win
         w._open_set_editor(False)
-        # добавляем шайбу, затем винт; меняем порядок (шайба наверх)
+        # добавляем шайбу, затем винт; винт берёт диаметр шайбы; меняем порядок (шайба наверх)
         w._ed_std = w.catalog.standards["din-125-a"]
-        w._ed_fill_size()
         w._ed_add_part()
         w._ed_std = w.catalog.standards["din-912"]
-        w._ed_fill_size()
         w._ed_add_part()
         self.assertEqual([i.standard for i in w._ed_items], ["din-125-a", "din-912"])
-        # список показан стопкой сверху вниз: первым идёт винт
+        self.assertEqual(w._ed_items[1].size, w._ed_items[0].size)
+        # список показан стопкой сверху вниз: первым идёт винт, он же выбран и его поля заполнены
         self.assertEqual(w._ed_parts_tree.get_children(), ("1", "0"))
-        # «Вверх» поднимает шайбу над винтом
-        w._ed_parts_tree.selection_set("0")
+        self.assertEqual(w._ed_selected(), 1)
+        self.assertEqual(w._ed_size_var.get(), w._ed_items[1].size)
+        # «Выше» поднимает шайбу над винтом
+        w._ed_select(0)
         w._ed_move(1)
         self.assertEqual([i.standard for i in w._ed_items], ["din-912", "din-125-a"])
+        self.assertEqual(w._ed_selected(), 1)
         # второй винт не добавляется
         w._ed_std = w.catalog.standards["din-933"]
-        w._ed_fill_size()
         w._ed_add_part()
         self.assertEqual(len(w._ed_items), 2)
         self.assertIn("второй", w._ed_error_var.get())
-        # шайба (теперь наверху, индекс 1) на плоскость, зазор над винтом 3 мм
-        w._ed_parts_tree.selection_set("1")
-        w._ed_set_seat()
+        # шайба (теперь наверху, индекс 1) на плоскость флажком, зазор над винтом 3 мм
+        w._ed_select(1)
+        w._ed_seat_var.set(True)
+        w._ed_on_seat_toggle()
         self.assertEqual(w._ed_seat, 1)
-        w._ed_parts_tree.selection_set("0")
+        # снять единственную отметку нельзя
+        w._ed_seat_var.set(False)
+        w._ed_on_seat_toggle()
+        self.assertEqual(w._ed_seat, 1)
+        self.assertTrue(w._ed_seat_var.get())
+        w._ed_select(0)
         w._ed_gap_var.set("3")
         w._ed_apply_gap()
         self.assertEqual(w._ed_items[0].gap, 3.0)
+        self.assertEqual(w._ed_parts_tree.set("0", "gap"), "3")
         w._ed_name_var.set("Мой набор")
         w._ed_save()
         self.assertIn("Мой набор", [s.name for s in w._fastener_sets])
@@ -461,27 +469,31 @@ class WindowSmokeTests(unittest.TestCase):
         w.set_name_var.set("профиль")
         w._on_set_selected()
         w._open_set_editor(True)
-        w._ed_parts_tree.selection_set("2")
-        w._ed_on_part_select()
-        w.root.update()                                   # событие выбора в списке стандартов не сбрасывает поля
-        self.assertIs(w._ed_std, w.catalog.standards["din-912"])
+        # сразу выбран винт (верхний), его поля заполнены
+        self.assertEqual(w._ed_selected(), 2)
         self.assertEqual((w._ed_size_var.get(), w._ed_length_var.get()), ("M5", "16"))
         w._ed_length_var.set("25")
-        w._ed_replace_part()
+        w._ed_apply_props()
         self.assertEqual(w._ed_items[2], S.FastenerItem("din-912", "M5", 25.0))
-        # винт заменяется винтом: «второй винт» не мешает
-        self.assertEqual(w._ed_error_var.get(), "")
-        # у т-гайки (нижняя) другой размер паза, зазор над ней остаётся
-        w._ed_parts_tree.selection_set("0")
-        w._ed_on_part_select()
-        w.root.update()
-        w._ed_replace_part()
+        # другой диаметр: длина остаётся, если есть в ряду
+        w._ed_size_var.set("M6")
+        w._ed_apply_props()
+        self.assertEqual(w._ed_items[2], S.FastenerItem("din-912", "M6", 25.0))
+        # у т-гайки (нижняя) зазор над ней остаётся при смене типоразмера; длины у неё нет
+        w._ed_select(0)
+        self.assertEqual(w._ed_length_var.get(), "")
+        sizes = list(w._ed_size_box.cget("values"))
+        other = next(x for x in sizes if x != "M5 паз 6")
+        w._ed_size_var.set(other)
+        w._ed_apply_props()
+        from mkga_components.catalog import size_display
+        self.assertEqual(size_display(w._ed_items[0].size), other)
         self.assertEqual(w._ed_items[0].gap, 5.0)
-        self.assertEqual(len(w._ed_items), 3)
-        # без выбранной детали заменить нечего
+        self.assertEqual((len(w._ed_items), w._ed_seat), (3, 1))
+        # без выбранной детали поля выключены
         w._ed_parts_tree.selection_set(())
-        w._ed_replace_part()
-        self.assertIn("Выберите", w._ed_error_var.get())
+        w._ed_on_part_select()
+        self.assertIn("disabled", w._ed_size_box.state())
 
     def test_short_screw_warning_is_a_separate_red_line(self):
         from mkga_components import sets as S
@@ -500,7 +512,6 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(str(w.set_warning.cget("foreground")), w.theme.palette.error)
         w._open_set_editor(True)
         self.assertEqual(w._ed_warning_var.get(), warning)
-        self.assertNotIn(warning, w._ed_stack_var.get())
         self.assertEqual(str(w._ed_warning.cget("foreground")), w.theme.palette.error)
 
     def test_editor_opens_wide_enough_for_the_whole_form(self):
@@ -509,9 +520,13 @@ class WindowSmokeTests(unittest.TestCase):
         w._open_set_editor(True)
         w.root.update()
         top = w._ed_top
-        frame = top.winfo_children()[0].panes()[0]
-        form = top.nametowidget(str(frame))
-        self.assertGreaterEqual(form.winfo_width(), min(form.winfo_reqwidth(), top.winfo_screenwidth() - 200))
+        split = w._ed_split
+        screen = top.winfo_screenwidth()
+        # окно по содержимому (не по минимуму блоков), но не шире экрана
+        self.assertGreaterEqual(top.winfo_width(), min(split.natural_size(), screen - 100))
+        self.assertLessEqual(top.winfo_width(), screen)
+        for name, mn in zip(split.panes(), split._current_mins()):
+            self.assertGreaterEqual(top.nametowidget(str(name)).winfo_width(), mn)
 
     def test_editor_save_edits_and_reports_validation_errors(self):
         from mkga_components import sets as S
