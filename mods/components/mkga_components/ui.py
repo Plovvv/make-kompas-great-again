@@ -16,7 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from mkga.core import constants as C, selection
+from mkga.core import constants as C, fasten, selection
 from mkga.core.kompas import com_thread
 from mkga.release_stage import label as stage_label
 from mkga.ui.base import WindowBase
@@ -107,6 +107,7 @@ class ComponentsWindow(WindowBase):
         self.set_diameter_var = tk.StringVar()
         self.set_length_var = tk.StringVar()
         self.set_items_var = tk.StringVar()
+        self.set_warning_var = tk.StringVar()       # предупреждение по набору (короткий винт), красным
         self._build()
         self._fill_tree()
         for problem in catalog.problems:
@@ -461,6 +462,9 @@ class ComponentsWindow(WindowBase):
         self.set_items = ttk.Label(body, textvariable=self.set_items_var, style="Card.TLabel",
                                    justify="left", anchor="nw", wraplength=wrap)
         self.set_items.grid(row=5, column=0, columnspan=5, sticky="w", pady=(t.px(4), 0))
+        self.set_warning = ttk.Label(body, textvariable=self.set_warning_var, style="Card.TLabel",
+                                     foreground=t.palette.error, justify="left", anchor="nw", wraplength=wrap)
+        self.set_warning.grid(row=6, column=0, columnspan=5, sticky="w")
         # строка 5: кнопки действий (над составом)
         row = ttk.Frame(body, style="CardInner.TFrame", padding=0)
         # кнопки выше состава набора: в минимальном окне (200%) низ карточки обрезается, а состав виден на схеме
@@ -572,6 +576,7 @@ class ComponentsWindow(WindowBase):
             self._selected_set = None
             self.set_name_var.set("")
             self.set_items_var.set("")
+            self.set_warning_var.set("")
             self._update_place_button()
             return
         current = self.set_name_var.get()
@@ -600,6 +605,10 @@ class ComponentsWindow(WindowBase):
             self.set_length_label.grid_remove()
             self.set_length_box.grid_remove()
         self.set_items_var.set(self._describe_items(std_set))
+        try:
+            self.set_warning_var.set(sets.screw_warning(self.catalog.standards, std_set) or "")
+        except sets.SetError:
+            self.set_warning_var.set("")
         self._draw_stack()
         self._update_place_button()
 
@@ -640,9 +649,7 @@ class ComponentsWindow(WindowBase):
             lines = sets.stack_lines(self.catalog.standards, std_set)
         except sets.SetError as e:
             return str(e)
-        text = "\n".join(reversed(lines))
-        warning = sets.screw_warning(self.catalog.standards, std_set)
-        return f"{text}\n{warning}" if warning else text
+        return "\n".join(reversed(lines))
 
     def _on_set_selected(self) -> None:
         name = self.set_name_var.get()
@@ -675,8 +682,9 @@ class ComponentsWindow(WindowBase):
             length = float(self.set_length_var.get().replace(",", "."))
         except ValueError:
             return
-        items = tuple(sets.FastenerItem(i.standard, i.size, length if i is screw_item else i.length) for i in std_set.items)
-        self._replace_set(std_set, sets.FastenerSet(std_set.name, items))
+        # только длина винта: зазоры (стенка профиля) и деталь «на плоскости» сохраняются (замечание 16.12.2026)
+        items = tuple(replace(i, length=length) if i is screw_item else i for i in std_set.items)
+        self._replace_set(std_set, replace(std_set, items=items))
 
     def _replace_set(self, old: sets.FastenerSet, new: sets.FastenerSet) -> None:
         self._fastener_sets[self._fastener_sets.index(old)] = new
@@ -707,12 +715,12 @@ class ComponentsWindow(WindowBase):
             holes, planes = [], []
             for obj in raw:
                 d = selection.describe(obj, top)
-                if d.get("surface") == "cylinder":
+                if fasten.is_hole(d):                     # цилиндрическая грань или круглое ребро отверстия
                     holes.append(obj)
                 elif d.get("surface") == "plane":
                     planes.append(obj)
             if not holes or len(planes) != 1:
-                self.log("Выделите одну или несколько цилиндрических граней отверстий и одну плоскую опорную грань.", tag="error")
+                self.log("Выделите отверстия (цилиндрические грани или круглые рёбра) и одну плоскую опорную грань.", tag="error")
                 return
             ctx.log(f"{selection.summary([selection.describe(o, top) for o in raw])}: ставлю набор «{std_set.name}»…")
             start = place.part_count(doc)
@@ -763,6 +771,7 @@ class ComponentsWindow(WindowBase):
         self._selected_set = None
         self.set_name_var.set("")
         self.set_items_var.set("")
+        self.set_warning_var.set("")
         self._refresh_sets()
         self._update_place_button()
 
@@ -871,6 +880,10 @@ class ComponentsWindow(WindowBase):
         self._ed_length_box = ttk.Combobox(pick, textvariable=self._ed_length_var, state="readonly", style="Card.TCombobox", width=8)
         self._ed_length_box.grid(row=0, column=3, sticky="w", padx=(0, t.pad_small))
         ttk.Button(pick, text="Добавить", style="Card.TButton", command=self._ed_add_part).grid(row=0, column=4, sticky="w")
+        # правка детали на месте: выбрать её в составе, поменять типоразмер или длину и нажать «Заменить»
+        self._ed_replace_btn = ttk.Button(pick, text="Заменить выбранную", style="Card.TButton",
+                                          command=self._ed_replace_part)
+        self._ed_replace_btn.grid(row=0, column=5, sticky="w", padx=(t.px(4), 0))
 
         ttk.Label(frame, text="Детали набора, как в стопке: сверху верхняя деталь (винт), снизу нижняя",
                   style="Card.Muted.TLabel", wraplength=wrap, justify="left").grid(row=6, column=0, sticky="w")
@@ -903,8 +916,15 @@ class ComponentsWindow(WindowBase):
         self._ed_parts_tree.bind("<<TreeviewSelect>>", lambda e: self._ed_on_part_select())
 
         ttk.Label(frame, text="Получится", style="Card.Muted.TLabel").grid(row=10, column=0, sticky="w", pady=(t.pad_small, 0))
-        ttk.Label(frame, textvariable=self._ed_stack_var, style="Card.TLabel", wraplength=wrap, justify="left").grid(
-            row=11, column=0, sticky="w")
+        stack_box = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
+        stack_box.grid(row=11, column=0, sticky="w")
+        ttk.Label(stack_box, textvariable=self._ed_stack_var, style="Card.TLabel", wraplength=wrap, justify="left"
+                  ).grid(row=0, column=0, sticky="w")
+        # предупреждение (короткий винт и т. п.) красным, отдельно от состава
+        self._ed_warning_var = tk.StringVar()
+        self._ed_warning = ttk.Label(stack_box, textvariable=self._ed_warning_var, style="Card.TLabel",
+                                     foreground=t.palette.error, wraplength=wrap, justify="left")
+        self._ed_warning.grid(row=1, column=0, sticky="w")
         ttk.Label(frame, text="Деталь с пометкой «на плоскости» ложится на плоскость, которую вы выделите в КОМПАС; "
                          "детали выше встают на неё, детали ниже окажутся под плоскостью (например т-гайка под стенкой "
                          "профиля: задайте у неё зазор, равный толщине стенки). «Вверх» и «Вниз» двигают деталь "
@@ -924,13 +944,18 @@ class ComponentsWindow(WindowBase):
         self._ed_refresh_parts()
 
         top.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - top.winfo_width()) // 2
-        y = self.root.winfo_rooty() + t.px(40)
-        # окно целиком на экране: снизу кнопка «Сохранить» (на 200% и 1800 px окно не помещалось)
-        screen_h = top.winfo_screenheight()
+        split.refresh_request()
+        top.update_idletasks()
+        # окно сразу по содержимому: форма во всю свою ширину (раньше ей доставался минимум, и кнопки
+        # обрезались, замечание владельца 16.12.2026) и целиком на экране (кнопка «Сохранить» снизу)
+        screen_w, screen_h = top.winfo_screenwidth(), top.winfo_screenheight()
+        width = min(max(top.winfo_reqwidth(), split.natural_size() + 2 * t.pad), screen_w - t.px(40))
         height = min(top.winfo_reqheight(), screen_h - t.px(80))
-        y = min(y, screen_h - height - t.px(60))
-        top.geometry(f"{top.winfo_reqwidth()}x{height}+{max(0, x)}+{max(0, y)}")
+        top.minsize(min(split.minsize() + 2 * t.pad, width), min(t.px(420), height))
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
+        x = min(max(0, x), max(0, screen_w - width))
+        y = min(self.root.winfo_rooty() + t.px(40), screen_h - height - t.px(60))
+        top.geometry(f"{width}x{height}+{x}+{max(0, y)}")
         top.focus_set()
 
     def _ed_refresh_stds(self) -> None:
@@ -947,7 +972,10 @@ class ComponentsWindow(WindowBase):
 
     def _ed_on_std_select(self, _event=None) -> None:
         sel = self._ed_std_tree.selection()
-        self._ed_std = self._ed_stds[int(sel[0])] if sel else None
+        std = self._ed_stds[int(sel[0])] if sel else None
+        if std is not None and std is self._ed_std:
+            return                  # тот же стандарт (выбран вместе с деталью набора): типоразмер и длину не сбрасывать
+        self._ed_std = std
         self._ed_fill_size()
 
     def _ed_fill_size(self) -> None:
@@ -984,32 +1012,56 @@ class ComponentsWindow(WindowBase):
             self._ed_length_label.grid_remove()
             self._ed_length_box.grid_remove()
 
-    def _ed_add_part(self) -> None:
+    def _ed_picked_item(self, skip: int | None = None) -> sets.FastenerItem | None:
+        """Деталь из полей «стандарт, типоразмер, длина»; при ошибке текст в строке ошибки и None.
+        skip: индекс детали, которую заменяют (её винт не мешает поставить другой винт)."""
         s = self._ed_std
         if s is None:
             self._ed_error_var.set("Сначала выберите стандарт детали из списка.")
-            return
+            return None
         size = s.accepts_size(self._ed_size_var.get())
         if size is None:
             self._ed_error_var.set(f"В {s.number} нет типоразмера «{self._ed_size_var.get()}».")
-            return
+            return None
         length = None
         if s.has_length:
             try:
                 length = float(self._ed_length_var.get().replace(",", "."))
             except ValueError:
                 self._ed_error_var.set(f"Для {s.number} {size_display(size)} нужна длина винта.")
-                return
+                return None
             if not s.length_ok(size, length):
                 self._ed_error_var.set(f"Длина {length:g} мм недопустима для {s.number} {size_display(size)}.")
-                return
+                return None
         if sets.is_screw(s) and any(
-                (o := self.catalog.standards.get(i.standard)) is not None and sets.is_screw(o) for i in self._ed_items):
+                k != skip and (o := self.catalog.standards.get(i.standard)) is not None and sets.is_screw(o)
+                for k, i in enumerate(self._ed_items)):
             self._ed_error_var.set("В наборе уже есть винт или болт: второй добавить нельзя.")
+            return None
+        return sets.FastenerItem(s.id, size, length)
+
+    def _ed_add_part(self) -> None:
+        item = self._ed_picked_item()
+        if item is None:
             return
-        self._ed_items.append(sets.FastenerItem(s.id, size, length))
+        self._ed_items.append(item)
         self._ed_error_var.set("")
         self._ed_refresh_parts()
+
+    def _ed_replace_part(self) -> None:
+        """Заменить выбранную деталь набора (другой типоразмер, длина или стандарт); зазор и место в стопке
+        остаются (замечание владельца 16.12.2026: менять детали, не удаляя и не добавляя заново)."""
+        i = self._ed_selected()
+        if i is None or i >= len(self._ed_items):
+            self._ed_error_var.set("Выберите в составе набора деталь, которую нужно заменить.")
+            return
+        item = self._ed_picked_item(skip=i)
+        if item is None:
+            return
+        self._ed_items[i] = replace(item, gap=self._ed_items[i].gap)
+        self._ed_error_var.set("")
+        self._ed_refresh_parts()
+        self._ed_parts_tree.selection_set(str(i))
 
     def _ed_refresh_parts(self) -> None:
         tree = self._ed_parts_tree
@@ -1032,16 +1084,17 @@ class ComponentsWindow(WindowBase):
 
     def _ed_update_stack(self) -> None:
         self._ed_draw()
+        self._ed_warning_var.set("")
         if not self._ed_items:
             self._ed_stack_var.set("Набор пуст: добавьте детали.")
             return
         try:
             tmp = self._ed_set()
-            text = sets.stack_text(self.catalog.standards, tmp, top_down=True)
-            warning = sets.screw_warning(self.catalog.standards, tmp)
-            self._ed_stack_var.set(f"{text}\n{warning}" if warning else text)
+            self._ed_stack_var.set(sets.stack_text(self.catalog.standards, tmp, top_down=True))
+            self._ed_warning_var.set(sets.screw_warning(self.catalog.standards, tmp) or "")
         except sets.SetError as e:
-            self._ed_stack_var.set(str(e))
+            self._ed_stack_var.set("")
+            self._ed_warning_var.set(str(e))
 
     def _ed_draw(self) -> None:
         canvas = getattr(self, "_ed_canvas", None)
@@ -1061,8 +1114,26 @@ class ComponentsWindow(WindowBase):
 
     def _ed_on_part_select(self) -> None:
         i = self._ed_selected()
-        if i is not None and i < len(self._ed_items):
-            self._ed_gap_var.set(fmt_number(self._ed_items[i].gap))
+        if i is None or i >= len(self._ed_items):
+            return
+        it = self._ed_items[i]
+        self._ed_gap_var.set(fmt_number(it.gap))
+        # поля выбора показывают выбранную деталь: поменять типоразмер или длину и нажать «Заменить выбранную»
+        s = self.catalog.standards.get(it.standard)
+        if s is None:
+            return
+        if s not in self._ed_stds:
+            self._ed_search_var.set("")                  # список стандартов целиком, чтобы деталь в нём нашлась
+        if s in self._ed_stds:
+            iid = str(self._ed_stds.index(s))
+            self._ed_std_tree.selection_set(iid)
+            self._ed_std_tree.see(iid)
+        self._ed_std = s
+        self._ed_size_box.configure(values=[size_display(x) for x in s.size_labels])
+        self._ed_size_var.set(size_display(it.size))
+        self._ed_on_size_change()
+        if it.length is not None:
+            self._ed_length_var.set(fmt_number(it.length))
 
     def _ed_set_seat(self) -> None:
         """Выбранная деталь ложится на плоскость (например шайба, а т-гайка под плоскостью)."""
@@ -1296,6 +1367,7 @@ class ComponentsWindow(WindowBase):
             self.page.after_idle(self._show_dims)
         else:
             self.dims_frame.grid_remove()
+            self.dims_scroll.refresh()      # карточка короче: вернуть прокрутку к верху (иначе верх не виден)
         self._update_dims_button()
         self.fit_min_size()
 

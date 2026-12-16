@@ -681,6 +681,25 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(w.dims_scroll.winfo_ismapped())
         self.assertTrue(w.dims_frame.winfo_ismapped())
 
+    def test_closing_dims_scrolls_the_card_back_to_the_top(self):
+        # замечание владельца 16.12.2026: после «Размеры ▾» и «Размеры ▸» верх карточки оставался скрыт
+        w = self.win
+        w.root.geometry("1100x620")
+        w._select_standard("din-912")
+        self.pump(3)
+        w._toggle_dims()
+        self.pump(10)
+        ds = w.dims_scroll
+        if ds.scrollable:
+            ds.canvas.yview_moveto(1.0)       # прокрутили к полям размеров
+            self.pump(3)
+        w._toggle_dims()
+        self.pump(10)
+        if not ds.scrollable:
+            self.assertEqual(ds.canvas.yview()[0], 0.0, "карточка осталась прокрученной, верх не виден")
+        self.assertLessEqual(ds.canvas.canvasy(0) + ds.canvas.winfo_height(),
+                             max(ds.inner.winfo_reqheight(), ds.canvas.winfo_height()) + 1)
+
     def test_resizable_panes_have_minimums_and_save_the_key(self):
         # T16: колонки и ряды это Split с минимумами, положение сохраняется под ключом split.<key>
         from mkga.ui import split as split_mod

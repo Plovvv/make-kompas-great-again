@@ -95,8 +95,31 @@ def _edge(edge, frame: _Frame) -> dict[str, Any]:
                            "start": frame.point(_vec(edge, "GetPoint", True)),
                            "end": frame.point(_vec(edge, "GetPoint", False))}
     if kind in ("circle", "arc"):
-        out["radius"] = round(float(edge.MathCurve.Radius), 9)
+        curve = edge.MathCurve
+        out["radius"] = round(float(curve.Radius), 9)
+        if kind == "circle":
+            out.update(_circle_axis(curve, frame))
     return out
+
+
+def _circle_axis(curve, frame: _Frame) -> dict[str, Any]:
+    """Ось ребра-окружности (соосность по ребру, замечание владельца 16.12.2026): три точки кривой.
+
+    `MathCurve.GetPoint(t)` даёт точку в координатах ДЕТАЛИ (живой v25, 16.12.2026: (11.3, 5, 0) при
+    координатах сборки (111.3, 55, 0)), поэтому центр и ось переносятся положением компонента. Центр = середина
+    точек при t и t + полпериода, ось = векторное произведение радиусов в t и t + четверть периода."""
+    try:
+        t0, t1 = float(curve.ParamMin), float(curve.ParamMax)
+        p0 = _vec(curve, "GetPoint", t0)
+        p1 = _vec(curve, "GetPoint", t0 + (t1 - t0) / 4.0)
+        p2 = _vec(curve, "GetPoint", t0 + (t1 - t0) / 2.0)
+    except Exception:          # noqa: BLE001 - ось не прочиталась: ребро просто описывается без неё
+        return {}
+    center = tuple((p0[i] + p2[i]) / 2.0 for i in range(3))
+    axis = _unit(_cross(tuple(p0[i] - center[i] for i in range(3)), tuple(p1[i] - center[i] for i in range(3))))
+    if axis is None:
+        return {}
+    return {"axis_point": frame.point(center), "axis_dir": frame.vector(axis)}
 
 
 def describe(obj, top=None) -> dict[str, Any]:

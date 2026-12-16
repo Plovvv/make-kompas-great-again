@@ -705,13 +705,31 @@ class FakeSelectedFace:
         return True
 
 
+class FakeMathCurve:
+    """IMathCurve3D ребра-заглушки: радиус и, у окружности с центром, точки GetPoint(t) в плоскости XY."""
+
+    ParamMin, ParamMax = 0.0, 2.0 * math.pi
+
+    def __init__(self, radius, center=None):
+        self.Radius = radius
+        self._center = None if center is None else tuple(float(v) for v in center)
+
+    def _call_with_outs_(self, name: str, *args):
+        if name != "GetPoint" or self._center is None:
+            raise NotImplementedError(f"фейк: кривая.{name}")
+        t, r, c = float(args[0]), float(self.Radius), self._center
+        for out, value in zip(args[1:], (c[0] + r * math.cos(t), c[1] + r * math.sin(t), c[2])):
+            out.value = value
+        return True
+
+
 class FakeSelectedEdge:
     """Выделяемое ребро для `mkga.core.selection.read_selection`: отрезок или окружность/дуга."""
 
     ModelObjectType = C.o3d_edge
 
     def __init__(self, curve: str = "line", *, start=(0.0, 0.0, 0.0), end=(0.0, 0.0, 0.0),
-                 length: float = 0.0, radius: float | None = None, part=None):
+                 length: float = 0.0, radius: float | None = None, part=None, center=None):
         self.IsCircle = curve == "circle"
         self.IsStraight = curve == "line"
         self.IsArc = curve == "arc"
@@ -719,7 +737,14 @@ class FakeSelectedEdge:
         self._end = tuple(float(v) for v in end)
         self._length = float(length)
         self.Part = part
-        self.MathCurve = type("MathCurve", (), {"Radius": radius})()
+        # окружность с центром `center` в плоскости XY (ось Z), как ребро отверстия в плите на XOY
+        self.MathCurve = FakeMathCurve(radius, center)
+
+    @classmethod
+    def hole_circle(cls, center, radius: float, part=None) -> "FakeSelectedEdge":
+        """Ребро-окружность отверстия с осью Z: начало и конец в точке t = 0."""
+        p = (center[0] + radius, center[1], center[2])
+        return cls("circle", start=p, end=p, length=2 * math.pi * radius, radius=radius, part=part, center=center)
 
     def GetLength(self, units=1) -> float:
         return self._length

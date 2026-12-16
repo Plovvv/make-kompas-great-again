@@ -334,6 +334,33 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(w._selected_set.items[0].size, "M8")
         self.assertIn("M8", w.set_items_var.get())
 
+    def test_changing_the_screw_length_keeps_the_gap_and_the_seat(self):
+        # замечание владельца 16.12.2026: после смены длины винта т-гайка прыгала к шайбе (зазор терялся)
+        from mkga_components import sets as S
+        w = self.win
+        fs = S.FastenerSet("профиль", (S.FastenerItem("t-nut-profile", "M5 паз 6", None, 5.0),
+                                       S.FastenerItem("din-125-a", "M5"),
+                                       S.FastenerItem("din-912", "M5", 16.0)), seat=1)
+        w._fastener_sets.append(fs)
+        w._toggle_sets()
+        w.set_name_var.set("профиль")
+        w._on_set_selected()
+        w.set_length_var.set("20")
+        w._on_set_length_changed()
+        new = w._selected_set
+        self.assertEqual(new.items[2].length, 20.0)
+        self.assertEqual((new.items[0].gap, new.seat), (5.0, 1))
+
+    def test_place_into_a_circle_edge_of_the_hole(self):
+        from mkga.core.fake import FakeSelectedEdge, FakeSelectedFace
+        w = self.win
+        edge = FakeSelectedEdge.hole_circle((8.0, 5.0, 10.0), 3.3)
+        plane = FakeSelectedFace("plane", point=(0.0, 0.0, 10.0), normal=(0.0, 0.0, 1.0))
+        self.doc.select_objects(edge, plane)
+        w._place_selected()
+        w.wait_idle(10)
+        self.assertEqual(self.doc.TopPart.Parts.Count, 2, w.log_text.get("1.0", "end"))
+
     def test_place_and_undo_run_in_the_worker_thread(self):
         from mkga.core.fake import FakeSelectedFace
         w = self.win
@@ -421,6 +448,70 @@ class WindowSmokeTests(unittest.TestCase):
         from mkga_components import sets as S
         reloaded = S.load_sets(self.ctx.settings)
         self.assertIn("Мой набор", [s.name for s in reloaded])
+
+    def test_editor_changes_a_part_in_place_and_keeps_its_gap(self):
+        # замечание владельца 16.12.2026: менять параметры метиза, не удаляя и не добавляя его заново
+        from mkga_components import sets as S
+        w = self.win
+        fs = S.FastenerSet("профиль", (S.FastenerItem("t-nut-profile", "M5 паз 6", None, 5.0),
+                                       S.FastenerItem("din-125-a", "M5"),
+                                       S.FastenerItem("din-912", "M5", 16.0)), seat=1)
+        w._fastener_sets.append(fs)
+        w._toggle_sets()
+        w.set_name_var.set("профиль")
+        w._on_set_selected()
+        w._open_set_editor(True)
+        w._ed_parts_tree.selection_set("2")
+        w._ed_on_part_select()
+        w.root.update()                                   # событие выбора в списке стандартов не сбрасывает поля
+        self.assertIs(w._ed_std, w.catalog.standards["din-912"])
+        self.assertEqual((w._ed_size_var.get(), w._ed_length_var.get()), ("M5", "16"))
+        w._ed_length_var.set("25")
+        w._ed_replace_part()
+        self.assertEqual(w._ed_items[2], S.FastenerItem("din-912", "M5", 25.0))
+        # винт заменяется винтом: «второй винт» не мешает
+        self.assertEqual(w._ed_error_var.get(), "")
+        # у т-гайки (нижняя) другой размер паза, зазор над ней остаётся
+        w._ed_parts_tree.selection_set("0")
+        w._ed_on_part_select()
+        w.root.update()
+        w._ed_replace_part()
+        self.assertEqual(w._ed_items[0].gap, 5.0)
+        self.assertEqual(len(w._ed_items), 3)
+        # без выбранной детали заменить нечего
+        w._ed_parts_tree.selection_set(())
+        w._ed_replace_part()
+        self.assertIn("Выберите", w._ed_error_var.get())
+
+    def test_short_screw_warning_is_a_separate_red_line(self):
+        from mkga_components import sets as S
+        w = self.win
+        fs = S.FastenerSet("короткий", (S.FastenerItem("t-nut-profile", "M5 паз 6", None, 20.0),
+                                        S.FastenerItem("din-125-a", "M5"),
+                                        S.FastenerItem("din-912", "M5", 8.0)), seat=1)
+        warning = S.screw_warning(w.catalog.standards, fs)
+        self.assertTrue(warning)
+        w._fastener_sets.append(fs)
+        w._toggle_sets()
+        w.set_name_var.set("короткий")
+        w._on_set_selected()
+        self.assertEqual(w.set_warning_var.get(), warning)
+        self.assertNotIn(warning, w.set_items_var.get())
+        self.assertEqual(str(w.set_warning.cget("foreground")), w.theme.palette.error)
+        w._open_set_editor(True)
+        self.assertEqual(w._ed_warning_var.get(), warning)
+        self.assertNotIn(warning, w._ed_stack_var.get())
+        self.assertEqual(str(w._ed_warning.cget("foreground")), w.theme.palette.error)
+
+    def test_editor_opens_wide_enough_for_the_whole_form(self):
+        w = self.win
+        w._toggle_sets()
+        w._open_set_editor(True)
+        w.root.update()
+        top = w._ed_top
+        frame = top.winfo_children()[0].panes()[0]
+        form = top.nametowidget(str(frame))
+        self.assertGreaterEqual(form.winfo_width(), min(form.winfo_reqwidth(), top.winfo_screenwidth() - 200))
 
     def test_editor_save_edits_and_reports_validation_errors(self):
         from mkga_components import sets as S

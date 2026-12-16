@@ -124,6 +124,12 @@ class ScrollFrame(ttk.Frame):
         elif not show and bar.winfo_manager():
             bar.grid_remove()
 
+    def refresh(self) -> None:
+        """Пересчитать область после того, как содержимое скрыли или показали (grid_remove/grid): размер inner
+        задан явно, поэтому сам Tk об уменьшении содержимого не сообщает."""
+        self._last_state = None
+        self._schedule_layout()
+
     def _schedule_layout(self, _event=None) -> None:
         if self._pending is None:
             self._pending = self.after_idle(self._deferred_layout)
@@ -165,6 +171,14 @@ class ScrollFrame(ttk.Frame):
         h = max(ch, rh)
         self.canvas.itemconfigure(self._item, width=w, height=h)
         self.canvas.configure(scrollregion=(0, 0, w, h))
+        # содержимое стало короче (закрыли «Размеры»): вид не должен остаться прокрученным за пределы,
+        # иначе верх карточки не виден, а колесо уже не крутит (прокручивать «нечего»)
+        if rh <= ch:
+            self.canvas.yview_moveto(0.0)
+        else:
+            self.canvas.yview_moveto(self.canvas.yview()[0])
+        if not self.horizontal or rw <= cw:
+            self.canvas.xview_moveto(0.0)
         if self._fixed_height is None:
             # запрашиваемая ширина области = ширине содержимого (иначе рамка с прокруткой сжимает колонку до 1 px)
             want_w = rw
