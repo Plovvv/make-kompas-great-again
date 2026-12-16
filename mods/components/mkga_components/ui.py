@@ -20,6 +20,8 @@ from mkga.core import constants as C, selection
 from mkga.core.kompas import com_thread
 from mkga.release_stage import label as stage_label
 from mkga.ui.base import WindowBase
+from mkga.ui.scroll import ScrollFrame
+from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, screen_size
 
 from . import drawing, place, sets, stack_view
@@ -117,6 +119,7 @@ class ComponentsWindow(WindowBase):
     # --- построение интерфейса -------------------------------------------------------------------------------
     def _build(self) -> None:
         t, root = self.theme, self.page      # root здесь: страница окна (WindowBase.page)
+        settings = getattr(self.ctx, "settings", None)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
@@ -132,25 +135,55 @@ class ComponentsWindow(WindowBase):
 
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
-        body.columnconfigure(2, weight=1)
-        body.rowconfigure(0, weight=1, minsize=t.px(300))   # на маленьком экране чертёж не должен схлопываться
-        self._main_cards = [self._build_tree_card(body), self._build_params_card(body), self._build_drawing_card(body)]
-        self._main_cards[0].grid(row=0, column=0, sticky="ns", padx=(0, t.pad))
-        self._main_cards[1].grid(row=0, column=1, sticky="ns", padx=(0, t.pad))
-        self._main_cards[2].grid(row=0, column=2, sticky="nsew")
-        self._build_create_card(body).grid(row=1, column=0, columnspan=3, sticky="ew", pady=(t.pad_small, 0))
-        # Наборы крепежа (M03): режим окна. Кнопка внизу показывает карточку наборов НА МЕСТЕ дерева, параметров и
-        # чертежа (иначе шаги и «Поставить» уходят под журнал, во вкладке хаба окно не растёт); папка остаётся видна.
-        self.sets_card = self._build_sets_card(body)
-        self.sets_card.grid(row=0, column=0, columnspan=3, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(1, weight=1)
+
+        # Переключатель режима «Детали» | «Наборы крепежа» (T15): виден в обоих режимах, над каталогом.
+        self._build_mode_toggle(body).grid(row=0, column=0, sticky="w", pady=(0, t.pad_small))
+
+        # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл / журнал».
+        rows = Split(body, orient="vertical", key="components.rows", settings=settings)
+        rows.grid(row=1, column=0, sticky="nsew")
+
+        top = ttk.Frame(rows)                # область колонок (в режиме наборов заменяется карточкой наборов)
+        top.columnconfigure(0, weight=1)
+        top.rowconfigure(0, weight=1)
+        columns = Split(top, orient="horizontal", key="components.columns", settings=settings)
+        columns.grid(row=0, column=0, sticky="nsew")
+        self._main_cards = [self._build_tree_card(columns), self._build_params_card(columns),
+                            self._build_drawing_card(columns)]
+        columns.add_pane(self._main_cards[0], min_px=t.px(200), weight=0)
+        columns.add_pane(self._main_cards[1], min_px=t.px(260), weight=0)
+        columns.add_pane(self._main_cards[2], min_px=t.px(280), weight=1)
+        # Наборы крепежа (M03): режим окна. Карточка наборов на месте колонок; папка и журнал остаются видимыми.
+        self.sets_card = self._build_sets_card(top)
+        self.sets_card.grid(row=0, column=0, sticky="nsew")
         self.sets_card.grid_remove()
 
-        self.build_log_card(root, height=1).grid(row=2, column=0, sticky="ew", padx=t.pad, pady=(t.pad_small, 0))
-        self.build_footer(root).grid(row=3, column=0, sticky="ew")
+        create_card = self._build_create_card(rows)
+        create_card.update_idletasks()
+        create_req = create_card.winfo_reqheight()
+        rows.add_pane(top, min_px=None, weight=1)          # колонки не ниже содержимого (чертёж, наборы)
+        rows.add_pane(create_card, min_px=create_req if create_req > 20 else t.px(90), weight=0)
+        log_card = self.build_log_card(rows, height=1)
+        log_card.update_idletasks()
+        rows.add_pane(log_card, min_px=max(t.px(60), log_card.winfo_reqheight()), weight=0)
+        self.columns_split = columns
+        self.rows_split = rows
+        self._top_row = top
+
+        self.build_footer(root).grid(row=2, column=0, sticky="ew")
         # в режиме наборов эти две кнопки прячутся: там действие «Поставить в выделенное»
         self._catalog_actions = [self.add_action("Создать деталь", self._create, primary=True, icon="play"),
                                  self.add_action("Свои детали…", self._custom, icon="info")]
-        self.sets_toggle = self.add_action("Наборы крепежа", self._toggle_sets)
+
+    def fit_min_size(self) -> None:
+        # минимум ряда колонок зависит от содержимого (легенда чертежа, карточка наборов): пересчитать до окна
+        for name in ("columns_split", "rows_split"):
+            split = getattr(self, name, None)
+            if split is not None:
+                split.refresh_request()
+        super().fit_min_size()
 
     def add_action(self, text: str, handler, *, primary: bool = False, icon: str | None = None) -> ttk.Button:
         btn = ttk.Button(self._actions, text=self.label(text, icon),
@@ -158,6 +191,60 @@ class ComponentsWindow(WindowBase):
         btn.pack(side="left", padx=(self.theme.pad_small, 0))
         self._buttons.append(btn)
         return btn
+
+    def _build_mode_toggle(self, parent) -> ttk.Frame:
+        """Сегментный переключатель режима (T15): «Детали» | «Наборы крепежа», активный выделен."""
+        t = self.theme
+        bar = ttk.Frame(parent, padding=0)
+        self.details_toggle = ttk.Button(bar, text="Детали", style="NavActive.TButton",
+                                         command=lambda: self._set_mode(False))
+        self.details_toggle.pack(side="left")
+        self.sets_toggle = ttk.Button(bar, text="Наборы крепежа", style="Nav.TButton",
+                                      command=lambda: self._set_mode(True))
+        self.sets_toggle.pack(side="left", padx=(t.px(4), 0))
+        return bar
+
+    def _set_mode(self, sets_mode: bool) -> None:
+        """Режим окна: «Детали» (колонки) или «Наборы крепежа» (карточка наборов)."""
+        if sets_mode == getattr(self, "_sets_open", False):
+            return
+        self._sets_open = sets_mode
+        columns = getattr(self, "columns_split", None)
+        if sets_mode:
+            if columns is not None:
+                columns.grid_remove()
+            for widget in getattr(self, "_create_only", ()):
+                widget.grid_remove()
+            if hasattr(self, "_create_right"):
+                self._sets_folder_label.grid()
+                self._create_right.grid_configure(column=1, columnspan=4, rowspan=1)
+            for button in getattr(self, "_catalog_actions", ()):
+                button.pack_forget()
+            self.sets_card.grid()
+            self._update_sets_steps()
+            self._start_selection_poll()
+        else:
+            self.sets_card.grid_remove()
+            if columns is not None:
+                columns.grid()
+            for widget in getattr(self, "_create_only", ()):
+                widget.grid()
+            if hasattr(self, "_create_right"):
+                self._sets_folder_label.grid_remove()
+                self._create_right.grid_configure(column=3, columnspan=2, rowspan=2)
+            for button in getattr(self, "_catalog_actions", ()):
+                button.pack(side="left", padx=(self.theme.pad_small, 0))
+            self._stop_selection_poll()
+        self._update_mode_toggle()
+        self.fit_min_size()
+
+    def _update_mode_toggle(self) -> None:
+        details = getattr(self, "details_toggle", None)
+        sets_btn = getattr(self, "sets_toggle", None)
+        if details is not None:
+            details.configure(style="Nav.TButton" if self._sets_open else "NavActive.TButton")
+        if sets_btn is not None:
+            sets_btn.configure(style="NavActive.TButton" if self._sets_open else "Nav.TButton")
 
     def _build_tree_card(self, parent) -> ttk.Frame:
         t = self.theme
@@ -181,7 +268,13 @@ class ComponentsWindow(WindowBase):
 
     def _build_params_card(self, parent) -> ttk.Frame:
         t = self.theme
-        card = t.card(parent)
+        outer = t.card(parent)
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(0, weight=1)
+        # T14/T16: всё содержимое карточки прокручивается (колесо, полоса), когда карточку сузили или раскрыли «Размеры»
+        self.dims_scroll = ScrollFrame(outer, style="CardInner.TFrame", horizontal=True)
+        self.dims_scroll.grid(row=0, column=0, sticky="nsew")
+        card = self.dims_scroll.inner
         card.columnconfigure(0, weight=1)
         card.columnconfigure(1, weight=1)
         wrap = t.px(340)
@@ -207,19 +300,25 @@ class ComponentsWindow(WindowBase):
 
         self.std_verified = ttk.Label(card, style="Card.TLabel", wraplength=wrap, justify="left")
         self.std_verified.grid(row=9, column=0, columnspan=2, sticky="w", pady=(t.pad, 0))
+        # T13: источник мелкой ссылкой под строкой сверки (вместо кнопки «Источник…» в ряду); в один клик
+        self.std_source = ttk.Label(card, style="Card.Small.Muted.TLabel", cursor="hand2", wraplength=wrap,
+                                    justify="left")
+        self.std_source.grid(row=10, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
+        self.std_source.bind("<Button-1>", lambda e: self._show_source())
         self.fav_btn = ttk.Button(head_buttons, text="☆ В избранное", style="Card.Ghost.TButton", command=self._toggle_favorite)
         self.fav_btn.pack(side="left", padx=(0, t.px(4)))
-        info = ttk.Button(head_buttons, text="Источник…", style="Card.Ghost.TButton", command=self._show_source)
-        info.pack(side="left")
         names = ttk.Button(head_buttons, text="Свои имена…", style="Card.Ghost.TButton", command=self._edit_names)
         names.pack(side="left", padx=(t.px(4), 0))
-        self._buttons += [self.fav_btn, info, names]
+        self._buttons += [self.fav_btn, names]
+        # T14: ошибка правок размеров видна над полями всегда
+        self.dims_error = ttk.Label(card, textvariable=self.dims_error_var, style="Card.Small.Muted.TLabel",
+                                    foreground=t.palette.error, wraplength=wrap, justify="left")
+        self.dims_error.grid(row=11, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
         self.dims_frame = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        self.dims_frame.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
+        self.dims_frame.grid(row=12, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
         self.dims_frame.columnconfigure(1, weight=1)
         self.dims_frame.grid_remove()                     # свёрнут по умолчанию
-        card.rowconfigure(11, weight=1)
-        return card
+        return outer
 
     def _combo(self, card, row: int, col: int, text: str, var: tk.StringVar, span: int = 1):
         """Подпись над выпадающим списком (две подписи в ряд). Возвращает (подпись, список)."""
@@ -391,36 +490,7 @@ class ComponentsWindow(WindowBase):
             "3. Нажмите «Поставить в выделенное». Отмена: «Отменить последнюю расстановку».")
 
     def _toggle_sets(self) -> None:
-        self._sets_open = not self._sets_open
-        if self._sets_open:
-            for card in self._main_cards:
-                card.grid_remove()
-            for widget in getattr(self, "_create_only", ()):
-                widget.grid_remove()
-            if hasattr(self, "_create_right"):
-                self._sets_folder_label.grid()
-                self._create_right.grid_configure(column=1, columnspan=4, rowspan=1)
-            for button in getattr(self, "_catalog_actions", ()):
-                button.pack_forget()
-            self.sets_card.grid()
-            self._update_sets_steps()
-            self._start_selection_poll()
-        else:
-            self.sets_card.grid_remove()
-            for card in self._main_cards:
-                card.grid()
-            for widget in getattr(self, "_create_only", ()):
-                widget.grid()
-            if hasattr(self, "_create_right"):
-                self._sets_folder_label.grid_remove()
-                self._create_right.grid_configure(column=3, columnspan=2, rowspan=2)
-            for button in getattr(self, "_catalog_actions", ()):
-                button.pack(side="left", padx=(self.theme.pad_small, 0), before=self.sets_toggle)
-            self._stop_selection_poll()
-        toggle = getattr(self, "sets_toggle", None)
-        if toggle is not None:
-            toggle.configure(text=self.label("К каталогу" if self._sets_open else "Наборы крепежа", None))
-        self.fit_min_size()
+        self._set_mode(not getattr(self, "_sets_open", False))
 
     # --- живой статус выделения (не блокирует окно) ---------------------------------------------------------
     def _start_selection_poll(self) -> None:
@@ -745,16 +815,20 @@ class ComponentsWindow(WindowBase):
         top.rowconfigure(0, weight=1)
         self._ed_top = top
 
-        frame = t.card(top)
-        frame.grid(row=0, column=0, padx=(t.pad, t.pad_small), pady=t.pad, sticky="nsew")
+        # T16: форма и предпросмотр с подвижной границей
+        split = Split(top, orient="horizontal", key="components.set_editor",
+                      settings=getattr(self.ctx, "settings", None))
+        split.grid(row=0, column=0, padx=t.pad, pady=t.pad, sticky="nsew")
+
+        frame = t.card(split)
         frame.columnconfigure(0, weight=1)
         wrap = t.px(640)
         # справа: как будет выглядеть набор (обновляется при каждой правке)
-        preview = t.card(top)
-        preview.grid(row=0, column=1, padx=(0, t.pad), pady=t.pad, sticky="nsew")
+        preview = t.card(split)
         preview.columnconfigure(0, weight=1)
         preview.rowconfigure(1, weight=1)
-        top.columnconfigure(1, weight=1)
+        split.add_pane(frame, min_px=t.px(360), weight=0)
+        split.add_pane(preview, min_px=t.px(280), weight=1)
         ttk.Label(preview, text="Как будет выглядеть", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
         self._ed_canvas = tk.Canvas(preview, background=t.palette.surface, highlightthickness=0, borderwidth=0,
                                     width=t.px(420), height=t.px(420))
@@ -1181,6 +1255,7 @@ class ComponentsWindow(WindowBase):
             self.std_verified.configure(text="Таблица не сверена с оригиналом стандарта" if self.theme.compact else
                                         "Таблица не сверена с оригиналом стандарта (размеры из открытых источников)",
                                         foreground=self.theme.palette.muted)
+        self.std_source.configure(text=f"Источник: {std.number}, подробнее")
         labels = std.size_labels
         self.size_box.configure(values=[size_display(x) for x in labels])
         old = self.size_var.get().replace(",", ".")
@@ -1211,6 +1286,7 @@ class ComponentsWindow(WindowBase):
         self.dims_open = not self.dims_open
         if self.dims_open:
             self.dims_frame.grid()
+            self.dims_scroll.see(self.dims_frame)          # поля размеров сразу на виду (дальше колесом)
         else:
             self.dims_frame.grid_remove()
         self._update_dims_button()
@@ -1259,9 +1335,6 @@ class ComponentsWindow(WindowBase):
                             style="Card.TCheckbutton", command=self._on_dim_edited).pack(side="left")
             ttk.Button(bottom, text="Сбросить", style="Card.Ghost.TButton", command=self._reset_all_dims
                        ).pack(side="right")
-            ttk.Label(self.dims_frame, textvariable=self.dims_error_var, style="Card.Small.Muted.TLabel",
-                      foreground=t.palette.error, wraplength=t.px(320), justify="left"
-                      ).grid(row=n + 1, column=0, columnspan=4, sticky="w")
         self._update_dims_button()
 
     def _dim_values(self) -> tuple[dict[str, float], list[str]]:

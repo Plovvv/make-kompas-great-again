@@ -198,6 +198,24 @@ class AgentWindowTests(unittest.TestCase):
         self.assertTrue(bool(window.sidebar.winfo_ismapped()), "боковая панель не показана")
         self.assertTrue(bool(window.info.winfo_ismapped()), "панель расхода не показана")
 
+    def test_resizable_panes(self) -> None:
+        """T16: блоки окна в Split — границы двигаются, минимумы держатся, положение сохраняется."""
+        window = self._make([Reply(text="x")])
+        window.root.update()
+        window._apply_layout(window.theme.px(1300))
+        window.root.update()
+        self.assertEqual(len(window.split_wide.panes()), 3)   # sidebar | переписка | расход
+        self.assertEqual(len(window.chat_split.panes()), 2)   # переписка | ввод
+        self.assertEqual(window.split_wide.key, "agent.wide")
+        self.assertEqual(window.chat_split.key, "agent.chat")
+        # сжать левую панель в ноль нельзя: её минимум держится (панель не исчезает)
+        window.split_wide.set_positions([0, window.split_wide.total()])
+        window.root.update()
+        self.assertGreater(window.split_wide.positions()[0], 0)
+        # положение границы сохраняется в настройках под ключом split.agent.wide
+        window.split_wide._save()
+        self.assertIn("split.agent.wide", window.ctx.settings.as_dict())
+
     def test_stop_sets_cancel(self) -> None:
         window = self._make([Reply(text="x")])
         window.client_factory = lambda provider, key: SlowClient()

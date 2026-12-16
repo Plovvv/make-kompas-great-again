@@ -122,11 +122,35 @@ class Split(ttk.Panedwindow):
         self.bind("<Configure>", self._on_configure, add="+")
 
     # --- блоки ---------------------------------------------------------------------------------------
-    def add_pane(self, widget: tk.Misc, *, min_px: int = 0, weight: int = 1) -> None:
+    def add_pane(self, widget: tk.Misc, *, min_px: int | None = 0, weight: int = 1) -> None:
+        """min_px=None: минимум = запрошенный размер блока вдоль границ в момент проверки (блок без своей прокрутки,
+        который нельзя сжимать меньше содержимого)."""
         self.add(widget, weight=weight)
-        self._mins.append(int(min_px))
+        mn = -1 if min_px is None else int(min_px)
+        self._mins.append(mn)
         self._weights.append(int(weight))
-        self._all.append((widget, int(min_px), int(weight)))
+        self._all.append((widget, mn, int(weight)))
+        self._update_request()
+
+    def _current_mins(self) -> list[int]:
+        out = []
+        for name, mn in zip(self.panes(), self._mins):
+            if mn < 0:
+                w = self.nametowidget(str(name))
+                mn = w.winfo_reqwidth() if self.horizontal else w.winfo_reqheight()
+            out.append(mn)
+        return out
+
+    def refresh_request(self) -> None:
+        """Пересчитать запрошенный размер (после смены содержимого блоков с min_px=None) и поправить границы."""
+        self._update_request()
+        if self._restored and self.total() > 1:
+            self.set_positions(self.positions())
+
+    def _update_request(self) -> None:
+        """Запрошенный размер вдоль границ = сумма минимумов: окно (fit_min_size) сжимается до них, а не до полного
+        размера содержимого; поперёк размер по-прежнему по содержимому блоков."""
+        self.configure(**{"width" if self.horizontal else "height": self.minsize()})
 
     def set_visible(self, widget: tk.Misc, visible: bool) -> None:
         """Скрыть или вернуть блок (узкая/широкая раскладка) без пересоздания виджетов.
@@ -155,6 +179,7 @@ class Split(ttk.Panedwindow):
                     break
                 if str(w) in shown:
                     index += 1
+        self._update_request()
         self._restored = False
         self._last_total = 0
         self.after_idle(self._on_configure)
@@ -178,7 +203,7 @@ class Split(ttk.Panedwindow):
         return [int(self.sashpos(i)) for i in range(len(self.panes()) - 1)]
 
     def set_positions(self, positions: Sequence[int]) -> None:
-        pos = clamp_positions(positions, self._mins, self.total(), self.sash_px)
+        pos = clamp_positions(positions, self._current_mins(), self.total(), self.sash_px)
         # слева направо, когда граница уходит вправо, иначе справа налево (ttk не пускает границу через соседку)
         order = range(len(pos))
         cur = self.positions()
@@ -189,7 +214,7 @@ class Split(ttk.Panedwindow):
 
     def minsize(self) -> int:
         """Сумма минимумов и полос: меньше этого блок сжимать нельзя."""
-        return sum(self._mins) + self.sash_px * max(0, len(self._mins) - 1)
+        return sum(self._current_mins()) + self.sash_px * max(0, len(self._mins) - 1)
 
     def _reqs(self) -> list[int]:
         out = []
@@ -199,7 +224,7 @@ class Split(ttk.Panedwindow):
         return out
 
     def default(self) -> list[int]:
-        return default_positions(self._reqs(), self._weights, self._mins, self.total(), self.sash_px)
+        return default_positions(self._reqs(), self._weights, self._current_mins(), self.total(), self.sash_px)
 
     def reset(self) -> None:
         """Раскладка по умолчанию; сохранённое положение забывается."""
@@ -245,7 +270,7 @@ class Split(ttk.Panedwindow):
             self.after_idle(lambda: self.set_positions(target))
         elif total != self._last_total:
             cur = self.positions()
-            fixed = clamp_positions(cur, self._mins, total, self.sash_px)
+            fixed = clamp_positions(cur, self._current_mins(), total, self.sash_px)
             if fixed != cur:
                 self.after_idle(lambda: self.set_positions(fixed))
         self._last_total = total

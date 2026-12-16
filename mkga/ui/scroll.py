@@ -79,6 +79,9 @@ class ScrollFrame(ttk.Frame):
         self.bind_class(self._tag, "<Shift-MouseWheel>", self._on_shift_wheel)
         self.bind_class(self._tag, "<Button-4>", lambda e: self._scroll(-1))
         self.bind_class(self._tag, "<Button-5>", lambda e: self._scroll(1))
+        # размер содержимого меняется без события у inner (его размер задан явно), но потомки получают <Configure>
+        self.bind_class(self._tag, "<Configure>", self._schedule_layout, add="+")
+        self._pending = None
         self._tag_tree(self)
 
     # --- служебное ---------------------------------------------------------------------------------
@@ -104,6 +107,27 @@ class ScrollFrame(ttk.Frame):
             bar.grid(**grid)
         elif not show and bar.winfo_manager():
             bar.grid_remove()
+
+    def _schedule_layout(self, _event=None) -> None:
+        if self._pending is None:
+            self._pending = self.after_idle(self._deferred_layout)
+
+    def _deferred_layout(self) -> None:
+        self._pending = None
+        try:
+            self._layout()
+            self._tag_tree(self.inner)
+        except tk.TclError:
+            pass                                    # окно уже закрыто
+
+    def destroy(self) -> None:
+        if self._pending is not None:
+            try:
+                self.after_cancel(self._pending)
+            except tk.TclError:
+                pass
+            self._pending = None
+        super().destroy()
 
     def _on_resize(self, _event=None) -> None:
         self._layout()
@@ -174,6 +198,7 @@ class ScrollFrame(ttk.Frame):
     def see(self, widget: tk.Misc) -> None:
         """Прокрутить так, чтобы виджет (потомок inner) был виден целиком."""
         self.update_idletasks()
+        self._layout()
         top = widget.winfo_rooty() - self.inner.winfo_rooty()
         bottom = top + widget.winfo_height()
         content = int(float(self.canvas.cget("scrollregion").split()[3])) if self.canvas.cget("scrollregion") else 0

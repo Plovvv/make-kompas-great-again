@@ -568,6 +568,15 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
                     padding=(px(8), px(8)), borderwidth=0)
     style.map("Treeview.Heading", background=[("active", p.surface)])
 
+    # Вкладки ttk.Notebook (мод «Ведомость и раскрой»): у clam нет своей палитры под тёмную тему,
+    # поэтому без этого стиля ярлыки остаются светлыми, а текст наследует светлый цвет темы (белое на белом).
+    style.configure("TNotebook", background=p.surface, borderwidth=0)
+    style.configure("TNotebook.Tab", background=p.surface, foreground=p.muted,
+                    padding=(px(14), px(6)), borderwidth=0, font=default)
+    style.map("TNotebook.Tab",
+              background=[("selected", p.surface), ("active", p.accent_soft)],
+              foreground=[("selected", p.text), ("active", p.text)])
+
     style.configure("TSeparator", background=p.border)
     style.configure("TPanedwindow", background=p.bg)
     # граница блоков (mkga/ui/split.py): полоса цвета фона, при наведении курсор изменения размера

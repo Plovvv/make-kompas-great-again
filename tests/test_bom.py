@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 import sys
 import tempfile
@@ -13,6 +14,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree as ET
+
+from tests.test_ui import display_available
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD_DIR = ROOT / "mods" / "bom"
@@ -297,6 +300,95 @@ class ForeignPartsTests(unittest.TestCase):
         self.assertFalse(collect.looks_standard("Сухарь пазовый М6"))
         self.assertEqual(collect.base_designation("АБВ.001-05"), "АБВ.001")
         self.assertEqual(collect.base_designation("АБВ.001"), "АБВ.001")
+
+
+class HelpTextTests(unittest.TestCase):
+    """Тексты справки (T12) покрывают нужные темы и не выдумывают возможностей."""
+
+    def test_steps_cover_choose_collect_save(self):
+        from mkga_bom import help as help_mod
+        self.assertEqual(len(help_mod.STEPS), 3)
+        text = " ".join(t + " " + b for t, b in help_mod.STEPS).casefold()
+        for topic in ("активный документ", "собрать ведомость", "csv", "excel"):
+            self.assertIn(topic, text)
+        self.assertIn("собрать ведомость", help_mod.STEPS_SUMMARY.casefold())
+
+    def test_cutting_text_covers_stock_kerf_length_and_result(self):
+        from mkga_bom import help as help_mod
+        text = " ".join(t + " " + b for t, b in help_mod.CUTTING).casefold()
+        for topic in ("хлыст", "пропил", "габарит", "указать длину", "остаток", "отходы", "торцовка"):
+            self.assertIn(topic, text)
+
+    def test_dark_palette_keeps_text_off_the_button_surface(self):
+        from mkga.ui.theme import DARK
+        # суть бага: текст кнопок не должен совпадать с фоном кнопок (surface) в тёмной теме
+        self.assertNotEqual(DARK.text.casefold(), DARK.surface.casefold())
+        self.assertNotEqual(DARK.muted.casefold(), DARK.surface.casefold())
+        self.assertNotEqual(DARK.on_accent.casefold(), DARK.accent.casefold())
+
+
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class BomWindowTests(unittest.TestCase):
+    """Окно мода: тёмная тема и подвижные границы (T12, T16). Нужен дисплей."""
+
+    def setUp(self):
+        from mkga.runner import ModContext
+        from mkga.ui.theme import DARK
+        from mkga_bom.ui import BomWindow
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.ctx = ModContext(mod_dir=MOD_DIR, data_dir=self.tmp / "data", mod_id="bom")
+        self.ctx.data_dir.mkdir(parents=True, exist_ok=True)
+        self.win = BomWindow(self.ctx, palette=DARK)
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self):
+        self.win.close()
+        self.win = None
+        gc.collect()
+        self._tmp.cleanup()
+
+    @staticmethod
+    def _walk(widget, cls):
+        if isinstance(widget, cls):
+            yield widget
+        for child in widget.winfo_children():
+            yield from BomWindowTests._walk(child, cls)
+
+    def test_dark_theme_buttons_and_tabs_have_distinct_colours(self):
+        from tkinter import ttk
+        self.win.root.update()
+        style = ttk.Style(self.win.root)
+        buttons = list(self._walk(self.win.page, ttk.Button))
+        self.assertTrue(buttons, "в окне должны быть кнопки")
+        for btn in buttons:
+            name = btn.cget("style") or btn.winfo_class()
+            fg = str(style.lookup(name, "foreground") or "").strip().casefold()
+            bg = str(style.lookup(name, "background") or "").strip().casefold()
+            self.assertNotEqual(fg, bg, f"кнопка {name!r}: текст и фон совпадают в тёмной теме")
+        for state in (None, ["selected"], ["active"]):
+            fg = str(style.lookup("TNotebook.Tab", "foreground", state) or "").strip().casefold()
+            bg = str(style.lookup("TNotebook.Tab", "background", state) or "").strip().casefold()
+            self.assertNotEqual(fg, bg, f"вкладка {state or 'обычная'}: текст и фон совпадают в тёмной теме")
+
+    def test_splits_have_panes_minimums_and_saved_key(self):
+        from mkga.ui import split
+        self.win.root.update()
+        main, right = self.win.body_split, self.win.right_split
+        self.assertEqual(len(main.panes()), 2, "главный split: параметры | (вкладки и журнал)")
+        self.assertEqual(len(right.panes()), 2, "правый split: вкладки | журнал")
+        total = main.total()
+        self.assertGreater(total, 1)
+        main.set_positions([0, total])
+        self.win.root.update()
+        sizes = split.sizes_from_positions(main.positions(), total, main.sash_px)
+        self.assertTrue(all(s >= m for s, m in zip(sizes, main._mins)), (sizes, main._mins))
+        main._save()
+        saved = self.ctx.settings.get("split.bom.main")
+        self.assertIsNotNone(saved)
+        self.assertEqual(len(saved), 1)   # одна граница между двумя блоками
+        right._save()
+        self.assertIsNotNone(self.ctx.settings.get("split.bom.right"))
 
 
 if __name__ == "__main__":

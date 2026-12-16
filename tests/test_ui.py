@@ -120,6 +120,49 @@ class DemoWindowTests(unittest.TestCase):
         self.assertIn("Подтверждения не получено", self.log())
 
 
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class ModWindowSplitTests(unittest.TestCase):
+    """T16: у ModWindow подвижные границы «Параметры | правая колонка» и «предпросмотр | журнал»."""
+
+    def setUp(self):
+        from mkga.ui.demo import build_demo
+        self._tmp = tempfile.TemporaryDirectory()
+        self.win = build_demo(fake_kompas=True, base_dir=Path(self._tmp.name), auto_check=False)
+
+    def tearDown(self):
+        self.win.close()
+        del self.win
+        gc.collect()
+        self._tmp.cleanup()
+
+    def test_two_splits_with_two_panes_and_params_scroll(self):
+        self.win.wait_idle()
+        columns, right = self.win.columns_split, self.win.right_split
+        self.assertEqual(len(columns.panes()), 2)
+        self.assertEqual(len(right.panes()), 2)
+        self.assertEqual(columns.key, "window.columns")
+        self.assertEqual(right.key, "window.right")
+        # параметры лежат в прокручиваемой области (inner внутри холста ScrollFrame)
+        self.assertIsInstance(self.win.params.master, tk.Canvas)
+
+    def test_minimums_hold_and_positions_are_saved(self):
+        self.win.wait_idle()
+        columns = self.win.columns_split
+        columns.set_positions([0])
+        self.win.wait_idle()
+        self.assertGreaterEqual(columns.positions()[0], self.win.theme.px(200))
+        sash = columns.positions()[0] + 2
+        columns.event_generate("<ButtonPress-1>", x=sash, y=30)
+        columns.event_generate("<B1-Motion>", x=sash + 60, y=30)
+        columns.event_generate("<ButtonRelease-1>", x=sash + 60, y=30)
+        self.win.wait_idle()
+        saved = self.win.ctx.settings.get("split.window.columns")
+        self.assertIsInstance(saved, list)
+        self.assertEqual(len(saved), 1)
+        columns.reset()
+        self.assertIsNone(self.win.ctx.settings.get("split.window.columns"))
+
+
 @unittest.skipIf(tk is None, "tkinter не установлен")
 class ThemeTests(unittest.TestCase):
     def test_enable_dpi_awareness_is_safe_everywhere(self):

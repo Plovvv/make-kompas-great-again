@@ -25,6 +25,8 @@ from ..core.safe_io import Change
 from ..release_stage import label as stage_label
 from ..runner import ModContext
 from .base import WindowBase
+from .scroll import ScrollFrame
+from .split import Split
 from .theme import LIGHT, Palette
 
 _KIND_LABEL = {"create": "Создать", "modify": "Изменить", "delete": "Удалить (в корзину)"}
@@ -68,28 +70,32 @@ class ModWindow(WindowBase):
         pill.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, t.pad_small))
         check.grid(row=0, column=2, rowspan=2, sticky="e")
 
+        settings = getattr(self.ctx, "settings", None)
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
-        body.columnconfigure(1, weight=1)
+        body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
 
-        # Слева: параметры мода
-        left = t.card(body)
-        left.grid(row=0, column=0, sticky="ns", padx=(0, t.pad))
+        # Подвижная граница между колонками «Параметры» и правой частью (T16)
+        self.columns_split = Split(body, "horizontal", key="window.columns", settings=settings)
+        self.columns_split.grid(row=0, column=0, sticky="nsew")
+
+        # Слева: параметры мода (прокручиваются, когда столбец сужается или окно низкое)
+        left = t.card(self.columns_split)
         ttk.Label(left, text="Параметры", style="Card.Heading.TLabel").pack(anchor="w", pady=(0, t.pad_small))
-        self.params = ttk.Frame(left, style="CardInner.TFrame", padding=0)
-        self.params.pack(fill="both", expand=True)
+        scroll = ScrollFrame(left, style="CardInner.TFrame")
+        scroll.pack(fill="both", expand=True)
+        self.params = scroll.inner
         self.params.configure(width=t.px(280))
 
-        # Справа: что будет сделано и журнал
-        right = ttk.Frame(body)
-        right.grid(row=0, column=1, sticky="nsew")
+        # Справа: что будет сделано и журнал (между ними тоже подвижная граница)
+        right = ttk.Frame(self.columns_split)
         right.columnconfigure(0, weight=1)
-        right.rowconfigure(0, weight=3)
-        right.rowconfigure(1, weight=2)
+        right.rowconfigure(0, weight=1)
+        self.right_split = Split(right, "vertical", key="window.right", settings=settings)
+        self.right_split.grid(row=0, column=0, sticky="nsew")
 
-        changes_card = t.card(right)
-        changes_card.grid(row=0, column=0, sticky="nsew", pady=(0, t.pad))
+        changes_card = t.card(self.right_split)
         changes_card.columnconfigure(0, weight=1)
         changes_card.rowconfigure(1, weight=1)
         top = ttk.Frame(changes_card, style="CardInner.TFrame", padding=0)
@@ -114,7 +120,13 @@ class ModWindow(WindowBase):
         sb.grid(row=1, column=1, sticky="ns")
         self.changes_tree.configure(yscrollcommand=sb.set)
 
-        self.build_log_card(right).grid(row=1, column=0, sticky="nsew")
+        log_card = self.build_log_card(self.right_split)
+
+        self.columns_split.add_pane(left, min_px=t.px(200), weight=0)
+        self.columns_split.add_pane(right, min_px=t.px(440), weight=1)
+        self.right_split.add_pane(changes_card, min_px=t.px(160), weight=3)
+        self.right_split.add_pane(log_card, min_px=t.px(120), weight=2)
+
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
 
     # --- публичный API для модов ---------------------------------------------------------

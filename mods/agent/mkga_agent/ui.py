@@ -22,6 +22,7 @@ from mkga.ui import dock
 from mkga.ui import mod_icon
 from mkga.ui.base import WindowBase
 from mkga.ui.notify import Notifier
+from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, palette_by_name
 
 from . import account_ui
@@ -216,13 +217,26 @@ class AgentWindow(WindowBase):
     def _build(self) -> None:
         t, p = self.theme, self.theme.palette
         page = self.page
-        page.columnconfigure(0, weight=0)
-        page.columnconfigure(1, weight=1)
-        page.columnconfigure(2, weight=0)
+        page.columnconfigure(0, weight=1)
         page.rowconfigure(0, weight=1)
 
+        # --- подвижные границы (T16): главные блоки окна в контейнерах Split
+        settings = getattr(self.ctx, "settings", None)
+        self.split_wide = Split(page, "horizontal", key="agent.wide", settings=settings)
+        self.split_wide.grid(row=0, column=0, sticky="nsew")
+        self._sidebar_pane = ttk.Frame(self.split_wide)
+        self._center_pane = ttk.Frame(self.split_wide)
+        self._info_pane = ttk.Frame(self.split_wide)
+        for pane in (self._sidebar_pane, self._center_pane, self._info_pane):
+            pane.columnconfigure(0, weight=1)
+            pane.rowconfigure(0, weight=1)
+        # боковая панель и «Расход» видны только в широкой раскладке (_sync_wide_panes)
+        self.split_wide.add_pane(self._sidebar_pane, min_px=t.px(240), weight=0)
+        self.split_wide.add_pane(self._center_pane, min_px=t.px(340), weight=1)
+        self.split_wide.add_pane(self._info_pane, min_px=t.px(260), weight=0)
+
         # --- левая панель: список разговоров
-        self.sidebar = ttk.Frame(page, padding=(t.pad, t.pad))
+        self.sidebar = ttk.Frame(self._sidebar_pane, padding=(t.pad, t.pad))
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.columnconfigure(0, weight=1)
         self.sidebar.rowconfigure(1, weight=1)
@@ -263,8 +277,8 @@ class AgentWindow(WindowBase):
             check.grid(row=1, column=0, sticky="w", pady=(t.px(4), 0))
 
         # --- центр
-        self.center = ttk.Frame(page, padding=(t.pad_small, t.pad))
-        self.center.grid(row=0, column=1, sticky="nsew")
+        self.center = ttk.Frame(self._center_pane, padding=(t.pad_small, t.pad))
+        self.center.grid(row=0, column=0, sticky="nsew")
         self.center.columnconfigure(0, weight=1)
         self.center.rowconfigure(1, weight=1)
 
@@ -325,8 +339,19 @@ class AgentWindow(WindowBase):
                                      style="Small.Muted.TLabel", anchor="e", justify="right")
         self.usage_label.grid(row=0, column=3, sticky="e", padx=(t.pad_small, 0))
 
-        self.transcript_card = ttk.Frame(self.center, style="Card.TFrame")
-        self.transcript_card.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+        # --- переписка и ввод: вертикальный Split, ввод можно сделать выше (T16)
+        self.chat_split = Split(self.center, "vertical", key="agent.chat", settings=settings)
+        self.chat_split.grid(row=1, column=0, sticky="nsew")
+        self._transcript_pane = ttk.Frame(self.chat_split)
+        self._input_pane = ttk.Frame(self.chat_split)
+        for pane in (self._transcript_pane, self._input_pane):
+            pane.columnconfigure(0, weight=1)
+            pane.rowconfigure(0, weight=1)
+        self.chat_split.add_pane(self._transcript_pane, min_px=t.px(160), weight=1)
+        self.chat_split.add_pane(self._input_pane, min_px=t.px(120), weight=0)
+
+        self.transcript_card = ttk.Frame(self._transcript_pane, style="Card.TFrame")
+        self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         self.transcript_card.columnconfigure(0, weight=1)
         self.transcript_card.rowconfigure(0, weight=1)
         self.text = tk.Text(self.transcript_card, wrap="word", height=5, width=2, relief="flat",
@@ -343,8 +368,8 @@ class AgentWindow(WindowBase):
 
         self._build_start_card()
 
-        self.input_card = ttk.Frame(self.center, style="Card.TFrame", padding=t.pad_small)
-        self.input_card.grid(row=2, column=0, sticky="ew", pady=(t.pad_small, 0))
+        self.input_card = ttk.Frame(self._input_pane, style="Card.TFrame", padding=t.pad_small)
+        self.input_card.grid(row=0, column=0, sticky="ew", pady=(t.pad_small, 0))
         self.input_card.columnconfigure(0, weight=0)
         self.input_card.columnconfigure(1, weight=1)
 
@@ -392,8 +417,8 @@ class AgentWindow(WindowBase):
         self.send_btn.grid(row=0, column=1, sticky="e")
 
         # --- правая панель: расход
-        self.info = ttk.Frame(page, style="Card.TFrame", padding=t.pad)
-        self.info.grid(row=0, column=2, sticky="nsew")
+        self.info = ttk.Frame(self._info_pane, style="Card.TFrame", padding=t.pad)
+        self.info.grid(row=0, column=0, sticky="nsew")
         self.info.columnconfigure(0, weight=1)
         self.info.rowconfigure(8, weight=1)
         ttk.Label(self.info, text="Расход", style="Card.Heading.TLabel").grid(
@@ -435,12 +460,12 @@ class AgentWindow(WindowBase):
         self._status_var = tk.StringVar(value="Готово")
         self.status_label = ttk.Label(page, textvariable=self._status_var,
                                       style="Small.Muted.TLabel", padding=(t.pad, 2))
-        self.status_label.grid(row=1, column=0, columnspan=3, sticky="ew")
+        self.status_label.grid(row=1, column=0, sticky="ew")
 
     def _build_start_card(self) -> None:
         """Стартовый экран нового диалога (A38): значок мода, «Что построим?», подсказка и примеры-кнопки."""
         t, p = self.theme, self.theme.palette
-        self.start_card = ttk.Frame(self.center, style="Card.TFrame", padding=t.pad)
+        self.start_card = ttk.Frame(self._transcript_pane, style="Card.TFrame", padding=t.pad)
         self.start_card.columnconfigure(0, weight=1)
         self.start_card.rowconfigure(0, weight=1)
         self.start_card.rowconfigure(6, weight=1)
@@ -482,7 +507,7 @@ class AgentWindow(WindowBase):
             self.start_connect_btn.grid()
         try:
             self.transcript_card.grid_remove()
-            self.start_card.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+            self.start_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         except tk.TclError:
             pass
 
@@ -492,7 +517,7 @@ class AgentWindow(WindowBase):
         self._show_start = False
         try:
             self.start_card.grid_remove()
-            self.transcript_card.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+            self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         except tk.TclError:
             pass
 
@@ -592,20 +617,8 @@ class AgentWindow(WindowBase):
         wide = width >= t.px(900)
         self._wide = wide
 
-        if wide:
-            self.page.columnconfigure(0, minsize=t.px(240))
-            self.sidebar.grid(row=0, column=0, sticky="nsew")
-        else:
-            self.page.columnconfigure(0, minsize=0)
-            self.sidebar.grid_remove()
-
         show_info = bool(wide and width >= t.px(1250) and self._show_usage())
-        if show_info:
-            self.page.columnconfigure(2, minsize=t.px(260))
-            self.info.grid(row=0, column=2, sticky="nsew")
-        else:
-            self.page.columnconfigure(2, minsize=0)
-            self.info.grid_remove()
+        self._sync_wide_panes(show_sidebar=wide, show_info=show_info)
 
         if wide:
             self.hamburger.grid_remove()
@@ -630,6 +643,11 @@ class AgentWindow(WindowBase):
 
         self._update_title()
         self._update_usage()
+
+    def _sync_wide_panes(self, show_sidebar: bool, show_info: bool) -> None:
+        """Показать/скрыть боковую панель и «Расход» без пересоздания виджетов (T16)."""
+        self.split_wide.set_visible(self._sidebar_pane, show_sidebar)
+        self.split_wide.set_visible(self._info_pane, show_info)
 
     def _show_usage(self) -> bool:
         return bool(self._provider is not None and getattr(self._provider, "show_usage", True))

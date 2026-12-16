@@ -42,6 +42,7 @@ from tkinter import filedialog, messagebox, ttk
 from mkga.core.kompas import KompasError
 from mkga.runner import ModContext
 from mkga.ui.base import WindowBase
+from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette
 from mkga.vcs import refs, view
 from mkga.vcs.credentials import CredentialError, default_store
@@ -137,21 +138,41 @@ class VersionsWindow(WindowBase):
 
         self._build_toolbar(root).grid(row=1, column=0, sticky="ew", padx=t.pad, pady=(t.pad_small, 0))
 
-        body = self.changes_page = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
-        body.grid(row=2, column=0, sticky="nsew")
-        body.columnconfigure(0, weight=0, minsize=t.px(330))
-        body.columnconfigure(1, weight=1)
-        body.rowconfigure(0, weight=1)
-        self._build_left(body).grid(row=0, column=0, sticky="nsew", padx=(0, t.pad))
-        self._build_right(body).grid(row=0, column=1, sticky="nsew")
-        self.requests_page = self._build_requests(root)
-        self.locks_view = locks_ui.LocksPage(self, root)
+        # Подвижные границы (T16): «страницы | журнал» по вертикали, «дерево | различия» по горизонтали.
+        settings = getattr(self.ctx, "settings", None)
+        self.split_main = Split(root, "vertical", key="versions.main", settings=settings)
+        self.split_main.grid(row=2, column=0, sticky="nsew")
+        content = ttk.Frame(self.split_main)
+        content.columnconfigure(0, weight=1)
+        content.rowconfigure(0, weight=1)
+        self.changes_page = self._build_changes(content)
+        self.requests_page = self._build_requests(content)
+        self.locks_view = locks_ui.LocksPage(self, content)
         self.locks_page = self.locks_view.frame
+        log = ttk.Frame(self.split_main, padding=(t.pad, t.pad, t.pad, 0))
+        log.columnconfigure(0, weight=1)
+        log.rowconfigure(0, weight=1)
+        self.build_log_card(log, height=3).grid(row=0, column=0, sticky="nsew")
+        self.split_main.add_pane(content, min_px=t.px(240), weight=1)
+        self.split_main.add_pane(log, min_px=t.px(80), weight=0)
 
-        self.build_log_card(root, height=3).grid(row=3, column=0, sticky="ew", padx=t.pad, pady=(t.pad, 0))
-        self.build_footer(root).grid(row=4, column=0, sticky="ew")
+        self.build_footer(root).grid(row=3, column=0, sticky="ew")
         self.cancel_btn = ttk.Button(self._actions, text="Отмена", style="Ghost.TButton", command=self.cancel)
         self._update_buttons()
+
+    def _build_changes(self, parent: tk.Misc) -> ttk.Frame:
+        """Страница «Изменения»: дерево слева и различия справа, граница между ними тянется мышью (T16)."""
+        t = self.theme
+        page = ttk.Frame(parent, padding=(t.pad, t.pad_small, t.pad, 0))
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(0, weight=1)
+        self.split_changes = Split(page, "horizontal", key="versions.changes",
+                                   settings=getattr(self.ctx, "settings", None))
+        self.split_changes.grid(row=0, column=0, sticky="nsew")
+        self.split_changes.add_pane(self._build_left(self.split_changes), min_px=t.px(300), weight=0)
+        self.split_changes.add_pane(self._build_right(self.split_changes), min_px=t.px(400), weight=1)
+        page.grid(row=0, column=0, sticky="nsew")
+        return page
 
     def _build_toolbar(self, parent: tk.Misc) -> ttk.Frame:
         """Ветка, состояние сервера, страницы, «Получить», «Отправить», «Сервер…».
@@ -1160,7 +1181,7 @@ class VersionsWindow(WindowBase):
         for name, frame in pages.items():
             if name != key:
                 frame.grid_remove()
-        pages[key].grid(row=2, column=0, sticky="nsew")
+        pages[key].grid(row=0, column=0, sticky="nsew")
         self._update_buttons()
 
     def _highlight_page(self) -> None:
