@@ -345,7 +345,8 @@ class ExportTargetTests(unittest.TestCase):
 
 @unittest.skipUnless(display_available(), "нет дисплея для tkinter")
 class BomSourceButtonsTests(unittest.TestCase):
-    def test_params_block_never_narrower_than_both_buttons(self):
+    def test_layout_b_source_bar_on_top_cut_settings_in_tab(self):
+        """Раскладка «Б» (выбор владельца 16.12.2026): сборка сверху, настройки раскроя во вкладке «Раскрой»."""
         from mkga.runner import ModContext
         from mkga_bom.ui import BomWindow
         tmp = tempfile.TemporaryDirectory()
@@ -356,15 +357,18 @@ class BomSourceButtonsTests(unittest.TestCase):
         self.addCleanup(win.close)
         win.root.geometry("1400x900")
         win.root.update()
-        self.assertIn("Скачать…", [b.cget("text") for b in self._buttons(win.page)])
-        self.assertNotIn("CSV…", [b.cget("text") for b in self._buttons(win.page)])
-        split = win.body_split
-        split.set_positions([1])                     # попытка сжать блок параметров до нуля
-        win.root.update()
-        self.assertGreaterEqual(split.positions()[0], win.params_min_width())
-        for btn in (win.active_btn, win.file_btn):
+        texts = [str(b.cget("text")) for b in self._buttons(win.page)]
+        self.assertTrue(any("Скачать…" in x for x in texts))
+        self.assertFalse(any(x.endswith("CSV…") or x.endswith("Excel…") for x in texts))
+        footer = [str(b.cget("text")) for b in self._buttons(win._actions)]
+        self.assertEqual(len(footer), 1, footer)       # внизу только «Скачать…»
+        # кнопки источника и «Собрать ведомость» в полосе сверху, целиком
+        for btn in (win.active_btn, win.file_btn, win.collect_btn):
+            self.assertTrue(str(btn).startswith(str(win.params)), btn.cget("text"))
             self.assertGreaterEqual(btn.winfo_width(), btn.winfo_reqwidth() - 1, btn.cget("text"))
-        self.assertLessEqual(abs(win.active_btn.winfo_width() - win.file_btn.winfo_width()), win.theme.px(10))
+        # поля раскроя и «Рассчитать раскрой» на вкладке «Раскрой»
+        self.assertTrue(str(win.section_box).startswith(str(win.cut_split)))
+        self.assertTrue(str(win.cut_btn).startswith(str(win.cut_split)))
 
     @classmethod
     def _buttons(cls, widget):
@@ -423,22 +427,23 @@ class BomWindowTests(unittest.TestCase):
         self.win.root.update()
         self.win.fit_min_size()            # окно не меньше суммы минимумов блоков (как при показе, mainloop)
         self.win.root.update()
-        main, right = self.win.body_split, self.win.right_split
-        self.assertEqual(len(main.panes()), 2, "главный split: параметры | (вкладки и журнал)")
-        self.assertEqual(len(right.panes()), 2, "правый split: вкладки | журнал")
-        total = main.total()
-        self.assertGreater(total, 1)
-        main.set_positions([0, total])
+        right, cut = self.win.right_split, self.win.cut_split
+        self.assertEqual(len(right.panes()), 2, "split: вкладки | журнал")
+        self.assertEqual(len(cut.panes()), 2, "вкладка «Раскрой»: таблица | настройки")
+        self.win.notebook.select(2)
         self.win.root.update()
-        sizes = split.sizes_from_positions(main.positions(), total, main.sash_px)
-        self.assertTrue(all(s >= m for s, m in zip(sizes, main._mins)), (sizes, main._mins))
-        main._save()
-        saved = self.ctx.settings.get("split.bom.main")
+        total = cut.total()
+        self.assertGreater(total, 1)
+        cut.set_positions([total])         # попытка закрыть панель настроек
+        self.win.root.update()
+        sizes = split.sizes_from_positions(cut.positions(), total, cut.sash_px)
+        self.assertTrue(all(s >= m for s, m in zip(sizes, cut._current_mins())), (sizes, cut._current_mins()))
+        cut._save()
+        saved = self.ctx.settings.get("split.bom.cut")
         self.assertIsNotNone(saved)
         self.assertEqual(len(saved), 1)   # одна граница между двумя блоками
         right._save()
         self.assertIsNotNone(self.ctx.settings.get("split.bom.right"))
-
 
 if __name__ == "__main__":
     unittest.main()

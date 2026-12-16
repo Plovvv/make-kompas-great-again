@@ -143,18 +143,6 @@ class Split(ttk.Panedwindow):
         self._all.append((widget, mn, int(weight)))
         self._update_request()
 
-    def set_min(self, widget: tk.Misc, min_px: int | None) -> None:
-        """Поменять нижнюю границу блока (например, когда ширина нужного содержимого известна после сборки окна)."""
-        mn = -1 if min_px is None else int(min_px)
-        name = str(widget)
-        for i, pane in enumerate(self.panes()):
-            if str(pane) == name:
-                self._mins[i] = mn
-        self._all = [(w, mn if str(w) == name else m, wt) for w, m, wt in self._all]
-        self._update_request()
-        if self.total() > 1 and len(self._mins) >= 2:
-            self.set_positions(self.positions())
-
     def _current_mins(self) -> list[int]:
         """Минимум блока при перетаскивании: min_px (у min_px=None запрошенный размер содержимого). Блок можно сжать
         меньше его содержимого до min_px: так человек делает одну часть окна уже, а другую шире (T16); содержимое,

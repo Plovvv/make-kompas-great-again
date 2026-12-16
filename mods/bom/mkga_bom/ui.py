@@ -78,12 +78,17 @@ class BomWindow(ModWindow):
         self.cut_summary_var = tk.StringVar(value="Нажмите «Рассчитать раскрой»")
         self._build_params()
         self._build_tabs()
-        self._fix_params_min()
         self.register("collected", self._on_collected)
         self.register("cut", self._on_cut)
-        self.add_action("Собрать ведомость", self._collect, primary=True, icon="refresh",
-                        params=lambda: {"path": self.assembly_var.get().strip()})
-        self.add_action("Рассчитать раскрой", self._run_cut, icon="play", params=self._cut_values)
+        # раскладка «Б» (выбор владельца 16.12.2026): «Собрать ведомость» в полосе сборки сверху,
+        # «Рассчитать раскрой» в панели настроек вкладки «Раскрой», внизу только «Скачать…»
+        self.collect_btn = self._place_action(self._source_actions, "Собрать ведомость", self._collect,
+                                              primary=True, icon="refresh",
+                                              params=lambda: {"path": self.assembly_var.get().strip()})
+        self.collect_btn.grid(row=0, column=2, sticky="ew", padx=(self.theme.pad_small, 0))
+        self.cut_btn = self._place_action(self._cut_panel, "Рассчитать раскрой", self._run_cut, primary=True,
+                                          icon="play", params=self._cut_values)
+        self.cut_btn.pack(fill="x", pady=(self.theme.pad, 0))
         # одна кнопка: формат (Excel или CSV) выбирается в окне сохранения (замечание владельца 16.12.2026)
         self.add_action("Скачать…", self._export, icon="save", params=self._export_values)
 
@@ -115,20 +120,16 @@ class BomWindow(ModWindow):
         body.rowconfigure(0, weight=1)
         settings = getattr(self.ctx, "settings", None)
 
-        # Блоки с подвижными границами: слева параметры, справа (по вертикали) вкладки и журнал
-        self.body_split = Split(body, "horizontal", key="bom.main", settings=settings)
-        self.body_split.grid(row=0, column=0, sticky="nsew")
+        # Сверху полоса сборки (поле, «Активный документ», «Файл…», «Собрать ведомость»), под ней на всю
+        # ширину вкладки с таблицами и журнал с подвижной границей между ними
+        source = t.card(body)
+        source.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
+        self.params = source
+        body.rowconfigure(0, weight=0)
+        body.rowconfigure(1, weight=1)
 
-        left = t.card(self.body_split)
-        ttk.Label(left, text="Параметры", style="Card.Heading.TLabel").pack(anchor="w", pady=(0, t.pad_small))
-        self.params_scroll = ScrollFrame(left, style="CardInner.TFrame")
-        self.params_scroll.pack(fill="both", expand=True)
-        self.params = self.params_scroll.inner
-        self.params.configure(width=t.px(280))
-        self._params_card = left
-        self.body_split.add_pane(left, min_px=t.px(300), weight=0)   # точный минимум: _fix_params_min
-
-        self.right_split = Split(self.body_split, "vertical", key="bom.right", settings=settings)
+        self.right_split = Split(body, "vertical", key="bom.right", settings=settings)
+        self.right_split.grid(row=1, column=0, sticky="nsew")
         changes_card = t.card(self.right_split)
         changes_card.columnconfigure(0, weight=1)
         changes_card.rowconfigure(1, weight=1)
@@ -153,10 +154,9 @@ class BomWindow(ModWindow):
         sb = ttk.Scrollbar(changes_card, orient="vertical", command=self.changes_tree.yview)
         sb.grid(row=1, column=1, sticky="ns")
         self.changes_tree.configure(yscrollcommand=sb.set)
-        self.right_split.add_pane(changes_card, min_px=t.px(220), weight=3)
+        self.right_split.add_pane(changes_card, min_px=t.px(260), weight=4)
 
-        self.right_split.add_pane(self.build_log_card(self.right_split), min_px=t.px(140), weight=2)
-        self.body_split.add_pane(self.right_split, min_px=t.px(520), weight=1)
+        self.right_split.add_pane(self.build_log_card(self.right_split), min_px=t.px(90), weight=1)
 
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
 
@@ -173,51 +173,38 @@ class BomWindow(ModWindow):
                 pass
         self._help_window = help_mod.open_help(self.root, self.theme)
 
-    def params_min_width(self) -> int:
-        """Самая узкая ширина блока параметров: обе кнопки источника целиком (одинаковой ширины), поля и отступы."""
-        t = self.theme
-        widest = max(self.active_btn.winfo_reqwidth(), self.file_btn.winfo_reqwidth())
-        buttons = 2 * widest + t.pad_small
-        # отступы карточки с двух сторон и место под полосу прокрутки блока
-        return buttons + 2 * t.pad + t.px(18)
-
-    def _fix_params_min(self) -> None:
-        try:
-            self.root.update_idletasks()
-            self.body_split.set_min(self._params_card, self.params_min_width())
-        except tk.TclError:
-            pass
-
     # --- параметры ---------------------------------------------------------------------------
     def _build_params(self) -> None:
+        """Полоса сборки сверху: подпись, поле пути (растягивается), две кнопки источника и «Собрать ведомость»."""
         t, p = self.theme, self.params
-        ttk.Label(p, text="Сборка .a3d", style="Card.Heading.TLabel").pack(anchor="w")
-        ttk.Entry(p, textvariable=self.assembly_var, style="Card.TEntry").pack(fill="x", pady=(t.pad_small, 0))
-        row = ttk.Frame(p, style="CardInner.TFrame", padding=0)
-        row.pack(fill="x", pady=(t.pad_small, 0))
-        # две одинаковые кнопки, растут вместе с блоком; блок параметров не уже, чем нужно обеим
-        # (замечания владельца 16.12.2026: «Файл…» пропадала до «Ф.», «Активный документ» не менялась)
-        row.columnconfigure(0, weight=1, uniform="src")
-        row.columnconfigure(1, weight=1, uniform="src")
-        self.active_btn = ttk.Button(row, text="Активный документ", style="Card.TButton", command=self._use_active)
+        p.columnconfigure(1, weight=1)
+        ttk.Label(p, text="Сборка .a3d", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w",
+                                                                          padx=(0, t.pad))
+        self.assembly_entry = ttk.Entry(p, textvariable=self.assembly_var, style="Card.TEntry", width=24)
+        self.assembly_entry.grid(row=0, column=1, sticky="ew")
+        actions = ttk.Frame(p, style="CardInner.TFrame", padding=0)
+        actions.grid(row=0, column=2, sticky="e", padx=(t.pad_small, 0))
+        self.active_btn = ttk.Button(actions, text="Активный документ", style="Card.TButton", command=self._use_active)
         self.active_btn.grid(row=0, column=0, sticky="ew")
-        self.file_btn = ttk.Button(row, text="Файл…", style="Card.TButton", command=self._choose_assembly)
+        self.file_btn = ttk.Button(actions, text="Файл…", style="Card.TButton", command=self._choose_assembly)
         self.file_btn.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
-        self._source_row = row
-        ttk.Label(p, text="Пусто: взять активную сборку КОМПАС.", style="Card.Small.Muted.TLabel",
-                  wraplength=t.px(260), justify="left").pack(anchor="w", pady=(t.pad_small, 0))
+        self._source_actions = actions
+        ttk.Label(p, text="Пусто: взять активную сборку КОМПАС.", style="Card.Small.Muted.TLabel").grid(
+            row=1, column=1, columnspan=2, sticky="w", pady=(t.px(4), 0))
 
-        ttk.Label(p, text="Раскрой сечения", style="Card.Heading.TLabel").pack(
-            anchor="w", pady=(t.pad, 0))
-        ttk.Label(p, text="Сечение выбирается на вкладке «Раскрой».", style="Card.Small.Muted.TLabel",
-                  wraplength=t.px(260), justify="left").pack(anchor="w")
-        ttk.Label(p, text="Хлыст — длина заготовки (например 6000 мм), пропил — ширина реза пилой (обычно 3 мм).",
-                  style="Card.Small.Muted.TLabel", wraplength=t.px(260), justify="left").pack(
-            anchor="w", pady=(t.pad_small, 0))
-        for title, var in (("Хлыст, мм", self.bar_var), ("Пропил, мм", self.kerf_var),
-                           ("Торцовка, мм", self.trim_var), ("Остатки, мм (через ;)", self.stock_var)):
-            ttk.Label(p, text=title, style="Card.TLabel").pack(anchor="w", pady=(t.pad_small, 0))
-            ttk.Entry(p, textvariable=var, style="Card.TEntry").pack(fill="x")
+    def _place_action(self, parent, text: str, fn, *, primary: bool = False, icon: str | None = None,
+                      params=None) -> ttk.Button:
+        """Кнопка действия как `add_action`, но в своём месте окна (рабочий поток, блокировка на время работы)."""
+        def on_click() -> None:
+            if self._busy:
+                return
+            values = params() if params is not None else None
+            self.run_in_background((lambda ctx: fn(ctx, values)) if params is not None else fn, text)
+
+        btn = ttk.Button(parent, text=self.label(text, icon),
+                         style="Card.Primary.TButton" if primary else "Card.TButton", command=on_click)
+        self._buttons.append(btn)
+        return btn
 
     def _use_active(self) -> None:
         self.assembly_var.set("")
@@ -296,26 +283,49 @@ class BomWindow(ModWindow):
         self._set_profile_controls(False)
 
     def _build_cutting_tab(self, tab) -> None:
-        top = ttk.Frame(tab, style="CardInner.TFrame")
-        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, self.theme.pad_small))
-        ttk.Label(top, text="Сечение:", style="Card.TLabel").pack(side="left")
-        self.section_box = ttk.Combobox(top, textvariable=self.section_var, state="readonly", width=38)
-        self.section_box.pack(side="left", padx=(self.theme.pad_small, 0))
-        self.section_box.bind("<<ComboboxSelected>>", lambda _e: self._on_section_changed())
-        ttk.Label(top, textvariable=self.cut_summary_var, style="Card.Muted.TLabel").pack(
-            side="left", padx=(self.theme.pad, 0))
-        ttk.Label(tab, text="Хлыст — заготовка профиля (по умолчанию 6000 мм), рез — ширина пропила (3 мм). "
-                            "Длина профиля из наименования каталога, свойства детали или габарита; «Указать длину…» — "
-                            "своя длина. Остаток — неиспользованный конец хлыста, отходы — пропилы и торцовка.",
-                  style="Card.Small.Muted.TLabel", wraplength=self.theme.px(760), justify="left").grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(0, self.theme.pad_small))
-        tab.rowconfigure(2, weight=1)
-        tree_box = ttk.Frame(tab, style="CardInner.TFrame")
-        tree_box.grid(row=2, column=0, columnspan=2, sticky="nsew")
+        """Вкладка «Раскрой»: слева таблица, справа панель «Настройки раскроя» (подвижная граница)."""
+        t = self.theme
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(0, weight=1)
+        split = Split(tab, "horizontal", key="bom.cut", settings=getattr(self.ctx, "settings", None))
+        split.grid(row=0, column=0, sticky="nsew")
+        self.cut_split = split
+
+        left = ttk.Frame(split, style="CardInner.TFrame")
+        left.columnconfigure(0, weight=1)
+        left.rowconfigure(1, weight=1)
+        ttk.Label(left, textvariable=self.cut_summary_var, style="Card.Muted.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, t.pad_small))
+        tree_box = ttk.Frame(left, style="CardInner.TFrame")
+        tree_box.grid(row=1, column=0, sticky="nsew")
         self.cutting_tree = self._tree(tree_box, [
             ("section", "Сечение", 170), ("bar", "Хлыст", 60), ("source", "Источник", 90),
             ("length", "Длина, мм", 90), ("pieces", "Куски", 360),
             ("kerf", "Пропил", 70), ("trim", "Торцовка", 80), ("remainder", "Остаток", 80)])
+        split.add_pane(left, min_px=t.px(300), weight=1)
+
+        panel_box = ttk.Frame(split, style="CardInner.TFrame", padding=(t.pad_small, 0, 0, 0))
+        panel_box.columnconfigure(0, weight=1)
+        panel_box.rowconfigure(0, weight=1)
+        scroll = ScrollFrame(panel_box, style="CardInner.TFrame")
+        scroll.grid(row=0, column=0, sticky="nsew")
+        panel = scroll.inner
+        self._cut_panel = panel
+        ttk.Label(panel, text="Настройки раскроя", style="Card.Heading.TLabel").pack(anchor="w")
+        ttk.Label(panel, text="Сечение", style="Card.Small.Muted.TLabel").pack(anchor="w", pady=(t.pad_small, 0))
+        self.section_box = ttk.Combobox(panel, textvariable=self.section_var, state="readonly", width=22)
+        self.section_box.pack(fill="x")
+        self.section_box.bind("<<ComboboxSelected>>", lambda _e: self._on_section_changed())
+        for title, var in (("Хлыст, мм", self.bar_var), ("Пропил, мм", self.kerf_var),
+                           ("Торцовка, мм", self.trim_var), ("Остатки, мм (через ;)", self.stock_var)):
+            ttk.Label(panel, text=title, style="Card.Small.Muted.TLabel").pack(anchor="w", pady=(t.pad_small, 0))
+            ttk.Entry(panel, textvariable=var, style="Card.TEntry", width=22).pack(fill="x")
+        ttk.Label(panel, text="Хлыст — длина заготовки, пропил — ширина реза пилой, торцовка — срез с концов, "
+                              "остатки — куски со склада. Значения запоминаются для каждого сечения.",
+                  style="Card.Small.Muted.TLabel", wraplength=t.px(230), justify="left").pack(
+            anchor="w", pady=(t.pad_small, 0))
+        panel.update_idletasks()
+        split.add_pane(panel_box, min_px=None, weight=0)
 
     # --- заполнение таблиц (главный поток) -----------------------------------------------------
     def _on_collected(self, bom: Bom) -> None:
