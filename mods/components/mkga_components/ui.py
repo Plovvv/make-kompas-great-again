@@ -244,9 +244,10 @@ class ComponentsWindow(WindowBase):
         t = self.theme
         card = t.card(parent)
         card.rowconfigure(2, weight=1)
+        card.columnconfigure(0, weight=1)      # при узком блоке сжимается дерево, полоса прокрутки остаётся
         ttk.Label(card, text="Каталог", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
-        search = ttk.Entry(card, textvariable=self.search_var, style="Card.TEntry", width=26)
-        search.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, t.pad_small))
+        search = ttk.Entry(card, textvariable=self.search_var, style="Card.TEntry", width=12)
+        search.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
         self.search_var.trace_add("write", lambda *_: self._fill_tree())
         self.tree = ttk.Treeview(card, show="tree", selectmode="browse", height=5)
         wide = screen_size(self.root)[0] >= t.px(1500)      # на узких экранах дерево уже, иначе чертёж сжимается до нуля
@@ -256,8 +257,9 @@ class ComponentsWindow(WindowBase):
         sb.grid(row=2, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
-        ttk.Label(card, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel"
-                  ).grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+        ttk.Label(card, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel",
+                  wraplength=t.px(170), justify="left").grid(row=3, column=0, columnspan=2, sticky="w",
+                                                             pady=(t.pad_small, 0))
         return card
 
     def _build_params_card(self, parent) -> ttk.Frame:

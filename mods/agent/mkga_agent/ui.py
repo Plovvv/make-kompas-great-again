@@ -22,6 +22,7 @@ from mkga.ui import dock
 from mkga.ui import mod_icon
 from mkga.ui.base import WindowBase
 from mkga.ui.notify import Notifier
+from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, palette_by_name
 
@@ -369,9 +370,11 @@ class AgentWindow(WindowBase):
         self._build_start_card()
 
         self.input_card = ttk.Frame(self._input_pane, style="Card.TFrame", padding=t.pad_small)
-        self.input_card.grid(row=0, column=0, sticky="ew", pady=(t.pad_small, 0))
+        # поле ввода растёт вместе с блоком ввода (границу «переписка / ввод» можно тянуть вверх)
+        self.input_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         self.input_card.columnconfigure(0, weight=0)
         self.input_card.columnconfigure(1, weight=1)
+        self.input_card.rowconfigure(1, weight=1)
 
         # строка «Выделено: …» над запросом (A27): обновляется вместе с проверкой КОМПАС.
         self.selection_var = tk.StringVar(value="")
@@ -383,7 +386,7 @@ class AgentWindow(WindowBase):
         # «+» слева от поля: контекст вложения/знания/набросок (A38). Пока только то, что уже есть: «Прикрепить файл».
         self.plus_btn = ttk.Button(self.input_card, text="＋", style="Card.Ghost.TButton", width=3,
                                    padding=t.px(2), command=self._show_plus_menu)
-        self.plus_btn.grid(row=1, column=0, sticky="w", padx=(0, t.px(4)))
+        self.plus_btn.grid(row=1, column=0, sticky="nw", padx=(0, t.px(4)))
 
         self.input = tk.Text(self.input_card, height=3, width=2, wrap="word", relief="flat",
                              borderwidth=0, background=p.surface, foreground=p.text,
@@ -391,7 +394,7 @@ class AgentWindow(WindowBase):
                              highlightbackground=p.border, highlightcolor=p.accent,
                              padx=t.px(8), pady=t.px(6),
                              font=tkfont.nametofont("TkTextFont"), undo=True)
-        self.input.grid(row=1, column=1, sticky="ew")
+        self.input.grid(row=1, column=1, sticky="nsew")
         self.input.bind("<Return>", self._on_return)
         self.input.bind("<Shift-Return>", self._on_shift_return)
         self.input.bind("<KeyPress>", self._on_input_keypress, add="+")
@@ -465,7 +468,12 @@ class AgentWindow(WindowBase):
     def _build_start_card(self) -> None:
         """Стартовый экран нового диалога (A38): значок мода, «Что построим?», подсказка и примеры-кнопки."""
         t, p = self.theme, self.theme.palette
-        self.start_card = ttk.Frame(self._transcript_pane, style="Card.TFrame", padding=t.pad)
+        # в прокручиваемой области: при низком блоке переписки примеры не обрезаются (замечание 16.12.2026)
+        self.start_scroll = ScrollFrame(self._transcript_pane, style="Card.TFrame")
+        self.start_scroll.inner.columnconfigure(0, weight=1)
+        self.start_scroll.inner.rowconfigure(0, weight=1)
+        self.start_card = ttk.Frame(self.start_scroll.inner, style="Card.TFrame", padding=t.pad)
+        self.start_card.grid(row=0, column=0, sticky="nsew")
         self.start_card.columnconfigure(0, weight=1)
         self.start_card.rowconfigure(0, weight=1)
         self.start_card.rowconfigure(6, weight=1)
@@ -507,7 +515,7 @@ class AgentWindow(WindowBase):
             self.start_connect_btn.grid()
         try:
             self.transcript_card.grid_remove()
-            self.start_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
+            self.start_scroll.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         except tk.TclError:
             pass
 
@@ -516,7 +524,7 @@ class AgentWindow(WindowBase):
         t = self.theme
         self._show_start = False
         try:
-            self.start_card.grid_remove()
+            self.start_scroll.grid_remove()
             self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         except tk.TclError:
             pass

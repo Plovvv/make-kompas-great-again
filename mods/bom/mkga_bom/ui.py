@@ -124,7 +124,8 @@ class BomWindow(ModWindow):
         self.params_scroll.pack(fill="both", expand=True)
         self.params = self.params_scroll.inner
         self.params.configure(width=t.px(280))
-        self.body_split.add_pane(left, min_px=t.px(260), weight=0)
+        # минимум блока = ширина его содержимого: кнопки и поля не обрезаются при перетаскивании границы
+        self.body_split.add_pane(left, min_px=None, weight=0)
 
         self.right_split = Split(self.body_split, "vertical", key="bom.right", settings=settings)
         changes_card = t.card(self.right_split)
@@ -178,10 +179,14 @@ class BomWindow(ModWindow):
         ttk.Entry(p, textvariable=self.assembly_var, style="Card.TEntry").pack(fill="x", pady=(t.pad_small, 0))
         row = ttk.Frame(p, style="CardInner.TFrame", padding=0)
         row.pack(fill="x", pady=(t.pad_small, 0))
+        # обе кнопки сжимаются одинаково (замечание владельца 16.12.2026: «Файл…» пропадала до «Ф.»);
+        # блок параметров не уже этой строки (min_px=None у панели)
+        row.columnconfigure(0, weight=3, uniform="src")
+        row.columnconfigure(1, weight=2, uniform="src")
         ttk.Button(row, text="Активный документ", style="Card.TButton",
-                   command=self._use_active).pack(side="left")
-        ttk.Button(row, text="Файл…", style="Card.TButton", command=self._choose_assembly).pack(
-            side="left", padx=(t.pad_small, 0))
+                   command=self._use_active).grid(row=0, column=0, sticky="ew")
+        ttk.Button(row, text="Файл…", style="Card.TButton", command=self._choose_assembly).grid(
+            row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
         ttk.Label(p, text="Пусто: взять активную сборку КОМПАС.", style="Card.Small.Muted.TLabel",
                   wraplength=t.px(260), justify="left").pack(anchor="w", pady=(t.pad_small, 0))
 
