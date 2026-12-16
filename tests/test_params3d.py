@@ -173,7 +173,9 @@ class ToolTests(_Base):
         result = self.call("part_params_set", {"path": str(self.path), "changes": [{"param": "n", "value": 8}]})
         self.assertIn("отклонил", result.text())
         self.assertEqual(len(self.proposals), 1)
-        self.assertEqual(self.proposals[0]["changes"], [{"kind": "replace", "path": str(self.path)}])
+        (change,) = self.proposals[0]["changes"]
+        self.assertEqual(change["kind"], "replace")
+        self.assertEqual(Path(change["path"]).resolve(), self.path.resolve())   # TEMP на CI в форме 8.3
         self.assertEqual(self.path.read_bytes(), original)
 
     def test_allowed_change_is_written_in_one_undoable_session(self):
