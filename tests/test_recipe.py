@@ -710,9 +710,10 @@ class ExamplesTests(unittest.TestCase):
         self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
         top = set(schema["properties"])
         ops = {kind: _properties(schema, f"op_{kind}")
-               for kind in ("sketch", "extrude", "cut_extrude", "revolve", "thread", "fillet", "chamfer")}
+               for kind in ("sketch", "extrude", "cut_extrude", "revolve", "thread", "fillet", "chamfer",
+                             "spring")}
         shapes = {kind: _shape_properties(schema, kind)
-                  for kind in ("circle", "line", "arc", "polyline", "rect", "polygon")}
+                  for kind in ("circle", "line", "arc", "polyline", "rect", "polygon", "gear")}
         props = _properties(schema, "props")
         material = set(schema["$defs"]["props"]["properties"]["material"]["properties"])
         expect = _properties(schema, "expect")

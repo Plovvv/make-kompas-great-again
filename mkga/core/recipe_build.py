@@ -34,7 +34,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from . import inspect3d
+from . import gear, inspect3d
 from .edges import EdgeSelectError, select_edges
 from .expr import RecipeError
 from .model3d import ModelError, Part
@@ -163,6 +163,11 @@ def _op_chamfer(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
         raise RecipeError(fix_hint(str(exc), "edge_size", what="катет фаски")) from exc
 
 
+def _op_spring(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
+    """Витая пружина вдоль +Z (спираль и кинематическая операция, mkga.core.model3d.Part.spring)."""
+    part.spring(op["diameter"], op["wire"], op["pitch"], op["turns"], right=op["hand"] == "right")
+
+
 _OPERATIONS = {
     "sketch": _op_sketch,
     "extrude": _op_extrude,
@@ -171,6 +176,7 @@ _OPERATIONS = {
     "thread": _op_thread,
     "fillet": _op_fillet,
     "chamfer": _op_chamfer,
+    "spring": _op_spring,
 }
 
 
@@ -200,6 +206,10 @@ _SHAPES = {
     "polyline": lambda sketch, a: sketch.polyline([tuple(point) for point in a["points"]],
                                                   closed=a["closed"]),
     "rect": lambda sketch, a: sketch.rect(a["x"], a["y"], a["w"], a["h"]),
+    # зубчатое колесо: замкнутая ломаная эвольвентного контура (mkga.core.gear), площадь торца = gear_area(...)
+    "gear": lambda sketch, a: sketch.polyline_object(
+        gear.outline(a["z"], a["module"], pressure_angle=a["pressure_angle"], shift=a["shift"],
+                     cx=a["cx"], cy=a["cy"], angle_deg=a["angle_deg"]), closed=True),
     # у многоугольника `evaluate` заполнил cx, cy, angle_deg и оставил ровно один размер:
     # circumradius или across_flats (второй тогда отсутствует)
     "polygon": lambda sketch, a: sketch.regular_polygon(
