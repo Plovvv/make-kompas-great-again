@@ -570,12 +570,15 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
 
     # Вкладки ttk.Notebook (мод «Ведомость и раскрой»): у clam нет своей палитры под тёмную тему,
     # поэтому без этого стиля ярлыки остаются светлыми, а текст наследует светлый цвет темы (белое на белом).
-    style.configure("TNotebook", background=p.surface, borderwidth=0)
-    style.configure("TNotebook.Tab", background=p.surface, foreground=p.muted,
-                    padding=(px(14), px(6)), borderwidth=0, font=default)
+    style.configure("TNotebook", background=p.surface, borderwidth=1, bordercolor=p.border, lightcolor=p.surface,
+                    darkcolor=p.surface)
+    style.configure("TNotebook.Tab", background=p.bg, foreground=p.muted, bordercolor=p.border,
+                    lightcolor=p.bg, darkcolor=p.bg, padding=(px(14), px(6)), borderwidth=1, font=default)
     style.map("TNotebook.Tab",
               background=[("selected", p.surface), ("active", p.accent_soft)],
-              foreground=[("selected", p.text), ("active", p.text)])
+              lightcolor=[("selected", p.surface), ("active", p.accent_soft)],
+              darkcolor=[("selected", p.surface), ("active", p.accent_soft)],
+              foreground=[("selected", p.accent), ("active", p.text)])
 
     style.configure("TSeparator", background=p.border)
     style.configure("TPanedwindow", background=p.bg)

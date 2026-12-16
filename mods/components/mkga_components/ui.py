@@ -1282,11 +1282,22 @@ class ComponentsWindow(WindowBase):
         self.fit_min_size()        # у разных стандартов разная высота расшифровки: окно не должно обрезать карточки
 
     # --- свои размеры (блок «Размеры») ---------------------------------------------------------------------------
+    def _show_dims(self) -> None:
+        """После раскрытия «Размеров»: карточка шире на поля (за счёт чертежа), поля сразу на виду."""
+        if not self.dims_open:
+            return
+        self.page.update_idletasks()
+        ds = self.dims_scroll
+        self.columns_split.grow(self._main_cards[1], ds.inner.winfo_reqwidth() - ds.canvas.winfo_width()
+                                + (ds.vbar.winfo_reqwidth() if ds.scrollable else 0))
+        ds.see(self.dims_frame)
+
     def _toggle_dims(self) -> None:
         self.dims_open = not self.dims_open
         if self.dims_open:
             self.dims_frame.grid()
-            self.dims_scroll.see(self.dims_frame)          # поля размеров сразу на виду (дальше колесом)
+            # карточка шире на поля размеров (за счёт чертежа), затем поля сразу на виду (дальше колесом)
+            self.page.after_idle(self._show_dims)
         else:
             self.dims_frame.grid_remove()
         self._update_dims_button()

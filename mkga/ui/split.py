@@ -212,6 +212,20 @@ class Split(ttk.Panedwindow):
         for i in order:
             self.sashpos(i, pos[i])
 
+    def grow(self, widget: tk.Misc, extra: int) -> None:
+        """Расширить блок на extra пикселей (например под раскрытые «Размеры»), забрав место у соседа справа
+        (снизу; у последнего блока слева), насколько позволяют минимумы."""
+        names = [str(n) for n in self.panes()]
+        if extra <= 0 or str(widget) not in names or self.total() <= 1:
+            return
+        i = names.index(str(widget))
+        pos = self.positions()
+        if i < len(pos):
+            pos[i] += extra
+        elif i > 0:
+            pos[i - 1] -= extra
+        self.set_positions(pos)
+
     def minsize(self) -> int:
         """Сумма минимумов и полос: меньше этого блок сжимать нельзя."""
         return sum(self._current_mins()) + self.sash_px * max(0, len(self._mins) - 1)

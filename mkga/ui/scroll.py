@@ -145,7 +145,7 @@ class ScrollFrame(ttk.Frame):
         self.canvas.configure(scrollregion=(0, 0, w, h))
         if self._fixed_height is None:
             # запрашиваемая ширина области = ширине содержимого (иначе рамка с прокруткой сжимает колонку до 1 px)
-            want_w = rw if not self.horizontal else self.canvas.cget("width")
+            want_w = rw
             if str(self.canvas.cget("width")) != str(want_w):
                 self.canvas.configure(width=want_w)
 
