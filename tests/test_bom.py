@@ -328,6 +328,53 @@ class HelpTextTests(unittest.TestCase):
 
 
 @unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class ExportTargetTests(unittest.TestCase):
+    """Одна кнопка «Скачать…» (замечание владельца 16.12.2026): формат по расширению или выбранному типу файла."""
+
+    def test_by_extension_and_chosen_type(self):
+        try:
+            from mkga_bom.ui import export_target
+        except ImportError:  # нет tkinter
+            self.skipTest("нет tkinter")
+        self.assertEqual(export_target("C:/a/Ведомость.csv"), ("csv", "C:/a/Ведомость.csv"))
+        self.assertEqual(export_target("C:/a/В.XLSX", "CSV"), ("xlsx", "C:/a/В.XLSX"))
+        self.assertEqual(export_target("C:/a/Ведомость", "CSV, UTF-8 с «;» (*.csv)"), ("csv", "C:/a/Ведомость.csv"))
+        self.assertEqual(export_target("C:/a/Ведомость", "Excel (*.xlsx)"), ("xlsx", "C:/a/Ведомость.xlsx"))
+        self.assertEqual(export_target("C:/a/Ведомость"), ("xlsx", "C:/a/Ведомость.xlsx"))
+
+
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class BomSourceButtonsTests(unittest.TestCase):
+    def test_params_block_never_narrower_than_both_buttons(self):
+        from mkga.runner import ModContext
+        from mkga_bom.ui import BomWindow
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ctx = ModContext(mod_dir=MOD_DIR, data_dir=Path(tmp.name) / "data", mod_id="bom")
+        ctx.data_dir.mkdir(parents=True, exist_ok=True)
+        win = BomWindow(ctx)
+        self.addCleanup(win.close)
+        win.root.geometry("1400x900")
+        win.root.update()
+        self.assertIn("Скачать…", [b.cget("text") for b in self._buttons(win.page)])
+        self.assertNotIn("CSV…", [b.cget("text") for b in self._buttons(win.page)])
+        split = win.body_split
+        split.set_positions([1])                     # попытка сжать блок параметров до нуля
+        win.root.update()
+        self.assertGreaterEqual(split.positions()[0], win.params_min_width())
+        for btn in (win.active_btn, win.file_btn):
+            self.assertGreaterEqual(btn.winfo_width(), btn.winfo_reqwidth() - 1, btn.cget("text"))
+        self.assertLessEqual(abs(win.active_btn.winfo_width() - win.file_btn.winfo_width()), win.theme.px(10))
+
+    @classmethod
+    def _buttons(cls, widget):
+        from tkinter import ttk
+        for child in widget.winfo_children():
+            if isinstance(child, ttk.Button):
+                yield child
+            yield from cls._buttons(child)
+
+
 class BomWindowTests(unittest.TestCase):
     """Окно мода: тёмная тема и подвижные границы (T12, T16). Нужен дисплей."""
 

@@ -78,13 +78,14 @@ class BomWindow(ModWindow):
         self.cut_summary_var = tk.StringVar(value="Нажмите «Рассчитать раскрой»")
         self._build_params()
         self._build_tabs()
+        self._fix_params_min()
         self.register("collected", self._on_collected)
         self.register("cut", self._on_cut)
         self.add_action("Собрать ведомость", self._collect, primary=True, icon="refresh",
                         params=lambda: {"path": self.assembly_var.get().strip()})
         self.add_action("Рассчитать раскрой", self._run_cut, icon="play", params=self._cut_values)
-        self.add_action("CSV…", self._export, params=lambda: self._export_values("csv"))
-        self.add_action("Excel…", self._export, params=lambda: self._export_values("xlsx"))
+        # одна кнопка: формат (Excel или CSV) выбирается в окне сохранения (замечание владельца 16.12.2026)
+        self.add_action("Скачать…", self._export, icon="save", params=self._export_values)
 
     # --- каркас окна (переопределён: подвижные границы между блоками, T16) --------------------
     def _build(self, title: str, version: str) -> None:
@@ -124,8 +125,8 @@ class BomWindow(ModWindow):
         self.params_scroll.pack(fill="both", expand=True)
         self.params = self.params_scroll.inner
         self.params.configure(width=t.px(280))
-        # минимум блока = ширина его содержимого: кнопки и поля не обрезаются при перетаскивании границы
-        self.body_split.add_pane(left, min_px=None, weight=0)
+        self._params_card = left
+        self.body_split.add_pane(left, min_px=t.px(300), weight=0)   # точный минимум: _fix_params_min
 
         self.right_split = Split(self.body_split, "vertical", key="bom.right", settings=settings)
         changes_card = t.card(self.right_split)
@@ -172,6 +173,21 @@ class BomWindow(ModWindow):
                 pass
         self._help_window = help_mod.open_help(self.root, self.theme)
 
+    def params_min_width(self) -> int:
+        """Самая узкая ширина блока параметров: обе кнопки источника целиком (одинаковой ширины), поля и отступы."""
+        t = self.theme
+        widest = max(self.active_btn.winfo_reqwidth(), self.file_btn.winfo_reqwidth())
+        buttons = 2 * widest + t.pad_small
+        # отступы карточки с двух сторон и место под полосу прокрутки блока
+        return buttons + 2 * t.pad + t.px(18)
+
+    def _fix_params_min(self) -> None:
+        try:
+            self.root.update_idletasks()
+            self.body_split.set_min(self._params_card, self.params_min_width())
+        except tk.TclError:
+            pass
+
     # --- параметры ---------------------------------------------------------------------------
     def _build_params(self) -> None:
         t, p = self.theme, self.params
@@ -179,14 +195,15 @@ class BomWindow(ModWindow):
         ttk.Entry(p, textvariable=self.assembly_var, style="Card.TEntry").pack(fill="x", pady=(t.pad_small, 0))
         row = ttk.Frame(p, style="CardInner.TFrame", padding=0)
         row.pack(fill="x", pady=(t.pad_small, 0))
-        # обе кнопки сжимаются одинаково (замечание владельца 16.12.2026: «Файл…» пропадала до «Ф.»);
-        # блок параметров не уже этой строки (min_px=None у панели)
-        row.columnconfigure(0, weight=3, uniform="src")
-        row.columnconfigure(1, weight=2, uniform="src")
-        ttk.Button(row, text="Активный документ", style="Card.TButton",
-                   command=self._use_active).grid(row=0, column=0, sticky="ew")
-        ttk.Button(row, text="Файл…", style="Card.TButton", command=self._choose_assembly).grid(
-            row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
+        # две одинаковые кнопки, растут вместе с блоком; блок параметров не уже, чем нужно обеим
+        # (замечания владельца 16.12.2026: «Файл…» пропадала до «Ф.», «Активный документ» не менялась)
+        row.columnconfigure(0, weight=1, uniform="src")
+        row.columnconfigure(1, weight=1, uniform="src")
+        self.active_btn = ttk.Button(row, text="Активный документ", style="Card.TButton", command=self._use_active)
+        self.active_btn.grid(row=0, column=0, sticky="ew")
+        self.file_btn = ttk.Button(row, text="Файл…", style="Card.TButton", command=self._choose_assembly)
+        self.file_btn.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
+        self._source_row = row
         ttk.Label(p, text="Пусто: взять активную сборку КОМПАС.", style="Card.Small.Muted.TLabel",
                   wraplength=t.px(260), justify="left").pack(anchor="w", pady=(t.pad_small, 0))
 
@@ -529,18 +546,22 @@ class BomWindow(ModWindow):
         ctx.log(f"Раскрой: сечений {len(plans)}, новых хлыстов "
                 f"{sum(int(getattr(p, 'new_bars', 0)) for p in plans.values())}.", tag="ok")
 
-    def _export_values(self, kind: str):
+    EXPORT_TYPES = (("Excel (*.xlsx)", "*.xlsx"), ("CSV, UTF-8 с «;» (*.csv)", "*.csv"))
+
+    def _export_values(self, kind: str | None = None):
+        """Окно «Сохранить как»: формат по выбранному типу файла или расширению (.xlsx по умолчанию)."""
         if self.bom is None:
             return None
+        types = list(self.EXPORT_TYPES)
         if kind == "csv":
-            path = filedialog.asksaveasfilename(
-                parent=self.root, title="Сохранить CSV", defaultextension=".csv",
-                filetypes=[("CSV", "*.csv")], initialfile="Ведомость.csv")
-        else:
-            path = filedialog.asksaveasfilename(
-                parent=self.root, title="Сохранить Excel", defaultextension=".xlsx",
-                filetypes=[("Excel", "*.xlsx")], initialfile="Ведомость.xlsx")
-        return (kind, path, self.bom, dict(self.plans))
+            types.reverse()
+        chosen = tk.StringVar(master=self.root, value=types[0][0])
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Скачать ведомость", defaultextension=types[0][1][1:],
+            filetypes=types, initialfile="Ведомость", typevariable=chosen)
+        if not path:
+            return ("xlsx", "", self.bom, dict(self.plans))
+        return (*export_target(path, chosen.get()), self.bom, dict(self.plans))
 
     def _export(self, ctx, values) -> None:
         if not values:
@@ -570,6 +591,17 @@ class BomWindow(ModWindow):
             ctx.log(f"Файл сохранён: {path}", tag="ok")
         except Exception as exc:  # noqa: BLE001 - ошибка записи показывается, окно живёт
             ctx.log(f"Не удалось сохранить файл: {exc}", tag="error")
+
+
+def export_target(path: str, chosen_type: str = "") -> tuple[str, str]:
+    """(формат, путь): по расширению файла, а без него по выбранному в окне типу (расширение добавляется)."""
+    suffix = Path(path).suffix.lower()
+    if suffix == ".csv":
+        return "csv", path
+    if suffix == ".xlsx":
+        return "xlsx", path
+    kind = "csv" if "csv" in (chosen_type or "").lower() else "xlsx"
+    return kind, f"{path}.{kind}"
 
 
 def _manifest_version(ctx) -> str:
