@@ -71,6 +71,16 @@ class FakeSelectionTests(unittest.TestCase):
         self.assertEqual(edge_item["curve"], "circle")
         self.assertAlmostEqual(edge_item["radius"], 3.0, places=9)
 
+    def test_circle_edge_gives_the_hole_axis(self):
+        # соосность по ребру (замечание владельца 16.12.2026): центр и ось по трём точкам кривой
+        kompas, doc = self.make_kompas()
+        doc.select_objects(FakeSelectedEdge.hole_circle((8, 5, 10), 3.3))
+        item = selection.read_selection(kompas, doc)[0]
+        self.assertEqual(item["curve"], "circle")
+        for got, want in zip(item["axis_point"], (8.0, 5.0, 10.0)):
+            self.assertAlmostEqual(got, want, places=6)
+        self.assertAlmostEqual(abs(item["axis_dir"][2]), 1.0, places=9)
+
     def test_summary_plural_forms(self):
         kompas, doc = self.make_kompas()
         doc.select_objects(FakeSelectedFace("plane"), FakeSelectedFace("plane"))

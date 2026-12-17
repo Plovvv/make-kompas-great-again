@@ -69,6 +69,28 @@ class VersionsWindowTests(ProjectCase):
         self.assertIn("История (2)", win.tree.item("history", "text"))
         self.assertTrue(str(win.commit_btn.state()).find("disabled") < 0)
 
+    def test_split_borders_clamp_minimums_and_save(self):
+        """T16: границы «дерево | различия» и «страницы | журнал» двигаются, не меньше минимума, и запоминаются."""
+        from mkga.ui.split import Split
+        self.part("Втулка.m3d", 10, 40)
+        win = self.open()
+        self.idle()
+        self.assertIsInstance(win.split_main, Split)
+        self.assertIsInstance(win.split_changes, Split)
+        self.assertEqual(len(win.split_main.panes()), 2)
+        self.assertEqual(len(win.split_changes.panes()), 2)
+        # попытка ужать левую панель до нуля упирается в её минимум
+        sp = win.split_changes
+        sp.set_positions([0])
+        win.root.update()
+        self.assertGreaterEqual(sp.positions()[0], sp._mins[0])
+        # перетаскивание сохраняет доли в настройках мода под ключом окна
+        sp.set_positions([sp._mins[0] + 40])
+        sp._save()
+        saved = win.ctx.settings.get("split.versions.changes")
+        self.assertIsInstance(saved, list)
+        self.assertEqual(len(saved), 1)
+
     def test_tabs_show_summary_recipe_and_images(self):
         self.part("Втулка.m3d", 10, 40)
         self.recipe("Втулка.mkga.json", 40)
@@ -414,6 +436,15 @@ class RemoteWindowTests(ProjectCase):
             self.idle()
         self.assertFalse(self.sync.merging())
         self.assertEqual((self.project / "Втулка.m3d").read_bytes(), b"\x00PART mine")
+
+    def test_conflict_dialog_split_is_movable(self):
+        from mkga.ui.split import Split
+        win, dialog = self.make_conflict()
+        self.assertIsInstance(dialog.split, Split)
+        self.assertEqual(len(dialog.split.panes()), 2)
+        dialog.split.set_positions([0])
+        win.root.update()
+        self.assertGreaterEqual(dialog.split.positions()[0], dialog.split._mins[0])
 
     def test_connect_wizard_own_gitlab_with_token_creates_repo_and_pushes(self):
         from mkga.vcs.remote import make_provider

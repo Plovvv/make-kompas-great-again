@@ -189,5 +189,87 @@ class UpdateSettingsTests(unittest.TestCase):
         clicked.assert_called_once()
 
 
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class HomeModUpdatesTests(unittest.TestCase):
+    """Замечание Фёдора 16.12.2026: знак обновления модов должен быть на главной, без перехода в каталог."""
+
+    def setUp(self):
+        from tests.test_ui_browser import write_mod
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+        self.mods = self.base / "mods"
+        write_mod(self.mods, "alpha", "Альфа")          # установлена 1.0.0
+        write_mod(self.mods, "beta", "Бета")            # в поставке та же версия: обновлять нечего
+        self.env = mock.patch.dict(os.environ, {"MKGA_NO_UPDATE_CHECK": "1"})
+        self.env.start()
+
+    def tearDown(self):
+        if getattr(self, "app", None) is not None:
+            self.app.close()
+        self.env.stop()
+        gc.collect()
+        self._tmp.cleanup()
+
+    def bundled(self, mod_id, name, version):
+        from mkga.bundled import BundledMod
+        return BundledMod(mod_id, name, "", version, (), self.base / f"{mod_id}.zip", "0" * 64)
+
+    def make(self, bundled):
+        self.app = browser.BrowserApp(registry="demo", mods_dir=self.mods, theme_name="light",
+                                      tabs_path=self.base / "tabs.json", launcher=lambda *a, **k: None,
+                                      loader=lambda _s: [], start_watchdog=False, bundled=bundled,
+                                      update_ops=FakeOps(None))
+        self.app.start()
+        win = self.app.main_window
+        win.root.update()
+        return win
+
+    def home(self, win):
+        return next(iter(win._home_pages.values()))
+
+    def test_home_shows_mod_updates_and_button_updates_them(self):
+        win = self.make([self.bundled("alpha", "Альфа", "1.1.0"), self.bundled("beta", "Бета", "1.0.0")])
+        page = self.home(win)
+        text = str(page.updates_label.cget("text"))
+        self.assertIn("Альфа 1.0.0 → 1.1.0", text)
+        self.assertNotIn("Бета", text)
+        self.assertTrue(page.updates_row.winfo_manager())
+        installed = []
+        with mock.patch.object(win, "ask", return_value=True), \
+                mock.patch.object(win, "_plan_entry", return_value=[]), \
+                mock.patch.object(win, "_install_entry", side_effect=lambda ctx, e: installed.append(e.id)), \
+                mock.patch.object(win, "open_service") as opened:
+            win._home_update()
+            for _ in range(200):
+                win.root.update()
+                win._pump()
+                if installed and not win._busy:
+                    break
+                import time
+                time.sleep(0.01)
+        self.assertEqual(installed, ["alpha"])
+        opened.assert_not_called()
+
+    def test_declined_update_changes_nothing(self):
+        win = self.make([self.bundled("alpha", "Альфа", "1.1.0")])
+        installed = []
+        with mock.patch.object(win, "ask", return_value=False), \
+                mock.patch.object(win, "_plan_entry", return_value=[]), \
+                mock.patch.object(win, "_install_entry", side_effect=lambda ctx, e: installed.append(e.id)):
+            win._home_update()
+            for _ in range(50):
+                win.root.update()
+                win._pump()
+        self.assertEqual(installed, [])
+
+    def test_no_updates_hides_line_and_button_opens_catalog(self):
+        win = self.make([self.bundled("alpha", "Альфа", "1.0.0")])
+        page = self.home(win)
+        self.assertFalse(page.updates_row.winfo_manager())
+        with mock.patch.object(win, "open_service") as opened:
+            win._home_update()
+        opened.assert_called_once_with("catalog")
+
+
 if __name__ == "__main__":
     unittest.main()

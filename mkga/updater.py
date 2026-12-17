@@ -434,4 +434,6 @@ def short_notes(notes: str, limit: int = 1200) -> str:
     """Описание релиза для диалога: без разметки ссылок и не длиннее `limit` символов."""
     text = re.sub(r"\r\n?", "\n", notes or "").strip()
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    # ссылка «Скачать ...» первой строкой (tools/release_notes.py, с 0.4.1): в диалоге обновления она лишняя
+    text = re.sub(r"^#+\s*Скачать MKGA[^\n]*\n+", "", text)
     return text if len(text) <= limit else text[:limit].rstrip() + "…"

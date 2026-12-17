@@ -16,10 +16,14 @@ from pathlib import Path
 from tkinter import filedialog, simpledialog, ttk
 
 from mkga.core.api5 import document_path
+from mkga.release_stage import label as stage_label
+from mkga.ui.scroll import ScrollFrame
+from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette
 from mkga.ui.window import ModWindow
 
 from . import export
+from . import help as help_mod
 from .collect import (Bom, ProfileMarks, ProfileRow, collect_assembly, cut_groups,
                       file_key, profile_section_key)
 
@@ -59,6 +63,8 @@ class BomWindow(ModWindow):
         self._settings_section = ""
         self.marks = ProfileMarks(ctx.data_dir)
         self._profile_items: dict[str, tuple] = {}
+        self._help_window = None
+        self.help_btn = None
         super().__init__(ctx, "Ведомость и раскрой", version=version or _manifest_version(ctx),
                          size=(1220, 780), palette=palette, parent=parent)
 
@@ -74,34 +80,131 @@ class BomWindow(ModWindow):
         self._build_tabs()
         self.register("collected", self._on_collected)
         self.register("cut", self._on_cut)
-        self.add_action("Собрать ведомость", self._collect, primary=True, icon="refresh",
-                        params=lambda: {"path": self.assembly_var.get().strip()})
-        self.add_action("Рассчитать раскрой", self._run_cut, icon="play", params=self._cut_values)
-        self.add_action("CSV…", self._export, params=lambda: self._export_values("csv"))
-        self.add_action("Excel…", self._export, params=lambda: self._export_values("xlsx"))
+        # раскладка «Б» (выбор владельца 16.12.2026): «Собрать ведомость» в полосе сборки сверху,
+        # «Рассчитать раскрой» в панели настроек вкладки «Раскрой», внизу только «Скачать…»
+        self.collect_btn = self._place_action(self._source_actions, "Собрать ведомость", self._collect,
+                                              primary=True, icon="refresh",
+                                              params=lambda: {"path": self.assembly_var.get().strip()})
+        self.collect_btn.grid(row=0, column=2, sticky="ew", padx=(self.theme.pad_small, 0))
+        self.cut_btn = self._place_action(self._cut_panel, "Рассчитать раскрой", self._run_cut, primary=True,
+                                          icon="play", params=self._cut_values)
+        self.cut_btn.pack(fill="x", pady=(self.theme.pad, 0))
+        # одна кнопка: формат (Excel или CSV) выбирается в окне сохранения (замечание владельца 16.12.2026)
+        self.add_action("Скачать…", self._export, icon="save", params=self._export_values)
+
+    # --- каркас окна (переопределён: подвижные границы между блоками, T16) --------------------
+    def _build(self, title: str, version: str) -> None:
+        t, root, p = self.theme, self.page, self.theme.palette
+        root.columnconfigure(0, weight=1)
+        root.rowconfigure(1, weight=1)
+
+        # Шапка: название и версия слева, под ними три шага; справа статус КОМПАСа и «Как пользоваться»
+        header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
+        header.grid(row=0, column=0, sticky="ew")
+        header.columnconfigure(0, weight=1)
+        ttk.Label(header, text=title, style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(header, text=f"Версия мода {stage_label(version)}" if version else "", style="Small.Muted.TLabel"
+                  ).grid(row=1, column=0, sticky="w")
+        ttk.Label(header, text=help_mod.STEPS_SUMMARY, style="Small.Muted.TLabel", wraplength=t.px(980),
+                  justify="left").grid(row=2, column=0, columnspan=4, sticky="w", pady=(t.pad_small, 0))
+        pill, check = self.build_kompas_pill(header)
+        pill.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, t.pad_small))
+        check.grid(row=0, column=2, rowspan=2, sticky="e")
+        self.help_btn = ttk.Button(header, text=self.label("Как пользоваться", "info"), style="Ghost.TButton",
+                                   command=self._toggle_help)
+        self.help_btn.grid(row=0, column=3, rowspan=2, sticky="e", padx=(t.pad_small, 0))
+
+        body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
+        body.grid(row=1, column=0, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        settings = getattr(self.ctx, "settings", None)
+
+        # Сверху полоса сборки (поле, «Активный документ», «Файл…», «Собрать ведомость»), под ней на всю
+        # ширину вкладки с таблицами и журнал с подвижной границей между ними
+        source = t.card(body)
+        source.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
+        self.params = source
+        body.rowconfigure(0, weight=0)
+        body.rowconfigure(1, weight=1)
+
+        self.right_split = Split(body, "vertical", key="bom.right", settings=settings)
+        self.right_split.grid(row=1, column=0, sticky="nsew")
+        changes_card = t.card(self.right_split)
+        changes_card.columnconfigure(0, weight=1)
+        changes_card.rowconfigure(1, weight=1)
+        top = ttk.Frame(changes_card, style="CardInner.TFrame", padding=0)
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, t.pad_small))
+        top.columnconfigure(0, weight=1)
+        ttk.Label(top, text="Что будет сделано с файлами", style="Card.Heading.TLabel").grid(
+            row=0, column=0, sticky="w")
+        self._changes_hint = ttk.Label(top, style="Card.Muted.TLabel", text="Нажмите «Предпросмотр», чтобы увидеть")
+        self._changes_hint.grid(row=0, column=1, sticky="e")
+        self.changes_tree = ttk.Treeview(changes_card, columns=("kind", "name", "folder"), show="headings",
+                                         selectmode="browse", height=4)
+        self.changes_tree.heading("kind", text="ДЕЙСТВИЕ", anchor="w")
+        self.changes_tree.heading("name", text="ФАЙЛ", anchor="w")
+        self.changes_tree.heading("folder", text="ПАПКА", anchor="w")
+        self.changes_tree.column("kind", width=t.px(150), stretch=False)
+        self.changes_tree.column("name", width=t.px(200), stretch=False)
+        self.changes_tree.column("folder", width=t.px(300), stretch=True)
+        self.changes_tree.tag_configure("create", foreground=p.ok)
+        self.changes_tree.tag_configure("delete", foreground=p.error)
+        self.changes_tree.grid(row=1, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(changes_card, orient="vertical", command=self.changes_tree.yview)
+        sb.grid(row=1, column=1, sticky="ns")
+        self.changes_tree.configure(yscrollcommand=sb.set)
+        self.right_split.add_pane(changes_card, min_px=t.px(260), weight=4)
+
+        self.right_split.add_pane(self.build_log_card(self.right_split), min_px=t.px(90), weight=1)
+
+        self.build_footer(root).grid(row=2, column=0, sticky="ew")
+
+    def _toggle_help(self) -> None:
+        """Открыть справку в неблокирующем окне (одно окно; если уже открыто — поднять)."""
+        win = self._help_window
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.lift()
+                    win.focus_force()
+                    return
+            except tk.TclError:
+                pass
+        self._help_window = help_mod.open_help(self.root, self.theme)
 
     # --- параметры ---------------------------------------------------------------------------
     def _build_params(self) -> None:
+        """Полоса сборки сверху: подпись, поле пути (растягивается), две кнопки источника и «Собрать ведомость»."""
         t, p = self.theme, self.params
-        ttk.Label(p, text="Сборка .a3d", style="Card.Heading.TLabel").pack(anchor="w")
-        ttk.Entry(p, textvariable=self.assembly_var, style="Card.TEntry").pack(fill="x", pady=(t.pad_small, 0))
-        row = ttk.Frame(p, style="CardInner.TFrame", padding=0)
-        row.pack(fill="x", pady=(t.pad_small, 0))
-        ttk.Button(row, text="Активный документ", style="Card.TButton",
-                   command=self._use_active).pack(side="left")
-        ttk.Button(row, text="Файл…", style="Card.TButton", command=self._choose_assembly).pack(
-            side="left", padx=(t.pad_small, 0))
-        ttk.Label(p, text="Пусто: взять активную сборку КОМПАС.", style="Card.Small.Muted.TLabel",
-                  wraplength=t.px(260), justify="left").pack(anchor="w", pady=(t.pad_small, 0))
+        p.columnconfigure(1, weight=1)
+        ttk.Label(p, text="Сборка .a3d", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w",
+                                                                          padx=(0, t.pad))
+        self.assembly_entry = ttk.Entry(p, textvariable=self.assembly_var, style="Card.TEntry", width=24)
+        self.assembly_entry.grid(row=0, column=1, sticky="ew")
+        actions = ttk.Frame(p, style="CardInner.TFrame", padding=0)
+        actions.grid(row=0, column=2, sticky="e", padx=(t.pad_small, 0))
+        self.active_btn = ttk.Button(actions, text="Активный документ", style="Card.TButton", command=self._use_active)
+        self.active_btn.grid(row=0, column=0, sticky="ew")
+        self.file_btn = ttk.Button(actions, text="Файл…", style="Card.TButton", command=self._choose_assembly)
+        self.file_btn.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
+        self._source_actions = actions
+        ttk.Label(p, text="Пусто: взять активную сборку КОМПАС.", style="Card.Small.Muted.TLabel").grid(
+            row=1, column=1, columnspan=2, sticky="w", pady=(t.px(4), 0))
 
-        ttk.Label(p, text="Раскрой сечения", style="Card.Heading.TLabel").pack(
-            anchor="w", pady=(t.pad, 0))
-        ttk.Label(p, text="Сечение выбирается на вкладке «Раскрой».", style="Card.Small.Muted.TLabel",
-                  wraplength=t.px(260), justify="left").pack(anchor="w")
-        for title, var in (("Хлыст, мм", self.bar_var), ("Пропил, мм", self.kerf_var),
-                           ("Торцовка, мм", self.trim_var), ("Остатки, мм (через ;)", self.stock_var)):
-            ttk.Label(p, text=title, style="Card.TLabel").pack(anchor="w", pady=(t.pad_small, 0))
-            ttk.Entry(p, textvariable=var, style="Card.TEntry").pack(fill="x")
+    def _place_action(self, parent, text: str, fn, *, primary: bool = False, icon: str | None = None,
+                      params=None) -> ttk.Button:
+        """Кнопка действия как `add_action`, но в своём месте окна (рабочий поток, блокировка на время работы)."""
+        def on_click() -> None:
+            if self._busy:
+                return
+            values = params() if params is not None else None
+            self.run_in_background((lambda ctx: fn(ctx, values)) if params is not None else fn, text)
+
+        btn = ttk.Button(parent, text=self.label(text, icon),
+                         style="Card.Primary.TButton" if primary else "Card.TButton", command=on_click)
+        self._buttons.append(btn)
+        return btn
 
     def _use_active(self) -> None:
         self.assembly_var.set("")
@@ -121,9 +224,9 @@ class BomWindow(ModWindow):
         notebook = ttk.Notebook(card)
         notebook.grid(row=0, column=0, rowspan=3, columnspan=2, sticky="nsew")
         self.notebook = notebook
-        purchased_tab = ttk.Frame(notebook, padding=self.theme.pad_small)
-        profile_tab = ttk.Frame(notebook, padding=self.theme.pad_small)
-        cutting_tab = ttk.Frame(notebook, padding=self.theme.pad_small)
+        purchased_tab = ttk.Frame(notebook, padding=self.theme.pad_small, style="CardInner.TFrame")
+        profile_tab = ttk.Frame(notebook, padding=self.theme.pad_small, style="CardInner.TFrame")
+        cutting_tab = ttk.Frame(notebook, padding=self.theme.pad_small, style="CardInner.TFrame")
         notebook.add(purchased_tab, text="Покупные и стандартные")
         notebook.add(profile_tab, text="Профиль")
         notebook.add(cutting_tab, text="Раскрой")
@@ -131,24 +234,32 @@ class BomWindow(ModWindow):
         self.purchased_tree = self._tree(purchased_tab, [
             ("designation", "Обозначение", 150), ("name", "Наименование", 270),
             ("section", "Раздел", 150), ("material", "Материал", 180),
-            ("mass", "Масса, кг", 90), ("quantity", "Кол-во", 70), ("file", "Файл", 260)])
+            ("mass", "Масса, кг", 90), ("quantity", "Кол-во", 70), ("file", "Файл", 260)],
+            hint="В список попадают покупные и стандартные изделия, профиль и детали. Одинаковые детали "
+                 "складываются: деталь в подсборке, которая стоит в изделии дважды, даёт количество 2.")
         self._build_profile_tab(profile_tab)
         self._build_cutting_tab(cutting_tab)
 
-    def _tree(self, parent, columns) -> ttk.Treeview:
+    def _tree(self, parent, columns, hint: str | None = None) -> ttk.Treeview:
         parent.columnconfigure(0, weight=1)
-        parent.rowconfigure(0, weight=1)
+        offset = 0
+        if hint:
+            offset = 1
+            ttk.Label(parent, text=hint, style="Card.Small.Muted.TLabel",
+                      wraplength=self.theme.px(760), justify="left").grid(
+                row=0, column=0, columnspan=2, sticky="w", pady=(0, self.theme.pad_small))
+        parent.rowconfigure(offset, weight=1)
         tree = ttk.Treeview(parent, columns=[key for key, _title, _w in columns],
                             show="headings", selectmode="browse", height=8)
         for key, title, width in columns:
             tree.heading(key, text=title, anchor="w")
             tree.column(key, width=self.theme.px(width), anchor="w",
                         stretch=key in ("name", "file", "section", "material", "pieces"))
-        tree.grid(row=0, column=0, sticky="nsew")
+        tree.grid(row=offset, column=0, sticky="nsew")
         ysb = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
-        ysb.grid(row=0, column=1, sticky="ns")
+        ysb.grid(row=offset, column=1, sticky="ns")
         xsb = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
-        xsb.grid(row=1, column=0, sticky="ew")
+        xsb.grid(row=offset + 1, column=0, sticky="ew")
         tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
         return tree
 
@@ -158,35 +269,63 @@ class BomWindow(ModWindow):
             ("length", "Длина, мм", 90), ("quantity", "Кол-во", 65),
             ("total", "Сумма, мм", 100), ("mass", "Масса, кг", 90),
             ("source", "Длина из", 100), ("check", "Проверка", 100), ("file", "Файл", 230)])
-        bar = ttk.Frame(tab)
+        bar = ttk.Frame(tab, style="CardInner.TFrame")
         bar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(self.theme.pad_small, 0))
-        self.profile_check = ttk.Checkbutton(bar, text="Это профиль (запомнить)",
+        self.profile_check = ttk.Checkbutton(bar, text="Это профиль (запомнить)", style="Card.TCheckbutton",
                                              variable=self.profile_var, command=self._toggle_profile)
         self.profile_check.pack(side="left")
-        self.length_btn = ttk.Button(bar, text="Указать длину…", style="TButton",
+        self.length_btn = ttk.Button(bar, text="Указать длину…", style="Card.TButton",
                                      command=self._edit_profile_length)
         self.length_btn.pack(side="left", padx=(self.theme.pad_small, 0))
-        self.profile_hint = ttk.Label(bar, text="", style="Small.Muted.TLabel")
+        self.profile_hint = ttk.Label(bar, text="", style="Card.Small.Muted.TLabel")
         self.profile_hint.pack(side="left", padx=(self.theme.pad_small, 0))
         self.profile_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_profile_select())
         self._set_profile_controls(False)
 
     def _build_cutting_tab(self, tab) -> None:
-        top = ttk.Frame(tab)
-        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, self.theme.pad_small))
-        ttk.Label(top, text="Сечение:", style="TLabel").pack(side="left")
-        self.section_box = ttk.Combobox(top, textvariable=self.section_var, state="readonly", width=38)
-        self.section_box.pack(side="left", padx=(self.theme.pad_small, 0))
-        self.section_box.bind("<<ComboboxSelected>>", lambda _e: self._on_section_changed())
-        ttk.Label(top, textvariable=self.cut_summary_var, style="Muted.TLabel").pack(
-            side="left", padx=(self.theme.pad, 0))
-        tab.rowconfigure(1, weight=1)
-        tree_box = ttk.Frame(tab)
-        tree_box.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        """Вкладка «Раскрой»: слева таблица, справа панель «Настройки раскроя» (подвижная граница)."""
+        t = self.theme
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(0, weight=1)
+        split = Split(tab, "horizontal", key="bom.cut", settings=getattr(self.ctx, "settings", None))
+        split.grid(row=0, column=0, sticky="nsew")
+        self.cut_split = split
+
+        left = ttk.Frame(split, style="CardInner.TFrame")
+        left.columnconfigure(0, weight=1)
+        left.rowconfigure(1, weight=1)
+        ttk.Label(left, textvariable=self.cut_summary_var, style="Card.Muted.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, t.pad_small))
+        tree_box = ttk.Frame(left, style="CardInner.TFrame")
+        tree_box.grid(row=1, column=0, sticky="nsew")
         self.cutting_tree = self._tree(tree_box, [
             ("section", "Сечение", 170), ("bar", "Хлыст", 60), ("source", "Источник", 90),
             ("length", "Длина, мм", 90), ("pieces", "Куски", 360),
             ("kerf", "Пропил", 70), ("trim", "Торцовка", 80), ("remainder", "Остаток", 80)])
+        split.add_pane(left, min_px=t.px(300), weight=1)
+
+        panel_box = ttk.Frame(split, style="CardInner.TFrame", padding=(t.pad_small, 0, 0, 0))
+        panel_box.columnconfigure(0, weight=1)
+        panel_box.rowconfigure(0, weight=1)
+        scroll = ScrollFrame(panel_box, style="CardInner.TFrame")
+        scroll.grid(row=0, column=0, sticky="nsew")
+        panel = scroll.inner
+        self._cut_panel = panel
+        ttk.Label(panel, text="Настройки раскроя", style="Card.Heading.TLabel").pack(anchor="w")
+        ttk.Label(panel, text="Сечение", style="Card.Small.Muted.TLabel").pack(anchor="w", pady=(t.pad_small, 0))
+        self.section_box = ttk.Combobox(panel, textvariable=self.section_var, state="readonly", width=22)
+        self.section_box.pack(fill="x")
+        self.section_box.bind("<<ComboboxSelected>>", lambda _e: self._on_section_changed())
+        for title, var in (("Хлыст, мм", self.bar_var), ("Пропил, мм", self.kerf_var),
+                           ("Торцовка, мм", self.trim_var), ("Остатки, мм (через ;)", self.stock_var)):
+            ttk.Label(panel, text=title, style="Card.Small.Muted.TLabel").pack(anchor="w", pady=(t.pad_small, 0))
+            ttk.Entry(panel, textvariable=var, style="Card.TEntry", width=22).pack(fill="x")
+        ttk.Label(panel, text="Хлыст — длина заготовки, пропил — ширина реза пилой, торцовка — срез с концов, "
+                              "остатки — куски со склада. Значения запоминаются для каждого сечения.",
+                  style="Card.Small.Muted.TLabel", wraplength=t.px(230), justify="left").pack(
+            anchor="w", pady=(t.pad_small, 0))
+        panel.update_idletasks()
+        split.add_pane(panel_box, min_px=None, weight=0)
 
     # --- заполнение таблиц (главный поток) -----------------------------------------------------
     def _on_collected(self, bom: Bom) -> None:
@@ -417,18 +556,22 @@ class BomWindow(ModWindow):
         ctx.log(f"Раскрой: сечений {len(plans)}, новых хлыстов "
                 f"{sum(int(getattr(p, 'new_bars', 0)) for p in plans.values())}.", tag="ok")
 
-    def _export_values(self, kind: str):
+    EXPORT_TYPES = (("Excel (*.xlsx)", "*.xlsx"), ("CSV, UTF-8 с «;» (*.csv)", "*.csv"))
+
+    def _export_values(self, kind: str | None = None):
+        """Окно «Сохранить как»: формат по выбранному типу файла или расширению (.xlsx по умолчанию)."""
         if self.bom is None:
             return None
+        types = list(self.EXPORT_TYPES)
         if kind == "csv":
-            path = filedialog.asksaveasfilename(
-                parent=self.root, title="Сохранить CSV", defaultextension=".csv",
-                filetypes=[("CSV", "*.csv")], initialfile="Ведомость.csv")
-        else:
-            path = filedialog.asksaveasfilename(
-                parent=self.root, title="Сохранить Excel", defaultextension=".xlsx",
-                filetypes=[("Excel", "*.xlsx")], initialfile="Ведомость.xlsx")
-        return (kind, path, self.bom, dict(self.plans))
+            types.reverse()
+        chosen = tk.StringVar(master=self.root, value=types[0][0])
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Скачать ведомость", defaultextension=types[0][1][1:],
+            filetypes=types, initialfile="Ведомость", typevariable=chosen)
+        if not path:
+            return ("xlsx", "", self.bom, dict(self.plans))
+        return (*export_target(path, chosen.get()), self.bom, dict(self.plans))
 
     def _export(self, ctx, values) -> None:
         if not values:
@@ -458,6 +601,17 @@ class BomWindow(ModWindow):
             ctx.log(f"Файл сохранён: {path}", tag="ok")
         except Exception as exc:  # noqa: BLE001 - ошибка записи показывается, окно живёт
             ctx.log(f"Не удалось сохранить файл: {exc}", tag="error")
+
+
+def export_target(path: str, chosen_type: str = "") -> tuple[str, str]:
+    """(формат, путь): по расширению файла, а без него по выбранному в окне типу (расширение добавляется)."""
+    suffix = Path(path).suffix.lower()
+    if suffix == ".csv":
+        return "csv", path
+    if suffix == ".xlsx":
+        return "xlsx", path
+    kind = "csv" if "csv" in (chosen_type or "").lower() else "xlsx"
+    return kind, f"{path}.{kind}"
 
 
 def _manifest_version(ctx) -> str:

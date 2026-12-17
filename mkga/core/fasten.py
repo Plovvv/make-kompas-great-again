@@ -10,7 +10,8 @@
    координаты детали переносятся положением компонента);
 2. компонент вставляется (`Parts.AddFromFile`), сразу получает рассчитанное положение (`assembly._place`: начало и
    оси, проверка чтением обратно);
-3. по желанию добавляются сопряжения: соосность оси OY компонента с гранью отверстия и расстояние от опорной
+3. по желанию добавляются сопряжения: соосность оси OY компонента с гранью отверстия (или его круглым ребром:
+   КОМПАС принимает ребро-окружность в соосности, живой v25 16.12.2026) и расстояние от опорной
    грани до XOZ компонента. Сопряжения держат деталь при перестроении; КОМПАС не сообщает об их ошибке
    (Update и Valid всегда True), поэтому после перестроения положение сверяется ещё раз.
 
@@ -54,10 +55,17 @@ def _unit(v) -> tuple[float, float, float]:
     return tuple(c / n for c in v)  # type: ignore[return-value]
 
 
+def is_hole(item: Mapping[str, Any]) -> bool:
+    """Отверстие задано цилиндрической гранью или круглым ребром (кромкой) с прочитанной осью."""
+    if item.get("surface") == "cylinder":
+        return True
+    return item.get("kind") == "edge" and item.get("curve") == "circle" and "axis_point" in item
+
+
 def seat_from(hole: Mapping[str, Any], plane: Mapping[str, Any]) -> Seat:
     """Посадочное место из описаний `selection.describe`: цилиндрическая грань (или ребро-окружность) и плоскость."""
-    if hole.get("surface") != "cylinder":
-        raise FastenError("первым нужна цилиндрическая грань отверстия")
+    if not is_hole(hole):
+        raise FastenError("первым нужна цилиндрическая грань отверстия или его круглое ребро")
     if plane.get("surface") != "plane":
         raise FastenError("вторым нужна плоская опорная грань")
     a, d = hole["axis_point"], _unit(hole["axis_dir"])
@@ -72,10 +80,10 @@ def seat_from(hole: Mapping[str, Any], plane: Mapping[str, Any]) -> Seat:
 
 def seat_from_selection(items: Sequence[Mapping[str, Any]]) -> Seat:
     """Из выделенного человеком: одна цилиндрическая грань и одна плоская (в любом порядке)."""
-    holes = [i for i in items if i.get("surface") == "cylinder"]
+    holes = [i for i in items if is_hole(i)]
     planes = [i for i in items if i.get("surface") == "plane"]
     if len(holes) != 1 or len(planes) != 1:
-        raise FastenError("выделите одну цилиндрическую грань отверстия и одну плоскую опорную грань")
+        raise FastenError("выделите одну цилиндрическую грань (или круглое ребро) отверстия и одну плоскую опорную грань")
     return seat_from(holes[0], planes[0])
 
 

@@ -661,6 +661,85 @@ class WindowTests(unittest.TestCase):
         self.assertIsNone(w._request().overrides)                    # другой типоразмер: правки сброшены
         self.assertEqual(w._dim_vars["dk"].get(), "16")
 
+    def test_source_is_a_muted_link_instead_of_a_button(self):
+        # T13: кнопка «Источник…» убрана из ряда; источник открывается ссылкой под строкой сверки
+        w = self.win
+        w._select_standard("din-912")
+        self.pump(2)
+        self.assertTrue(w.std_source.cget("text").startswith("Источник: DIN 912"))
+        self.assertEqual(str(w.std_source.cget("cursor")), "hand2")
+        self.assertFalse(any("Источник" in b.cget("text") for b in w._buttons))
+
+    def test_dimension_block_lives_in_a_scrollframe(self):
+        # T14: карточка «Параметры» прокручивается целиком, поля размеров внутри неё (имя dims_frame сохранено)
+        w = self.win
+        self.assertEqual(str(w.dims_frame.master), str(w.dims_scroll.inner))
+        self.assertFalse(w.dims_frame.winfo_ismapped())
+        w._select_standard("din-912")
+        w._toggle_dims()
+        self.pump(3)
+        self.assertTrue(w.dims_scroll.winfo_ismapped())
+        self.assertTrue(w.dims_frame.winfo_ismapped())
+
+    def test_closing_dims_scrolls_the_card_back_to_the_top(self):
+        # замечание владельца 16.12.2026: после «Размеры ▾» и «Размеры ▸» верх карточки оставался скрыт
+        w = self.win
+        w.root.geometry("1100x620")
+        w._select_standard("din-912")
+        self.pump(3)
+        w._toggle_dims()
+        self.pump(10)
+        ds = w.dims_scroll
+        if ds.scrollable:
+            ds.canvas.yview_moveto(1.0)       # прокрутили к полям размеров
+            self.pump(3)
+        w._toggle_dims()
+        self.pump(10)
+        if not ds.scrollable:
+            self.assertEqual(ds.canvas.yview()[0], 0.0, "карточка осталась прокрученной, верх не виден")
+        self.assertLessEqual(ds.canvas.canvasy(0) + ds.canvas.winfo_height(),
+                             max(ds.inner.winfo_reqheight(), ds.canvas.winfo_height()) + 1)
+
+    def test_resizable_panes_have_minimums_and_save_the_key(self):
+        # T16: колонки и ряды это Split с минимумами, положение сохраняется под ключом split.<key>
+        from mkga.ui import split as split_mod
+        w = self.win
+        self.pump(3)
+        self.assertEqual(len(w.columns_split.panes()), 3)
+        self.assertEqual(len(w.rows_split.panes()), 3)
+        self.assertEqual(w.columns_split.key, "components.columns")
+        self.assertEqual(w.rows_split.key, "components.rows")
+        # границы нельзя сдвинуть так, чтобы блок стал меньше минимума
+        w.columns_split.set_positions([0, 0])
+        w.rows_split.set_positions([0, 0])
+        self.pump(2)
+        col = split_mod.sizes_from_positions(w.columns_split.positions(), w.columns_split.total(),
+                                             w.columns_split.sash_px)
+        row = split_mod.sizes_from_positions(w.rows_split.positions(), w.rows_split.total(),
+                                             w.rows_split.sash_px)
+        self.assertTrue(all(s >= m for s, m in zip(col, w.columns_split._mins)))
+        self.assertTrue(all(s >= m for s, m in zip(row, w.rows_split._mins)))
+        # положение сохраняется в настройках под ключом split.<key>
+        w.columns_split._save()
+        self.assertIn("split.components.columns", w.ctx.settings.as_dict())
+
+    def test_mode_toggle_switches_to_sets_and_back(self):
+        # T15: сегментный переключатель «Детали» | «Наборы крепежа» вместо нижней кнопки
+        w = self.win
+        self.assertFalse(w._sets_open)
+        self.assertEqual(str(w.sets_toggle.cget("style")), "Nav.TButton")
+        self.assertEqual(str(w.details_toggle.cget("style")), "NavActive.TButton")
+        w.sets_toggle.invoke()
+        self.pump(3)
+        self.assertTrue(w._sets_open)
+        self.assertTrue(w.sets_card.winfo_ismapped())
+        self.assertEqual(str(w.sets_toggle.cget("style")), "NavActive.TButton")
+        self.assertEqual(str(w.details_toggle.cget("style")), "Nav.TButton")
+        w.details_toggle.invoke()
+        self.pump(3)
+        self.assertFalse(w._sets_open)
+        self.assertFalse(w.sets_card.winfo_ismapped())
+
     def test_min_size_always_fits_the_content_for_every_standard(self):
         # Регресс: минимум окна был меньше содержимого, при уменьшении карточки обрезались («Наименование», расшифровка).
         w = self.win
@@ -1073,9 +1152,10 @@ class SmallScreenTests(unittest.TestCase):
                 win.close()
 
     def test_open_dimension_block_fits_the_small_screen(self):
-        # C05: раскрытый блок «Размеры» у самых длинных форм не обрезается на 1366x768
+        # T14: раскрытый блок «Размеры» у самых длинных форм прокручивается, а не обрезается, на 1366x768
         win = self.open_window("1366x768@100")
         win._toggle_dims()
+        from mkga.ui.bench import find_clipped_widgets
         for std_id in ("flange-button" if "flange-button" in win.catalog.standards else "iso-7380-2", "din-912", "din-933"):
             if std_id not in win.catalog.standards:
                 continue
@@ -1083,9 +1163,17 @@ class SmallScreenTests(unittest.TestCase):
             win.fit_min_size()
             for _ in range(5):
                 win.root.update()
-            from mkga.ui.bench import find_clipped_widgets
-            if not win.scrolling:                          # T04: помещается целиком или прокручивается, но не обрезается
-                self.assertEqual(find_clipped_widgets(win.root), [], std_id)
+            children = win.dims_frame.winfo_children()
+            if children and win.dims_scroll.scrollable:    # поля не помещаются: прокрутка, последнее поле достижимо
+                last = children[-1]
+                win.dims_scroll.see(last)
+                win.root.update()
+                top = last.winfo_rooty() - win.dims_scroll.canvas.winfo_rooty()
+                self.assertGreaterEqual(top, 0, std_id)          # последнее поле в видимой части области
+                self.assertLessEqual(top + last.winfo_height(), win.dims_scroll.canvas.winfo_height() + 1, std_id)
+            # остальные виджеты не обрезаны; сама область прокрутки намеренно больше видимой части, её не проверяем
+            if not win.scrolling:
+                self.assertEqual(find_clipped_widgets(win.root, skip=(win.dims_scroll.inner,)), [], std_id)
             else:
                 region = [int(float(x)) for x in str(win._scroll["canvas"].cget("scrollregion")).split()]
                 self.assertGreaterEqual(region[3], win.page.winfo_reqheight(), std_id)
@@ -1107,11 +1195,12 @@ class SmallScreenTests(unittest.TestCase):
         win.close()
 
     def test_scrolls_instead_of_clipping_when_the_screen_is_too_small(self):
-        win = self.open_window("1024x768@100")
+        # с подвижными границами (T16) окно ужимается до минимумов блоков; меньше них только прокрутка страницы
+        win = self.open_window("640x480@100")
         self.assertTrue(win.scrolling)                       # содержимое шире экрана: прокрутка, а не молчаливое обрезание
         min_w, min_h = win.root.minsize()
-        self.assertLessEqual(min_w, int(1024 * 0.95))
-        self.assertLessEqual(min_h, int(768 * 0.92))
+        self.assertLessEqual(min_w, int(640 * 0.95))
+        self.assertLessEqual(min_h, int(480 * 0.92))
         canvas = win._scroll["canvas"]
         win.root.update()
         region = [int(float(x)) for x in str(canvas.cget("scrollregion")).split()]
@@ -1119,13 +1208,13 @@ class SmallScreenTests(unittest.TestCase):
         self.assertGreaterEqual(region[3], win.page.winfo_reqheight())
         self.assertEqual(win.page.winfo_width(), max(canvas.winfo_width(), win.page.winfo_reqwidth()))
         # растянули окно: страница снова занимает всю область, а прокрутка остаётся рабочей
-        win.root.geometry("1000x700")
+        win.root.geometry("620x440")
         win.root.update()
         self.assertGreaterEqual(win.page.winfo_height(), win.page.winfo_reqheight())
         win.close()
 
     def test_scrolling_turns_off_again_when_the_content_fits(self):
-        win = self.open_window("1024x768@100")
+        win = self.open_window("640x480@100")
         self.assertTrue(win.scrolling)
         with mock.patch.dict(os.environ, {"MKGA_FAKE_SCREEN": "3840x2160@100"}):
             win.fit_min_size()
