@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence, TypeAlias
 
 from .expr import RecipeError, number
+from . import gear
 from .edges import AXIS_NAMES, KINDS, SELECTOR_KEYS
 
 #: Виды рёбер, которые можно выбрать селектором (в edges.KINDS есть ещё "other", но его выбирать нельзя).
@@ -66,7 +67,7 @@ PLANE_AXIS_FACTS = {
     "YOZ": "на YOZ x эскиза это −Z, y это −Y, выдавливание по −X",
 }
 DIRECTIONS = ("normal", "reverse", "both", "middle")
-SHAPES = ("circle", "line", "arc", "polyline", "rect", "polygon")
+SHAPES = ("circle", "line", "arc", "polyline", "rect", "polygon", "gear")
 SPEC_SECTIONS = (25, 30)  # 25 «Стандартные изделия», 30 «Прочие изделия»
 
 _TOP_ORDER = ("schema", "name", "params", "ops", "props", "expect")
@@ -78,6 +79,7 @@ _OP_ORDER = {
     "thread": ("op", "radius", "length", "start_near", "face_index"),
     "fillet": ("op", "edges", "radius"),
     "chamfer": ("op", "edges", "distance", "distance2"),
+    "spring": ("op", "diameter", "wire", "pitch", "turns", "hand"),
 }
 _SHAPE_ORDER = {
     "circle": ("x", "y", "r"),
@@ -86,6 +88,7 @@ _SHAPE_ORDER = {
     "polyline": ("points", "closed"),
     "rect": ("x", "y", "w", "h"),
     "polygon": ("sides", "cx", "cy", "circumradius", "across_flats", "angle_deg"),
+    "gear": ("z", "module", "cx", "cy", "pressure_angle", "shift", "angle_deg"),
 }
 _PROPS_ORDER = ("title", "marking", "material", "spec_section", "object_type", "color")
 _EXPECT_ORDER = ("volume_mm3", "volume_tol", "bbox_mm", "bbox_tol_mm")
@@ -98,7 +101,7 @@ _INTEGER_TOL = 1e-9
 
 #: Имена, которые в выражениях заняты константой и функциями: параметром их называть нельзя.
 RESERVED_NAMES = frozenset({
-    "pi", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "min", "max", "abs", "round",
+    "pi", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "min", "max", "abs", "round", "gear_area",
 })
 
 __all__ = [
@@ -231,6 +234,11 @@ _SPEC_SECTION = _NumberRule(integer=True, allowed=SPEC_SECTIONS, max_abs=None)
 _COLOR = _NumberRule(integer=True, minimum=0, maximum=255, max_abs=None)
 _FACE_INDEX = _NumberRule(integer=True, minimum=0, maximum=MAX_ABS_VALUE, max_abs=None)
 _SIDES = _NumberRule(integer=True, minimum=3, maximum=MAX_ABS_VALUE, max_abs=None)
+_TEETH = _NumberRule(integer=True, minimum=gear.MIN_TEETH, maximum=gear.MAX_TEETH, max_abs=None)
+_PRESSURE_ANGLE = _NumberRule(minimum=10.0, maximum=35.0)
+_SHIFT = _NumberRule(minimum=-1.0, maximum=1.5)
+_TURNS = _NumberRule(positive=True, maximum=1000.0)
+HANDS = ("right", "left")
 
 _OP_NUMBER_RULES = {
     "sketch": {},
@@ -240,12 +248,14 @@ _OP_NUMBER_RULES = {
     "thread": {"radius": _POSITIVE, "length": _POSITIVE, "face_index": _FACE_INDEX},
     "fillet": {"radius": _POSITIVE},
     "chamfer": {"distance": _POSITIVE, "distance2": _POSITIVE},
+    "spring": {"diameter": _POSITIVE, "wire": _POSITIVE, "pitch": _POSITIVE, "turns": _TURNS},
 }
 _OP_REQUIRED_NUMBERS = {
     "extrude": ("depth",),
     "thread": ("radius",),
     "fillet": ("radius",),
     "chamfer": ("distance",),
+    "spring": ("diameter", "wire", "pitch", "turns"),
 }
 _SHAPE_NUMBER_RULES = {
     "circle": {"x": _EXPR, "y": _EXPR, "r": _POSITIVE},
@@ -256,6 +266,8 @@ _SHAPE_NUMBER_RULES = {
     "rect": {"x": _EXPR, "y": _EXPR, "w": _POSITIVE, "h": _POSITIVE},
     "polygon": {"sides": _SIDES, "cx": _EXPR, "cy": _EXPR,
                 "circumradius": _POSITIVE, "across_flats": _POSITIVE, "angle_deg": _EXPR},
+    "gear": {"z": _TEETH, "module": _POSITIVE, "cx": _EXPR, "cy": _EXPR,
+             "pressure_angle": _PRESSURE_ANGLE, "shift": _SHIFT, "angle_deg": _EXPR},
 }
 _SHAPE_REQUIRED_NUMBERS = {
     "circle": ("x", "y", "r"),
@@ -264,6 +276,7 @@ _SHAPE_REQUIRED_NUMBERS = {
     "polyline": (),
     "rect": ("x", "y", "w", "h"),
     "polygon": ("sides",),
+    "gear": ("z", "module"),
 }
 
 
@@ -501,6 +514,17 @@ def _validate_op(op: Any, index: int, declared: set[str], bodies: int) -> int:
         _require_body(bodies, where, "скруглить" if kind == "fillet" else "снять фаску")
         return 0
 
+    if kind == "spring":
+        values = _numbers(op, where, rules, required=required)
+        hand = op.get("hand", "right")
+        if not isinstance(hand, str) or hand not in HANDS:
+            raise RecipeError(f"{where}: hand {hand!r}, допустимы {', '.join(HANDS)}")
+        if bodies:
+            raise RecipeError(f"{where}: пружина строится первой операцией тела (до extrude и revolve)")
+        if not any(isinstance(values[key], str) for key in ("diameter", "wire", "pitch")):
+            _check_spring(values, where)
+        return 1
+
     # kind == "thread"
     _numbers(op, where, rules, required=required)
     if "start_near" in op:
@@ -511,6 +535,17 @@ def _validate_op(op: Any, index: int, declared: set[str], bodies: int) -> int:
             _numeric(value, f"{where}: start_near[{axis_index}]", _EXPR)
     _require_body(bodies, where, "нарезать резьбу")
     return 0
+
+
+def _check_spring(values: Mapping[str, Any], where: str) -> None:
+    """Пружина строится и не пересекает себя: d < D и шаг не меньше d (КОМПАС сам этого не проверяет)."""
+    diameter, wire, pitch = (float(values[key]) for key in ("diameter", "wire", "pitch"))
+    if wire >= diameter:
+        raise RecipeError(f"{where}: диаметр проволоки wire={wire:g} не меньше среднего диаметра "
+                          f"diameter={diameter:g}")
+    if pitch < wire:
+        raise RecipeError(f"{where}: шаг pitch={pitch:g} меньше диаметра проволоки wire={wire:g}: "
+                          "витки пересекаются")
 
 
 def _require_body(bodies: int, where: str, what: str) -> None:
@@ -783,6 +818,15 @@ def _evaluate_op(op: Mapping[str, Any], index: int, params: Mapping[str, float],
         _require_body(bodies, where, "скруглить" if kind == "fillet" else "снять фаску")
         return out, bodies
 
+    if kind == "spring":
+        for key in ("diameter", "wire", "pitch", "turns"):
+            out[key] = numbers[key]
+        out["hand"] = op.get("hand", "right")
+        if bodies:
+            raise RecipeError(f"{where}: пружина строится первой операцией тела (до extrude и revolve)")
+        _check_spring(out, where)
+        return out, bodies + 1
+
     # kind == "thread"
     out["radius"] = numbers["radius"]
     if "length" in numbers:
@@ -822,6 +866,16 @@ def _evaluate_shape(shape: Mapping[str, Any], where: str, params: Mapping[str, f
     if kind == "rect":
         return {"rect": {"x": numbers["x"], "y": numbers["y"],
                          "w": numbers["w"], "h": numbers["h"]}}
+
+    if kind == "gear":
+        out = {"z": numbers["z"], "module": numbers["module"]}
+        for key, default in (("cx", 0), ("cy", 0), ("pressure_angle", 20), ("shift", 0), ("angle_deg", 0)):
+            out[key] = numbers.get(key, _numeric(default, f"{where}: {key}", rules[key], params))
+        try:                    # заострённый зуб, закрытая впадина: ошибка до обращения к КОМПАС
+            gear.outline(out["z"], out["module"], pressure_angle=out["pressure_angle"], shift=out["shift"])
+        except gear.GearError as exc:
+            raise RecipeError(f"{where}: {exc}") from None
+        return {"gear": out}
 
     # kind == "polygon"
     size_key = "circumradius" if "circumradius" in body else "across_flats"

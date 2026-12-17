@@ -25,14 +25,15 @@ MKGA_READ_GROUP = "mkga_read"
 READ_ONLY_TOOLS = frozenset({
     "kompas_status", "kompas_selection", "catalog_search", "catalog_describe", "part_inspect", "part_image",
     "recipe_validate",
-    "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview",
+    "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview", "part_params",
     "vcs_status", "vcs_log",
 })
 
 #: Инструменты MKGA, которые пишут файлы или версии. Их нельзя разрешать автоматически: запись подтверждается
 #: окном MKGA (`mkga/mcp/confirm.py`) и сессией отката.
 WRITING_TOOLS = frozenset({
-    "part_create_from_standard", "recipe_create", "assembly_create", "vcs_commit", "vcs_restore",
+    "part_create_from_standard", "recipe_create", "assembly_create", "part_params_set", "vcs_commit",
+    "vcs_restore",
 })
 
 #: Псевдонимы для вызовов из других модулей (множества имён, а не список `Tool`).

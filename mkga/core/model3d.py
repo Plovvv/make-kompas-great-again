@@ -38,6 +38,11 @@ PROP_TITLE = 5          # свойство документа «Наименов
 PROP_OBJECT_TYPE = 14   # свойство документа «Тип объекта» (Деталь, Стандартное изделие, ...)
 SPEC_STYLE_DEFAULT = 1  # стиль спецификации по умолчанию (проверено на v24)
 SPEC_STANDARD, SPEC_OTHER = 25, 30   # номера разделов стиля спецификации: «Стандартные изделия», «Прочие изделия»
+# Пружина (v25, 16.12.2026; в mkga.core.constants их нет, генерация на v25 добавила бы лишние константы):
+O3D_CYLINDRIC_SPIRAL = 56   # ksObj3dTypeEnum.o3d_cylindricSpiral: IAuxiliaryGeomContainer.Spirals3D.Add
+O3D_BASE_EVOLUTION = 45     # ksObj3dTypeEnum.o3d_baseEvolution: кинематическая операция, первое тело
+SPIRAL_BY_STEP_AND_TURNS = 0  # ksSBTByStepAndTurnCount: спираль по шагу и числу витков
+EV_SHIFT_KEEP_ANGLE = 1       # ksEvShiftKeepAngle: сечение сохраняет угол наклона (объём точно по формуле)
 
 
 class ModelError(KompasError):
@@ -59,6 +64,14 @@ def _put_indexed(obj, name: str, *args) -> None:
         ids = obj._oleobj_.GetIDsOfNames(name)
         dispid = ids[0] if isinstance(ids, (tuple, list)) else ids
         obj._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUT, 0, *args)
+
+
+def _valid(feature) -> bool:
+    """`Valid` элемента дерева; у заглушек без свойства считается построенным."""
+    try:
+        return bool(getattr(feature, "Valid", True))
+    except Exception:          # noqa: BLE001 - чтение Valid не должно скрывать результат построения
+        return True
 
 
 class Sketch:
@@ -137,6 +150,22 @@ class Sketch:
         pairs = list(zip(points, points[1:])) + ([(points[-1], points[0])] if closed else [])
         for (x1, y1), (x2, y2) in pairs:
             self.line(x1, y1, x2, y2)
+
+    def polyline_object(self, points: Sequence[tuple[float, float]], closed: bool = True) -> None:
+        """Ломаная ОДНИМ объектом эскиза (`PolyLines2D`): в 30 раз быстрее отрезков на сотнях точек.
+
+        Проверено на v25 (16.12.2026): колесо 41 зуб, 861 точка, 0,19 с против 6,4 с у `polyline`; объём тела
+        совпал с площадью контура до 1e-15. Нужна для контура зубчатого колеса.
+        """
+        if len(points) < 2 or (closed and len(points) < 3):
+            raise ModelError("в контуре слишком мало точек")
+        view = self._require_open()
+        with com_errors("ломаная в эскизе"):
+            pl = view.PolyLines2D.Add()
+            pl.Points = [float(c) for point in points for c in point]   # плоский список x1, y1, x2, y2, ...
+            pl.Closed, pl.Style = bool(closed), LINE_MAIN
+            pl.Update()
+        self.shapes += 1
 
     def rect(self, x: float, y: float, width: float, height: float) -> None:
         """Прямоугольник: (x, y) левый нижний угол."""
@@ -268,6 +297,50 @@ class Part:
             raise ModelError("КОМПАС не смог построить: вращение")
         if not cut:
             self._additive += 1
+
+    def spring(self, diameter: float, wire: float, pitch: float, turns: float, *, right: bool = True) -> None:
+        """Витая пружина (проволока круглого сечения) вдоль +Z: спираль и кинематическая операция.
+
+        Ось пружины OZ, начало спирали в (D/2, 0, 0), центр сечения проволоки на нём, `diameter` это СРЕДНИЙ
+        диаметр D, `wire` диаметр проволоки d. Объём точно V = (pi*d^2/4) * pi*D * n (сечение лежит в плоскости
+        XOZ и сохраняет угол наклона: винтовое движение плоской фигуры), габарит X, Y ±(D+d)/2, Z от −d/2 до
+        n*p + d/2. Проверено на v25 (16.12.2026): отн. ошибка объёма < 1e-14 для правой и левой, дробного n.
+        Строится ПЕРВЫМ телом детали; торцы шлифуются потом вырезами. Витки не должны касаться: p >= d.
+        """
+        for name, value in (("средний диаметр", diameter), ("диаметр проволоки", wire), ("шаг", pitch),
+                            ("число витков", turns)):
+            if value is None or value <= 0:
+                raise ModelError(f"{name} пружины должен быть больше нуля, получено {value}")
+        if wire >= diameter:
+            raise ModelError(f"диаметр проволоки {wire} не меньше среднего диаметра {diameter}: пружина не строится")
+        if pitch < wire:      # КОМПАС строит и пересекающиеся витки без ошибки (v25), проверяем сами
+            raise ModelError(f"шаг {pitch} меньше диаметра проволоки {wire}: витки пересекаются")
+        if self._additive != 0:
+            raise ModelError("пружина строится первой операцией тела (до выдавливаний и вращений)")
+        with com_errors("спираль пружины"):
+            spiral = com_iface.get(self.top, "IAuxiliaryGeomContainer", "Spirals3D").Add(O3D_CYLINDRIC_SPIRAL)
+            spiral.BasePlane = self.top.DefaultObject(_PLANES["XOY"])
+            spiral.BuildingType = SPIRAL_BY_STEP_AND_TURNS
+            spiral.BuildingDirection = True          # вверх по +Z
+            spiral.TurnDirection = bool(right)       # True правая навивка, False левая
+            spiral.DiameterType = 0
+            spiral.Diameter, spiral.Step = float(diameter), float(pitch)
+            spiral.TurnsCount, spiral.TurningAngle = float(turns), 0.0
+            spiral.SetBasePoint(0.0, 0.0)
+            spiral.Update()
+        if not _valid(spiral):
+            raise ModelError("КОМПАС не смог построить спираль пружины")
+        with self.sketch("XOZ") as profile:          # на XOZ x эскиза это +X: сечение в начале спирали (D/2, 0, 0)
+            profile.circle(diameter / 2.0, 0.0, wire / 2.0)
+        with com_errors("кинематическая операция пружины"):
+            sweep = self.top.Evolutions.Add(O3D_BASE_EVOLUTION)
+            sweep.Sketch = profile.raw
+            sweep.Edges = spiral
+            sweep.SketchShiftType = EV_SHIFT_KEEP_ANGLE
+            sweep.Update()                           # True бывает и при ошибке: смотрим Valid
+        if not _valid(sweep):
+            raise ModelError("КОМПАС не смог построить пружину (кинематическая операция)")
+        self._additive += 1
 
     # --- свойства и измерения ---------------------------------------------------------------------------
     def set_properties(self, *, name: str | None = None, marking: str | None = None,

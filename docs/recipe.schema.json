@@ -36,7 +36,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "description": "Строка-выражение над params. Разрешены числа, имена из params, операции + - * / **, скобки, унарный минус, pi и функции sqrt sin cos tan asin acos atan min max abs round (углы тригонометрии в градусах). Вычисляется разбором AST, не eval; NaN и бесконечность недопустимы. Результат проверяется по правилам поля (пределы, знак, целость) так же, как числовой литерал."
+      "description": "Строка-выражение над params. Разрешены числа, имена из params, операции + - * / **, скобки, унарный минус, pi и функции sqrt sin cos tan asin acos atan min max abs round (углы тригонометрии в градусах), gear_area(z, m[, угол профиля, смещение x]) (точная площадь торца фигуры gear, мм2). Вычисляется разбором AST, не eval; NaN и бесконечность недопустимы. Результат проверяется по правилам поля (пределы, знак, целость) так же, как числовой литерал."
     },
     "expr": {
       "description": "Число или строка-выражение над params; |значение| не больше 10000.",
@@ -331,6 +331,9 @@
         },
         {
           "$ref": "#/$defs/op_chamfer"
+        },
+        {
+          "$ref": "#/$defs/op_spring"
         }
       ]
     },
@@ -357,7 +360,7 @@
           "items": {
             "$ref": "#/$defs/shape"
           },
-          "description": "Фигуры эскиза. У каждой ровно один ключ: circle, line, arc, polyline, rect или polygon."
+          "description": "Фигуры эскиза. У каждой ровно один ключ: circle, line, arc, polyline, rect, polygon или gear."
         }
       }
     },
@@ -380,6 +383,9 @@
         },
         {
           "$ref": "#/$defs/shape_polygon"
+        },
+        {
+          "$ref": "#/$defs/shape_gear"
         }
       ]
     },
@@ -589,6 +595,79 @@
         }
       }
     },
+    "shape_gear": {
+      "type": "object",
+      "required": ["gear"],
+      "additionalProperties": false,
+      "properties": {
+        "gear": {
+          "type": "object",
+          "required": ["z", "module"],
+          "additionalProperties": false,
+          "properties": {
+            "z": {
+              "description": "Число зубьев: целое от 6 до 300 или выражение с целым результатом.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 6,
+                  "maximum": 300
+                },
+                {
+                  "$ref": "#/$defs/expression"
+                }
+              ]
+            },
+            "module": {
+              "$ref": "#/$defs/positive",
+              "description": "Модуль, мм."
+            },
+            "cx": {
+              "$ref": "#/$defs/expr",
+              "default": 0
+            },
+            "cy": {
+              "$ref": "#/$defs/expr",
+              "default": 0
+            },
+            "pressure_angle": {
+              "description": "Угол профиля исходного контура, градусы (10-35).",
+              "default": 20,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 10,
+                  "maximum": 35
+                },
+                {
+                  "$ref": "#/$defs/expression"
+                }
+              ]
+            },
+            "shift": {
+              "description": "Коэффициент смещения исходного контура x (от -1 до 1,5).",
+              "default": 0,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1.5
+                },
+                {
+                  "$ref": "#/$defs/expression"
+                }
+              ]
+            },
+            "angle_deg": {
+              "$ref": "#/$defs/expr",
+              "default": 0,
+              "description": "Поворот: ось первого зуба под этим углом к оси x эскиза."
+            }
+          },
+          "description": "Прямозубое цилиндрическое колесо с внешними зубьями: замкнутый эвольвентный контур (ГОСТ 13755: ha* = 1, c* = 0,25), строится ломаной. Радиус вершин m*(z/2+1+x), впадин m*(z/2-1,25+x). Площадь торца gear_area(z, m)."
+        }
+      }
+    },
     "op_extrude": {
       "type": "object",
       "required": ["op", "sketch", "depth"],
@@ -733,6 +812,47 @@
         }
       },
       "description": "Фаска по двум катетам на выбранных рёбрах одной операцией."
+    },
+    "op_spring": {
+      "type": "object",
+      "required": ["op", "diameter", "wire", "pitch", "turns"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "spring"
+        },
+        "diameter": {
+          "$ref": "#/$defs/positive",
+          "description": "Средний диаметр пружины D, мм (по оси проволоки)."
+        },
+        "wire": {
+          "$ref": "#/$defs/positive",
+          "description": "Диаметр проволоки d, мм; меньше D."
+        },
+        "pitch": {
+          "$ref": "#/$defs/positive",
+          "description": "Шаг витков, мм; не меньше d (иначе витки пересекаются)."
+        },
+        "turns": {
+          "description": "Число витков (может быть дробным), не больше 1000.",
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000
+            },
+            {
+              "$ref": "#/$defs/expression"
+            }
+          ]
+        },
+        "hand": {
+          "enum": ["right", "left"],
+          "default": "right",
+          "description": "Навивка: right правая, left левая."
+        }
+      },
+      "description": "Витая пружина круглой проволоки вдоль +Z: цилиндрическая спираль на XOY с началом в (D/2, 0, 0) и кинематическая операция сечения на XOZ. Только первой операцией тела; торцы можно потом срезать cut_extrude. Объём pi*d^2/4*pi*D*turns, габарит X и Y ±(D+d)/2, Z от -d/2 до turns*pitch+d/2."
     },
     "props": {
       "type": "object",

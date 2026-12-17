@@ -22,18 +22,21 @@
 
 - **Единицы:** мм и градусы. Числа JSON или строки-выражения.
 - **Выражения** (любое числовое поле): число или строка с арифметикой над `params`. Разрешено: числа, имена из `params`, `+ - * / **`,
-  скобки, унарный минус, `pi`, функции `sqrt sin cos tan asin acos atan min max abs round` (углы тригонометрии в градусах).
+  скобки, унарный минус, `pi`, функции `sqrt sin cos tan asin acos atan min max abs round` (углы тригонометрии в градусах) и `gear_area(z, m)` (площадь торца `gear`, мм²).
   Вычисляется **разбором AST с белым списком**, не `eval` (никакого произвольного кода, п. 6.1).
 - **`ops`** выполняются по порядку; поле `op`:
   - `sketch`: `id` (уникальный), `plane` (`XOY`, `XOZ`, `YOZ`), `shapes` (список объектов с ровно одним ключом): `circle {x,y,r}`,
     `line {x1,y1,x2,y2}`, `arc {cx,cy,r,start_deg,end_deg}`, `polyline {points:[[x,y],...], closed}`, `rect {x,y,w,h}`,
-    `polygon {sides, cx, cy, circumradius | across_flats, angle_deg}`. Соответствует `mkga.core.model3d.Sketch`.
+    `polygon {sides, cx, cy, circumradius | across_flats, angle_deg}`, `gear {z, module, cx, cy, pressure_angle, shift, angle_deg}`
+    (зубчатое колесо, см. руководство). Соответствует `mkga.core.model3d.Sketch`.
   - `extrude`: `sketch`, `depth`, `direction` (`normal` по умолчанию, `reverse`, `both`, `middle`), необязательное `depth2`.
   - `cut_extrude`: `sketch`, `depth` (нет поля = сквозной), `direction` как у `extrude`.
   - `revolve`: `sketch`, `axis` (`OX`, `OY`, `OZ`, по умолчанию `OY`), `angle` (по умолчанию 360), `cut` (булево).
   - `thread`: `radius`, необязательные `length` (нет = на всю длину цилиндра), `start_near` `[x,y,z]`, `face_index`.
   - `fillet`: `edges` (селектор рёбер, см. ниже), `radius`.
   - `chamfer`: `edges` (селектор), `distance`, необязательный `distance2`.
+  - `spring`: витая пружина вдоль +Z, `diameter` (средний D), `wire` (d), `pitch`, `turns`, `hand` (`right`|`left`);
+    только первым телом; объём `pi*d**2/4*pi*D*turns`, габарит ±(D+d)/2, Z от −d/2 до turns·pitch+d/2.
 - **Селектор рёбер** `edges`: `kind` line/circle/arc, `radius`, `parallel`/`max`/`min` x/y/z, `at` `{"z":20}`, `index`.
 - **`props`** (необязательно): `title` (Наименование), `marking`, `material {name, density_g_cm3}`, `spec_section` (25 стандартные, 30 прочие),
   `object_type` (по умолчанию не меняется; проверено значение «Стандартное изделие»), `color [r,g,b]`.
