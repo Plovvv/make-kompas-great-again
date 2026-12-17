@@ -568,8 +568,23 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
                     padding=(px(8), px(8)), borderwidth=0)
     style.map("Treeview.Heading", background=[("active", p.surface)])
 
+    # Вкладки ttk.Notebook (мод «Ведомость и раскрой»): у clam нет своей палитры под тёмную тему,
+    # поэтому без этого стиля ярлыки остаются светлыми, а текст наследует светлый цвет темы (белое на белом).
+    style.configure("TNotebook", background=p.surface, borderwidth=1, bordercolor=p.border, lightcolor=p.surface,
+                    darkcolor=p.surface)
+    style.configure("TNotebook.Tab", background=p.bg, foreground=p.muted, bordercolor=p.border,
+                    lightcolor=p.bg, darkcolor=p.bg, padding=(px(14), px(6)), borderwidth=1, font=default)
+    style.map("TNotebook.Tab",
+              background=[("selected", p.surface), ("active", p.accent_soft)],
+              lightcolor=[("selected", p.surface), ("active", p.accent_soft)],
+              darkcolor=[("selected", p.surface), ("active", p.accent_soft)],
+              foreground=[("selected", p.accent), ("active", p.text)])
+
     style.configure("TSeparator", background=p.border)
     style.configure("TPanedwindow", background=p.bg)
+    # граница блоков (mkga/ui/split.py): полоса цвета фона, при наведении курсор изменения размера
+    style.configure("Sash", sashthickness=px(8), gripcount=0, background=p.bg, lightcolor=p.bg,
+                    darkcolor=p.bg, bordercolor=p.bg, troughcolor=p.bg, sashrelief="flat")
 
     # clam подставляет СВОЙ серый фон для состояний active/pressed (открытый список комбобокса!), readonly и
     # disabled. Он закрасил бы скруглённые углы, поэтому фон виджета закрепляется во ВСЕХ состояниях.

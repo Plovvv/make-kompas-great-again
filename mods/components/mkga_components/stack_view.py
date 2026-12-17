@@ -73,3 +73,7 @@ def draw(canvas, theme, parts: list[dict] | None, message: str = "", error: bool
         canvas.move(item, 0, shift)
         canvas.create_line(cx + half, mid, label_x - t.px(4), mid + shift, fill=p.border_strong)
         free_y = top + shift - t.px(2)
+    # подписи в узком блоке в несколько строк: верхняя не должна уходить за край (16.12.2026)
+    first = canvas.bbox("all")
+    if first and first[1] < t.px(2):
+        canvas.move("all", 0, t.px(2) - first[1])

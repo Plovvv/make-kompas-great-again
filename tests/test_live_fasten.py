@@ -88,5 +88,37 @@ class LiveFastenTests(unittest.TestCase):
         self.assertEqual(self.k.app7.Documents.Count, count)
 
 
+    def test_screw_into_a_circle_edge_of_the_hole(self):
+        # соосность по ребру-окружности (замечание владельца 16.12.2026; проба на v25 16.12.2026)
+        from mkga.core import com_iface, fasten, selection
+        from mkga.core import constants as C
+        from mkga.core.assembly import _axes, _origin, _rebuild
+        doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
+        try:
+            top = doc.TopPart
+            plate = top.Parts.AddFromFile(str(self.plate_path), True, False)
+            plate.Placement.SetOrigin(100.0, 50.0, 0.0)
+            plate.UpdatePlacement(True)
+            plate.Fixed = True
+            edges = [(e, selection.describe(e, top))
+                     for e in com_iface.get(plate, "IFeature7", "ModelObjects", C.o3d_edge) if e.IsCircle]
+            edge = next(e for e, d in edges if fasten.is_hole(d)
+                        and abs(d["axis_point"][0] - 108.0) < 1e-4 and abs(d["axis_point"][2] - 10.0) < 1e-4)
+            d = selection.describe(edge, top)
+            for g, w in zip(d["axis_point"], (108.0, 55.0, 10.0)):
+                self.assertAlmostEqual(g, w, places=4)
+            faces = list(com_iface.get(plate, "IFeature7", "ModelObjects", C.o3d_face))
+            topf = next(f for f in faces if (i := selection.describe(f, top)).get("surface") == "plane"
+                        and i["normal"][2] > 0.5)
+            raw = fasten.place_in_hole(self.k, doc, self.screw_path, edge, topf, 6.0)
+            _rebuild(top)
+            for g, w in zip(_origin(raw), (108.0, 55.0, 16.0)):
+                self.assertAlmostEqual(g, w, places=4)
+            for g, w in zip(_axes(raw)[1], (0.0, 0.0, 1.0)):
+                self.assertAlmostEqual(g, w, places=6)
+        finally:
+            doc.Close(0)
+
+
 if __name__ == "__main__":
     unittest.main()

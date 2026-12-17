@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from mkga.core.kompas import KompasError
 from mkga.runner import ModContext
+from mkga.ui.split import Split
 from mkga.ui.theme import screen_size
 from mkga.vcs import view
 from mkga.vcs.credentials import GITHUB, GITLAB, Account, CredentialError, Secret
@@ -897,10 +898,12 @@ class ConflictsDialog(Dialog):
                   style="Muted.TLabel", wraplength=t.px(980), justify="left").grid(row=1, column=0, sticky="w")
         body = ttk.Frame(page)
         body.grid(row=2, column=0, sticky="nsew", pady=(t.pad_small, 0))
-        body.columnconfigure(1, weight=1)
+        body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
-        left = t.card(body, padding=t.pad_small)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, t.pad))
+        self.split = Split(body, "horizontal", key="versions.conflicts",
+                           settings=getattr(self.win.ctx, "settings", None))
+        self.split.grid(row=0, column=0, sticky="nsew")
+        left = t.card(self.split, padding=t.pad_small)
         left.columnconfigure(0, weight=1)
         left.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(left, columns=("choice",), show="tree", selectmode="browse", height=6)
@@ -908,8 +911,7 @@ class ConflictsDialog(Dialog):
         self.tree.column("choice", width=t.px(120), stretch=False)
         self.tree.grid(row=0, column=0, sticky="nsew")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
-        right = ttk.Frame(body)
-        right.grid(row=0, column=1, sticky="nsew")
+        right = ttk.Frame(self.split)
         right.columnconfigure(0, weight=1)
         right.rowconfigure(2, weight=1)
         tabs = ttk.Frame(right)
@@ -960,6 +962,8 @@ class ConflictsDialog(Dialog):
         self.done_btn.grid(row=0, column=2)
         self.buttons += [self.abort_btn, self.done_btn]
         self.top.protocol("WM_DELETE_WINDOW", self._on_close_request)
+        self.split.add_pane(left, min_px=t.px(200), weight=0)
+        self.split.add_pane(right, min_px=t.px(360), weight=1)
 
     def _fill(self) -> None:
         for i, item in enumerate(self.items):

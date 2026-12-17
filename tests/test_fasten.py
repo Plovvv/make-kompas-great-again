@@ -40,6 +40,16 @@ class SeatTests(unittest.TestCase):
                 for r in range(3):
                     self.assertAlmostEqual(sum(m[r][c] * m[r][c] for c in range(3)), 1.0)
 
+    def test_circle_edge_works_as_a_hole(self):
+        edge = {"kind": "edge", "curve": "circle", "radius": 3.3, "axis_point": (4, 4, 10), "axis_dir": (0, 0, -1)}
+        self.assertTrue(fasten.is_hole(edge))
+        seat = fasten.seat_from_selection([edge, plane((0, 0, 10), (0, 0, 1))])
+        self.assertEqual(seat.point, (4.0, 4.0, 10.0))
+        self.assertAlmostEqual(seat.radius, 3.3)
+        # ребро без прочитанной оси (дуга, отрезок) отверстием не считается
+        self.assertFalse(fasten.is_hole({"kind": "edge", "curve": "arc", "radius": 3.3}))
+        self.assertFalse(fasten.is_hole({"kind": "edge", "curve": "circle", "radius": 3.3}))
+
     def test_bad_selection_is_explained(self):
         with self.assertRaises(fasten.FastenError):
             fasten.seat_from(hole((0, 0, 0), (1, 0, 0)), plane((0, 0, 0), (0, 0, 1)))
