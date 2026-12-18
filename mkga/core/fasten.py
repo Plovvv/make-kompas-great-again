@@ -17,8 +17,9 @@
 
 Винт с потайной головкой (`countersunk`, замечание владельца 18.12.2026): начало детали это верх головки, конус
 90° ниже. Если у отверстия есть соосная зенковка 90° (коническая грань той же детали или выделенная сама), винт
-ставится так, чтобы конус головки лёг на конус зенковки, и держится сопряжением «касание» (mc_Tangency) этих
-конических граней вместо «на расстоянии». Без зенковки верх головки касается плоскости на `seat_mm`, как раньше.
+ставится так, чтобы конус головки лёг на конус зенковки (касание по конусу), и держится сопряжением «совпадение»
+этих конических граней (mc_Coincidence, Alignment 0) вместо «на расстоянии»: mc_Tangency конусов КОМПАС v25 считает
+недействительным (Valid False) и винт не держит (живой v25, 18.12.2026). Без зенковки верх головки касается плоскости на `seat_mm`, как раньше.
 
 Файлы и документы пользователя этот модуль не сохраняет: сохранение сборки делает вызывающий через сессию.
 """
@@ -250,12 +251,20 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
             coax.BaseObject1, coax.BaseObject2 = hole_raw, raw.DefaultObject(C.o3d_axisOY)
             coax.Update()
         head = _head_cone(raw) if sink is not None else None
+        held = False
         if head is not None:
-            with com_errors(f"{where}: касание в зенковке"):
-                tan = top.MateConstraints.Add(_mate_constant(kompas, "mc_Tangency"))
-                tan.BaseObject1, tan.BaseObject2 = sink, head
-                tan.Update()
-        else:
+            # «Касание» конусов КОМПАС v25 принимает (Update True), но оно недействительно (Valid False) и винт
+            # не держит; держит «совпадение» конических граней с Alignment 0 (живой v25, 18.12.2026,
+            # tools/probe_csk_mates.py; Alignment 1 уводит винт на -12,6 мм)
+            with com_errors(f"{where}: посадка в зенковку"):
+                fit = top.MateConstraints.Add(_mate_constant(kompas, "mc_Coincidence"))
+                fit.BaseObject1, fit.BaseObject2 = sink, head
+                fit.Alignment = 0
+                fit.Update()
+                held = bool(getattr(fit, "Valid", True))
+                if not held:
+                    com_iface.call(fit, "IFeature7", "Delete")
+        if not held:
             with com_errors(f"{where}: сопряжения"):
                 dist = top.MateConstraints.Add(_mate_constant(kompas, "mc_Distance"))
                 # КОМПАС кладёт BaseObject2 на +value по нормали BaseObject1 (живой v25, 10.12.2026)

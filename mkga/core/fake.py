@@ -1378,6 +1378,8 @@ class FakeMate:
         self.BaseObject1 = self.BaseObject2 = None
         self.ParamValue = 0.0
         self.Fixed = False
+        self.Alignment = 2
+        self.Valid = True
         self.update_result = True
 
     def Update(self) -> bool:

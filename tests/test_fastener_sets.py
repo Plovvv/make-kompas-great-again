@@ -325,7 +325,7 @@ class PlaceTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return head
 
-    def test_countersunk_screw_sits_in_the_countersink_by_tangency(self):
+    def test_countersunk_screw_sits_in_the_countersink_cone_to_cone(self):
         from mkga.core.assembly import _mate_constant
         from mkga_components import place, sets
         head = self._screw_faces()
@@ -335,8 +335,9 @@ class PlaceTests(unittest.TestCase):
                                 std_set, hole, plane)
         self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.0])
         mates = self.doc.TopPart.MateConstraints.items
-        tangency = _mate_constant(self.kompas, "mc_Tangency")
-        self.assertEqual([m.ConstraintType for m in mates][-1], tangency)
+        fit = _mate_constant(self.kompas, "mc_Coincidence")      # касание по конусу: «совпадение» граней
+        self.assertEqual([m.ConstraintType for m in mates][-1], fit)
+        self.assertEqual(mates[-1].Alignment, 0)
         self.assertIs(mates[-1].BaseObject1, _plate.cone)
         self.assertIs(mates[-1].BaseObject2, head)                  # большая коническая грань это головка
 
