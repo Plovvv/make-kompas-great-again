@@ -59,6 +59,29 @@ class SeatTests(unittest.TestCase):
         self.assertEqual(seat.point, (4.0, 4.0, 2.0))
 
 
+class SlotTests(unittest.TestCase):
+    def test_slot_axis_is_in_the_middle(self):
+        slot = fasten.slot_from(hole((-10, 0, 5)), hole((10, 0, 5)))
+        self.assertEqual(slot["axis_point"], (0.0, 0.0, 5.0))
+        self.assertAlmostEqual(slot["slot_half"], 10.0)
+        self.assertAlmostEqual(slot["radius"], 3.3)
+        seat = fasten.seat_from(slot, plane((0, 0, 8), (0, 0, 1)))
+        self.assertEqual(seat.point, (0.0, 0.0, 8.0))
+
+    def test_walls_at_different_heights_and_opposite_axes(self):
+        slot = fasten.slot_from(hole((0, -2, 0), (0, 0, 1)), hole((0, 2, 7), (0, 0, -1)))
+        self.assertEqual(slot["axis_point"][:2], (0.0, 0.0))
+        self.assertAlmostEqual(slot["slot_half"], 2.0)
+
+    def test_not_a_slot_is_explained(self):
+        for a, b in ((hole((0, 0, 0)), hole((5, 0, 0), (1, 0, 0))),      # оси не параллельны
+                     (hole((0, 0, 0)), hole((5, 0, 0), r=2.0)),          # радиусы разные
+                     (hole((0, 0, 0)), hole((0, 0, 9))),                 # одна ось
+                     (hole((0, 0, 0)), {"kind": "edge", "curve": "arc", "radius": 3.3})):
+            with self.subTest(b=b), self.assertRaises(fasten.FastenError):
+                fasten.slot_from(a, b)
+
+
 if __name__ == "__main__":
     unittest.main()
 

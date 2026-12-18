@@ -44,18 +44,46 @@ def _unit(v):
 
 
 class _Frame:
-    """Перенос из системы координат детали-компонента в систему сборки (начало + оси Placement)."""
+    """Перенос из системы координат детали-компонента в систему сборки (начало + оси Placement).
 
-    def __init__(self, part) -> None:
-        self.origin, self.axes = (0.0, 0.0, 0.0), ((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))
-        placement = getattr(part, "Placement", None)
+    Компонент может лежать в подсборке (живой v25, 18.12.2026: петля в подсборке, повёрнутой на 180°): положение
+    `Placement` у него внутри подсборки, поэтому положения складываются по цепочке `Parent` до верхней сборки
+    `top` (или пока у родителя есть положение)."""
+
+    _IDENT = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+    def __init__(self, part, top=None) -> None:
+        self.origin, self.axes = (0.0, 0.0, 0.0), self._IDENT
+        top_ref = getattr(top, "Reference", None) if top is not None else None
+        node, depth = part, 0
+        while node is not None and depth < 16:
+            if depth and top is not None and (node is top or (top_ref is not None
+                                                                and getattr(node, "Reference", None) == top_ref)):
+                break
+            local = self._read(node)
+            if local is None:
+                break
+            o, ax = local
+            # сначала своё положение, потом положение родителя: world = parent ∘ self
+            self.origin = tuple(o[i] + sum(ax[k][i] * self.origin[k] for k in range(3)) for i in range(3))
+            self.axes = tuple(tuple(sum(ax[k][i] * a[k] for k in range(3)) for i in range(3)) for a in self.axes)
+            try:
+                node = getattr(node, "Parent", None)
+            except Exception:  # noqa: BLE001 - родитель не читается: дальше не идём
+                node = None
+            depth += 1
+
+    @staticmethod
+    def _read(node):
+        placement = getattr(node, "Placement", None)
         if placement is None:
-            return
+            return None
         try:
-            self.origin = _vec(placement, "GetOrigin")
-            self.axes = tuple(_vec(placement, "GetVector", axis) for axis in (C.o3d_axisOX, C.o3d_axisOY, C.o3d_axisOZ))
-        except Exception:     # noqa: BLE001 - у самой детали (не компонента) положения нет: оставляем единичное
-            self.origin, self.axes = (0.0, 0.0, 0.0), ((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))
+            origin = _vec(placement, "GetOrigin")
+            axes = tuple(_vec(placement, "GetVector", axis) for axis in (C.o3d_axisOX, C.o3d_axisOY, C.o3d_axisOZ))
+        except Exception:     # noqa: BLE001 - у самой детали (не компонента) положения нет
+            return None
+        return origin, axes
 
     def point(self, p):
         return tuple(round(self.origin[i] + sum(self.axes[k][i] * p[k] for k in range(3)), 6) for i in range(3))
@@ -77,18 +105,8 @@ def _face(face, frame: _Frame) -> dict[str, Any]:
         out.update(surface="plane", point=frame.point(point), normal=frame.vector(_vec(face, "GetNormal", um, vm)))
     elif face.IsCylinder:
         r = float(face.Radius)
-        normal = _vec(surface, "GetNormal", um, vm)
-        n2 = _vec(surface, "GetNormal", u0 + (u1 - u0) * 0.25, vm)
-        axis = _unit(_cross(normal, n2)) or (0.0, 0.0, 1.0)
         inward = not bool(face.NormalOrientation)            # отверстие: материал снаружи
-        center = tuple(point[i] - r * normal[i] for i in range(3))
-        # у отверстия, полученного вращением, нормаль поверхности смотрит к оси (живой v25, 18.12.2026: ось
-        # выходила на 2R в стороне): проверяем второй точкой и при промахе берём центр по другую сторону
-        p2 = _vec(surface, "GetPoint", u0 + (u1 - u0) * 0.25, vm)
-        rel = tuple(p2[i] - center[i] for i in range(3))
-        along = _dot(rel, axis)
-        if abs(math.sqrt(max(0.0, _dot(rel, rel) - along * along)) - r) > max(1e-6, r * 1e-6):
-            center = tuple(point[i] + r * normal[i] for i in range(3))
+        center, axis = _cylinder_axis(surface, (u0, u1), (v0, v1), point, r)
         out.update(surface="cylinder", radius=round(r, 9), hole=inward, axis_point=frame.point(center),
                    axis_dir=frame.vector(axis))
     elif _is_cone(face):
@@ -102,6 +120,36 @@ def _face(face, frame: _Frame) -> dict[str, Any]:
     else:
         out.update(surface="other", point=frame.point(point), normal=frame.vector(_vec(surface, "GetNormal", um, vm)))
     return out
+
+
+def _cylinder_axis(surface, u_range, v_range, point, r):
+    """Ось цилиндра без расчёта на знак нормали и на то, какой параметр угловой (живой v25, 18.12.2026: у
+    отверстия, сделанного вращением, нормаль смотрит к оси; у других граней угловым может быть v).
+
+    Берутся нормали в трёх точках одной окружности (по тому параметру, вдоль которого нормаль поворачивается):
+    ось перпендикулярна их разностям, центр это пересечение линий нормалей."""
+    (u0, u1), (v0, v1) = u_range, v_range
+    um, vm = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+    for angular_u in (True, False):
+        def at(f):
+            uv = (u0 + (u1 - u0) * f, vm) if angular_u else (um, v0 + (v1 - v0) * f)
+            return _vec(surface, "GetPoint", *uv), _vec(surface, "GetNormal", *uv)
+        (p1, n1), (p2, n2), (_p3, n3) = at(0.2), at(0.5), at(0.8)
+        axis = _unit(_cross(tuple(n1[i] - n2[i] for i in range(3)), tuple(n1[i] - n3[i] for i in range(3))))
+        if axis is None:
+            axis = _unit(_cross(n1, n2))
+        if axis is None:
+            continue
+        w = tuple(p1[i] - p2[i] for i in range(3))
+        a, b, c = _dot(n1, n1), _dot(n1, n2), _dot(n2, n2)
+        d, e = _dot(n1, w), _dot(n2, w)
+        den = a * c - b * b
+        if abs(den) < 1e-12:
+            continue
+        s_ = (b * e - c * d) / den
+        return tuple(round(p1[i] + s_ * n1[i], 9) for i in range(3)), axis
+    normal = _vec(surface, "GetNormal", um, vm)       # запасной путь: нормаль наружу
+    return tuple(point[i] - r * normal[i] for i in range(3)), (0.0, 0.0, 1.0)
 
 
 def _is_cone(face) -> bool:
@@ -195,7 +243,7 @@ def describe(obj, top=None) -> dict[str, Any]:
     code = int(getattr(obj, "ModelObjectType", -1))
     part = getattr(obj, "Part", None)
     in_component = part is not None and top is not None and getattr(part, "Reference", None) != getattr(top, "Reference", None)
-    frame = _Frame(part) if in_component else _Frame(None)
+    frame = _Frame(part, top) if in_component else _Frame(None)
     if code == FACE:
         out = _face(obj, frame)
     elif code == EDGE:
