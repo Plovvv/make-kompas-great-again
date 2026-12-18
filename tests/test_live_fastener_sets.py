@@ -152,7 +152,9 @@ class LiveFastenerSetTests(unittest.TestCase):
             info = [(f, selection.describe(f, top)) for f in faces]
             hole = next(f for f, d in info if d.get("surface") == "cylinder")
             topf = next(f for f, d in info if d.get("surface") == "plane" and d["normal"][2] > 0.5)
-            comps = place.place_set(self.k, self.ctx.session, self.catalog.standards, doc, self.parts, std_set,
+            folder = self.tmp / "parts-985"          # своя папка: другие тесты считают файлы в общей
+            folder.mkdir(exist_ok=True)
+            comps = place.place_set(self.k, self.ctx.session, self.catalog.standards, doc, folder, std_set,
                                     hole, topf)
             _rebuild(top)
             nut = comps[0]
