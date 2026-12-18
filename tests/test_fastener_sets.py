@@ -389,11 +389,11 @@ class PlaceTests(unittest.TestCase):
         holes = [FakeSelectedFace("cylinder", point=(x, 5.0, -40.0), radius=3.3, hole=True) for x in (8.0, 20.0)]
         real, calls = fasten._check_position, []
 
-        def flaky(raw, origin, axis_y, where):
+        def flaky(raw, origin, axis_y, where, **kw):
             calls.append(where)
             if len(calls) == 4:                       # винт во втором отверстии
                 raise fasten.FastenError("деталь встала не туда")
-            return real(raw, origin, axis_y, where)
+            return real(raw, origin, axis_y, where, **kw)
 
         with mock.patch.object(fasten, "_check_position", flaky), self.assertRaises(fasten.FastenError):
             place.place_many(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,

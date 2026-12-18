@@ -79,6 +79,7 @@ class ComponentsWindow(WindowBase):
         self._selected_set: sets.FastenerSet | None = None
         self._last_components: dict = {}   # запись place.make_record, не COM-объекты
         self._selection_valid = False
+        self._slot_mode = False          # читается рабочим потоком: обычный bool, не tk-переменная
         self._sets_poll_job: str | None = None
 
         s = ctx.settings
@@ -472,7 +473,11 @@ class ComponentsWindow(WindowBase):
         self.place_btn = ttk.Button(row, text="Поставить в выделенное", style="Primary.TButton", command=self._place_selected)
         self.place_btn.pack(side="left", padx=(0, t.px(4)))
         self.undo_btn = ttk.Button(row, text="Отменить последнюю расстановку", style="Card.TButton", command=self._undo_place)
-        self.undo_btn.pack(side="left")
+        self.undo_btn.pack(side="left", padx=(0, t.px(4)))
+        self.slot_var = tk.BooleanVar(value=False)
+        self.slot_check = ttk.Checkbutton(row, text="Паз: две скруглённые стенки, по центру", variable=self.slot_var,
+                                          style="Card.TCheckbutton", command=self._on_slot_toggled)
+        self.slot_check.pack(side="left")
         # кнопка «Поставить» включается по выделению (не в _buttons: там её отключает/включает занятость)
         self._buttons += [self.new_set_btn, self.edit_set_btn, self.delete_set_btn, self.undo_btn]
         self.register("sets_status", self._on_sets_status)
@@ -546,6 +551,18 @@ class ComponentsWindow(WindowBase):
             if fasten.is_hole(i) and not any(fasten.same_axis(i, h) for h in holes):
                 holes.append(i)
         planes = [i for i in items if i.get("surface") == "plane"]
+        if self._slot_mode:
+            walls = [i for i in items if i.get("surface") == "cylinder"]
+            if len(walls) != 2:
+                return f"Паз: выделите две скруглённые стенки (сейчас {len(walls)}) и одну плоскость", False
+            if len(planes) != 1:
+                return "Паз: не хватает плоской грани: выделите ровно одну опорную плоскость", False
+            try:
+                slot = fasten.slot_from(walls[0], walls[1])
+            except fasten.FastenError as e:
+                return f"Паз: {e}", False
+            return (f"Паз: радиус {slot['radius']:g} мм, расстояние между центрами скруглений "
+                    f"{2 * slot['slot_half']:g} мм ✓, плоскость ✓ — набор встанет по центру"), True
         if not holes and not planes:
             return "Ничего не выделено: выделите отверстие и плоскую грань", False
         if not holes:
@@ -554,6 +571,9 @@ class ComponentsWindow(WindowBase):
             return "Не хватает плоской грани: выделите ровно одну опорную плоскость", False
         n = len(holes)
         return f"Сейчас выделено: {n} {_plural(n, 'отверстие', 'отверстия', 'отверстий')} ✓, плоскость ✓ — можно ставить", True
+
+    def _on_slot_toggled(self) -> None:
+        self._slot_mode = bool(self.slot_var.get())      # статус обновится при ближайшем опросе выделения
 
     def _on_sets_status(self, status: str, valid: bool) -> None:
         self.sets_status_var.set(status)
@@ -703,6 +723,7 @@ class ComponentsWindow(WindowBase):
             self.log("Сначала выберите набор крепежа.", tag="error")
             return
         folder = Path(self.folder_var.get().strip())
+        slot_mode = self._slot_mode
 
         def work(ctx) -> None:
             kompas = ctx.kompas()
@@ -716,8 +737,17 @@ class ComponentsWindow(WindowBase):
             top = doc.TopPart
             raw = selection.selected_raw(doc)
             holes, planes, axes = [], [], []
+            if slot_mode:
+                kinds = [selection.describe(o, top).get("surface") == "cylinder" for o in raw]
+                walls = [o for o, k in zip(raw, kinds) if k]
+                holes = [tuple(walls)] if len(walls) == 2 else []
+                raw = [o for o, k in zip(raw, kinds) if not k]
             for obj in raw:
                 d = selection.describe(obj, top)
+                if slot_mode:
+                    if d.get("surface") == "plane":
+                        planes.append(obj)
+                    continue
                 if fasten.is_hole(d):          # цилиндрическая или коническая (зенковка) грань, круглое ребро
                     if any(fasten.same_axis(d, other) for other in axes):
                         continue               # грань и зенковка одного отверстия: набор ставится один раз
@@ -725,6 +755,9 @@ class ComponentsWindow(WindowBase):
                     axes.append(d)
                 elif d.get("surface") == "plane":
                     planes.append(obj)
+            if slot_mode and not holes:
+                self.log("Паз: выделите две скруглённые стенки паза и одну плоскую опорную грань.", tag="error")
+                return
             if not holes or len(planes) != 1:
                 self.log("Выделите отверстия (цилиндрические грани или круглые рёбра) и одну плоскую опорную грань.", tag="error")
                 return

@@ -36,6 +36,8 @@ from . import selection
 from .kompas import KompasError, com_errors
 
 TOL_MM = 1e-4
+#: В пазу КОМПАС держит винт по двум расстояниям с остаточной ошибкой до 0,00018 мм поперёк паза
+SLOT_TOL_MM = 1e-3
 
 
 class FastenError(KompasError):
@@ -79,6 +81,32 @@ def same_axis(a: Mapping[str, Any], b: Mapping[str, Any], tol_mm: float = 0.01) 
     rel = tuple(b["axis_point"][i] - a["axis_point"][i] for i in range(3))
     along = _dot(rel, da)
     return math.sqrt(max(0.0, _dot(rel, rel) - along * along)) <= tol_mm
+
+
+def slot_from(wall_a: Mapping[str, Any], wall_b: Mapping[str, Any]) -> dict[str, Any]:
+    """Паз из описаний двух скруглённых стенок (цилиндры с параллельными осями и равными радиусами).
+
+    Возвращает «отверстие» по оси посередине между стенками: `axis_point`, `axis_dir`, `radius` и `slot_half`
+    (половина расстояния между осями скруглений). Круглые рёбра сюда не годятся: у них нет оси."""
+    for w in (wall_a, wall_b):
+        if w.get("surface") != "cylinder" or "axis_point" not in w:
+            raise FastenError("паз задают две скруглённые стенки (цилиндрические грани), рёбра для паза не годятся")
+    da, db = _unit(wall_a["axis_dir"]), _unit(wall_b["axis_dir"])
+    if abs(abs(_dot(da, db)) - 1.0) > 1e-6:
+        raise FastenError("оси скруглений не параллельны: это не паз")
+    ra, rb = float(wall_a.get("radius", 0.0)), float(wall_b.get("radius", 0.0))
+    if abs(ra - rb) > 0.01:
+        raise FastenError(f"радиусы скруглений разные ({ra:g} и {rb:g} мм): это не паз")
+    a, b = wall_a["axis_point"], wall_b["axis_point"]
+    rel = tuple(b[i] - a[i] for i in range(3))
+    along = _dot(rel, da)
+    across = tuple(rel[i] - along * da[i] for i in range(3))
+    dist = math.sqrt(_dot(across, across))
+    if dist < 0.01:
+        raise FastenError("две стенки на одной оси: это одно отверстие, а не паз")
+    mid = tuple(round(a[i] + across[i] / 2.0, 9) for i in range(3))
+    return {"kind": "face", "surface": "cylinder", "axis_point": mid, "axis_dir": da, "radius": ra,
+            "slot_half": round(dist / 2.0, 9)}
 
 
 def seat_from(hole: Mapping[str, Any], plane: Mapping[str, Any]) -> Seat:
@@ -154,10 +182,10 @@ def placement_for(seat: Seat, seat_mm: float) -> tuple[tuple[float, float, float
     return origin, matrix  # type: ignore[return-value]
 
 
-def _check_position(raw, origin, axis_y, where: str) -> None:
+def _check_position(raw, origin, axis_y, where: str, tol: float = TOL_MM) -> None:
     from .assembly import _axes, _origin
     got = _origin(raw)
-    if max(abs(a - b) for a, b in zip(got, origin)) > TOL_MM:
+    if max(abs(a - b) for a, b in zip(got, origin)) > tol:
         raise FastenError(f"{where}: деталь встала в {got}, а должна в {tuple(origin)}")
     y = _axes(raw)[1]
     if max(abs(a - b) for a, b in zip(y, axis_y)) > 1e-6:
@@ -233,10 +261,16 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
     from .assembly import _mate_constant, _place, _rebuild
     with com_errors("сборка"):
         top = doc.TopPart
-    hole_desc = selection.describe(hole_raw, top)
+    slot = isinstance(hole_raw, (tuple, list))
+    if slot:
+        if len(hole_raw) != 2:
+            raise FastenError("паз задают ровно две скруглённые стенки")
+        hole_desc = slot_from(selection.describe(hole_raw[0], top), selection.describe(hole_raw[1], top))
+    else:
+        hole_desc = selection.describe(hole_raw, top)
     seat = seat_from(hole_desc, selection.describe(plane_raw, top))
     sink = None
-    if countersunk is not None:
+    if countersunk is not None and not slot:      # в пазу потайной винт садится верхом на плоскость
         with com_errors("поиск зенковки"):
             sink, h = find_countersink(top, seat, hole_raw, hole_desc, plane_raw, countersunk, float(seat_mm))
         if sink is not None:
@@ -255,7 +289,7 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
         raise FastenError(f"{where}: КОМПАС не вставил файл")
     try:
         return _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, float(seat_mm), mates,
-                    rebuild, where)
+                    rebuild, where, slot=(float(hole_desc["slot_half"]), float(hole_desc["radius"])) if slot else None)
     except BaseException:
         try:                     # не оставлять в сборке деталь, поставленную не туда (18.12.2026)
             com_iface.call(raw, "IFeature7", "Delete")
@@ -264,15 +298,26 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
         raise
 
 
-def _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, seat_mm, mates, rebuild, where):
+def _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, seat_mm, mates, rebuild, where,
+         slot=None):
     """Положение, сопряжения, перестроение и проверка вставленного компонента (см. `place_in_hole`)."""
     from .assembly import _mate_constant, _place, _rebuild
     _place(raw, origin, matrix, where)
     if mates:
         with com_errors(f"{where}: сопряжения"):
-            coax = top.MateConstraints.Add(_mate_constant(kompas, "mc_Concentric"))
-            coax.BaseObject1, coax.BaseObject2 = hole_raw, raw.DefaultObject(C.o3d_axisOY)
-            coax.Update()
+            if slot is not None:
+                # Паз: ось винта на расстоянии a + r от каждой стенки (КОМПАС мерит от поверхности, не от оси
+                # скругления), Alignment не трогать: с 1 второе сопряжение недействительно (живой v25, 18.12.2026)
+                half, radius = slot
+                for wall in hole_raw:
+                    dm = top.MateConstraints.Add(_mate_constant(kompas, "mc_Distance"))
+                    dm.BaseObject1, dm.BaseObject2 = wall, raw.DefaultObject(C.o3d_axisOY)
+                    dm.ParamValue = half + radius
+                    dm.Update()
+            else:
+                coax = top.MateConstraints.Add(_mate_constant(kompas, "mc_Concentric"))
+                coax.BaseObject1, coax.BaseObject2 = hole_raw, raw.DefaultObject(C.o3d_axisOY)
+                coax.Update()
         head = _head_cone(raw) if sink is not None else None
         held = False
         if head is not None:
@@ -296,5 +341,5 @@ def _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, se
                 dist.Update()
     if rebuild:
         _rebuild(top)
-    _check_position(raw, origin, axis_y, where)
+    _check_position(raw, origin, axis_y, where, tol=SLOT_TOL_MM if slot is not None else TOL_MM)
     return raw

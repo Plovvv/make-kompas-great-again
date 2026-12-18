@@ -35,7 +35,7 @@ def faces(raw):
 def main() -> None:
     k = connect()
     print("КОМПАС", k.version)
-    for name in ("mc_Symmetry", "mc_Tangency", "mc_Distance", "mc_Parallel"):
+    for name in ("mc_Symmetric", "mc_Tangency", "mc_Distance", "mc_Parallel"):
         try:
             print(name, _mate_constant(k, name))
         except Exception as exc:  # noqa: BLE001
@@ -135,7 +135,7 @@ def main() -> None:
         return out
 
     def symmetry(top, raw, ends):
-        m = top.MateConstraints.Add(_mate_constant(k, "mc_Symmetry"))
+        m = top.MateConstraints.Add(_mate_constant(k, "mc_Symmetric"))
         m.BaseObject1, m.BaseObject2 = ends[0], ends[1]
         try:
             m.BaseObject3 = raw.DefaultObject(C.o3d_axisOY)
