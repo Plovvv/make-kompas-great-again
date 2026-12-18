@@ -215,9 +215,11 @@ class AgentWindowTests(unittest.TestCase):
         window.split_wide.set_positions([0, window.split_wide.total()])
         window.root.update()
         self.assertGreater(window.split_wide.positions()[0], 0)
-        # положение границы сохраняется в настройках под ключом split.agent.wide
+        # положение границы сохраняется в настройках под ключом split.agent.wide (при скрытом «Расходе»
+        # split.agent.wide.2: видна ли панель, зависит от настоящей ширины окна на машине)
         window.split_wide._save()
-        self.assertIn("split.agent.wide", window.ctx.settings.as_dict())
+        keys = set(window.ctx.settings.as_dict())
+        self.assertTrue(keys & {"split.agent.wide", "split.agent.wide.2"}, keys)
 
     def test_stop_sets_cancel(self) -> None:
         window = self._make([Reply(text="x")])
