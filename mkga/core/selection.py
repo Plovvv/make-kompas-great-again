@@ -84,9 +84,70 @@ def _face(face, frame: _Frame) -> dict[str, Any]:
         center = tuple(point[i] - r * normal[i] for i in range(3))
         out.update(surface="cylinder", radius=round(r, 9), hole=inward, axis_point=frame.point(center),
                    axis_dir=frame.vector(axis))
+    elif _is_cone(face):
+        rev = _revolution(surface, (u0, u1), (v0, v1))
+        if rev is None:
+            out.update(surface="other", point=frame.point(point), normal=frame.vector(_vec(surface, "GetNormal", um, vm)))
+        else:
+            axis_point, axis_dir, rings = rev
+            out.update(surface="cone", axis_point=frame.point(axis_point), axis_dir=frame.vector(axis_dir),
+                       rings=rings)
     else:
         out.update(surface="other", point=frame.point(point), normal=frame.vector(_vec(surface, "GetNormal", um, vm)))
     return out
+
+
+def _is_cone(face) -> bool:
+    try:
+        return bool(face.IsCone)
+    except Exception:          # noqa: BLE001 - у грани нет признака конуса
+        return False
+
+
+def _revolution(surface, u_range, v_range):
+    """Ось конуса (поверхности вращения) и два «кольца» (t, r): t по оси от `axis_point`, r радиус (зенковка, 18.12.2026).
+
+    Нормали поверхности вращения на одной окружности одинаково наклонены к оси, поэтому ось перпендикулярна их
+    разностям; линия нормали проходит через ось. Какой из параметров угловой, заранее не известно: пробуются оба.
+    Всё в координатах детали (поверхность), перенос в сборку делает вызывающий."""
+    def sample(angular_first: bool, level: float, frac: float):
+        a0, a1 = u_range if angular_first else v_range
+        b0, b1 = v_range if angular_first else u_range
+        a, b = a0 + (a1 - a0) * frac, b0 + (b1 - b0) * level
+        uv = (a, b) if angular_first else (b, a)
+        return _vec(surface, "GetPoint", *uv), _vec(surface, "GetNormal", *uv)
+
+    for angular_first in (True, False):
+        try:
+            ring = [sample(angular_first, 0.5, f) for f in (0.1, 0.4, 0.7)]
+        except Exception:      # noqa: BLE001
+            return None
+        (p1, n1), (p2, n2), (_p3, n3) = ring
+        axis = _unit(_cross(tuple(n1[i] - n2[i] for i in range(3)), tuple(n1[i] - n3[i] for i in range(3))))
+        if axis is None:
+            continue
+        # точка оси: ближайшая точка линии нормали p1 + s·n1 к линии p2 + t·n2
+        w = tuple(p1[i] - p2[i] for i in range(3))
+        a, b, c = _dot(n1, n1), _dot(n1, n2), _dot(n2, n2)
+        d, e = _dot(n1, w), _dot(n2, w)
+        den = a * c - b * b
+        if abs(den) < 1e-12:
+            continue
+        s_ = (b * e - c * d) / den
+        center = tuple(p1[i] + s_ * n1[i] for i in range(3))
+        rings = []
+        for level in (0.2, 0.8):
+            p, _n = sample(angular_first, level, 0.25)
+            rel = tuple(p[i] - center[i] for i in range(3))
+            t = _dot(rel, axis)
+            r = math.sqrt(max(0.0, _dot(rel, rel) - t * t))
+            rings.append((round(t, 9), round(r, 9)))
+        return center, axis, rings
+    return None
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
 
 
 def _edge(edge, frame: _Frame) -> dict[str, Any]:

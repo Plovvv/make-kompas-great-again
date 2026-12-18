@@ -56,12 +56,14 @@ def place_set(kompas, session, standards: Mapping[str, Standard], doc, folder, f
     cumulative = sets.offsets(standards, fastener_set)      # начало каждой детали над плоскостью (зазоры, деталь на плоскости)
     build_ctx = _BuildContext(kompas, session)
     components = []
-    for (std, size, _dims, length), seat in zip(resolved, cumulative):
+    for (std, size, dims, length), seat in zip(resolved, cumulative):
         req = Request(std, size, length, folder, open_after=False)
         p = plan(req)                     # имя файла и проверка размеров без записи
         if not p.path.exists():           # существующую деталь того же типоразмера используем повторно
             create_part(build_ctx, req)
-        raw = fasten.place_in_hole(kompas, doc, p.path, hole_raw, plane_raw, seat_mm=seat, mates=True)
+        # потайной винт: верх головки на `seat`, а при зенковке у отверстия касание конусов (18.12.2026)
+        raw = fasten.place_in_hole(kompas, doc, p.path, hole_raw, plane_raw, seat_mm=seat, mates=True,
+                                   countersunk=sets.countersunk_head(std, dims))
         components.append(raw)
     return components
 

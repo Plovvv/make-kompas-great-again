@@ -699,6 +699,8 @@ class FakeMathSurface:
         face = self._face
         if name == "GetPoint":
             values = face._point_at(u, v)
+        elif getattr(face, "IsCone", False):
+            values = face._normal_at(u, v)
         elif face.IsCylinder:
             values = (math.cos(u), math.sin(u), 0.0)
         else:
@@ -718,29 +720,41 @@ class FakeSelectedFace:
     ModelObjectType = C.o3d_face
 
     def __init__(self, surface: str, *, point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0),
-                 area: float = 1.0, radius: float | None = None, hole: bool = False, part=None):
+                 area: float = 1.0, radius: float | None = None, hole: bool = False, part=None,
+                 slope: float = 1.0, height: float = 1.0):
         self.surface = surface
         self.IsPlanar = surface == "plane"
         self.IsCylinder = surface == "cylinder"
+        # конус (зенковка): ось Z через `point`, радиус `radius` на уровне point[2], r(z) = radius + slope·(z − z0),
+        # грань от z0 − height до z0 (параметр v), u угловой
+        self.IsCone = surface == "cone"
+        self._slope, self._height = float(slope), float(height)
         self.Radius = float(radius or 0.0)
         self.NormalOrientation = not hole
         self._point = tuple(float(v) for v in point)
         self._normal = tuple(float(v) for v in normal)
         self._area = float(area)
         self.Part = part
-        self.MathSurface = FakeMathSurface((0.0, 2.0 * math.pi) if self.IsCylinder else (0.0, 1.0),
+        self.MathSurface = FakeMathSurface((0.0, 2.0 * math.pi) if self.IsCylinder or self.IsCone else (0.0, 1.0),
                                            (0.0, 1.0), face=self)
 
     def GetArea(self, units=1) -> float:
         return self._area
 
     def _point_at(self, u: float, v: float) -> tuple[float, float, float]:
+        if self.IsCone:
+            dz = -self._height * (1.0 - v)
+            r = self.Radius + self._slope * dz
+            return (self._point[0] + r * math.cos(u), self._point[1] + r * math.sin(u), self._point[2] + dz)
         if self.IsCylinder:
             return (self._point[0] + self.Radius * math.cos(u),
                     self._point[1] + self.Radius * math.sin(u), self._point[2])
         return self._point
 
     def _normal_at(self, u: float, v: float) -> tuple[float, float, float]:
+        if self.IsCone:
+            k = math.sqrt(1.0 + self._slope ** 2)
+            return (math.cos(u) / k, math.sin(u) / k, -self._slope / k)
         if self.IsCylinder:
             sign = 1.0 if self.NormalOrientation else -1.0   # отверстие: нормаль к оси
             return (sign * math.cos(u), sign * math.sin(u), 0.0)
@@ -1291,6 +1305,10 @@ class FakeComponent7:
     def DefaultObject(self, object_type: int):
         return ("component-object", self.Name, int(object_type))
 
+    #: Грани компонента для `IFeature7.ModelObjects(o3d_face)`: функция (компонент) -> грани; по умолчанию граней нет.
+    fake_faces = None
+
+
     @property
     def Mass(self) -> float:
         return float(self.source.Mass) if self.source is not None else 0.0
@@ -1306,6 +1324,8 @@ class FakeComponent7:
     def _iface_(self, iface: str, kind: str, member: str, args: tuple):
         if (iface, member) == ("IFeature7", "Delete"):
             return self._delete()
+        if (iface, member) == ("IFeature7", "ModelObjects"):
+            return tuple(self.fake_faces(self)) if self.fake_faces is not None else ()
         # Тела вставки в её собственной системе координат (на живом КОМПАС НЕ проверено); у подсборки тел нет.
         if (iface, member) == ("IFeature7", "ResultBodies"):
             if self.source is None or isinstance(self.source, FakeAssembly7):
@@ -1436,7 +1456,7 @@ class FakeApp7:
     is_fake = True
     #: Типы сопряжений фейка (MateConstraintType). Значения УСЛОВНЫЕ: настоящие печатает tools/probe_assembly_api.py.
     MATE_CONSTANTS = {"mc_Coincidence": 1001, "mc_Parallel": 1002, "mc_Perpendicular": 1003,
-                      "mc_Distance": 1004, "mc_Angle": 1005, "mc_Concentric": 1006}
+                      "mc_Distance": 1004, "mc_Angle": 1005, "mc_Concentric": 1006, "mc_Tangency": 1007}
 
     def mate_constant(self, name: str) -> int:
         return self.MATE_CONSTANTS[name]
