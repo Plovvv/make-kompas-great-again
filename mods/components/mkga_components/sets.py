@@ -241,12 +241,29 @@ def positions(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> l
     return [(b, b + h) for b, h in zip(bottoms, heights)]
 
 
+#: Формы, у которых опорная грань только с одной стороны (снизу, у y = низ): самоконтрящаяся гайка DIN 985 опирается
+#: шестигранником, буртик с кольцом смотрит от опоры. Под плоскостью (ниже детали на плоскости) такую деталь
+#: надо перевернуть, иначе буртик упирается в стенку (замечание владельца 18.12.2026).
+_ONE_SIDED = frozenset({"nut_nyloc"})
+
+
+def flips(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> list[bool]:
+    """Для каждой детали: ставить ли её перевёрнутой (ось OY против нормали плоскости)."""
+    return [std.shape in _ONE_SIDED and n < fastener_set.seat
+            for n, (std, _size, _dims, _length) in enumerate(resolve(standards, fastener_set))]
+
+
 def offsets(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> list[float]:
-    """Положение начала координат каждой детали над плоскостью (`seat_mm` для `fasten.place_in_hole`)."""
+    """Положение начала координат каждой детали над плоскостью (`seat_mm` для `fasten.place_in_hole`).
+
+    У перевёрнутой детали (`flips`) ось OY смотрит против нормали, поэтому её начало стоит на верх отрезка в
+    стопке минус низ детали: низ стопки = начало − верх детали."""
     out = []
-    for (std, _size, dims, length), (bottom, _top) in zip(resolve(standards, fastener_set),
-                                                           positions(standards, fastener_set)):
-        out.append(bottom - extent(std, dims, length)[0])
+    for (std, _size, dims, length), (bottom, _top), flip in zip(resolve(standards, fastener_set),
+                                                                 positions(standards, fastener_set),
+                                                                 flips(standards, fastener_set)):
+        low, high = extent(std, dims, length)
+        out.append(bottom + high if flip else bottom - low)
     return out
 
 

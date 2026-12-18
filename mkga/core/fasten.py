@@ -221,11 +221,14 @@ def _head_cone(raw):
 
 
 def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 0.0, *,
-                  mates: bool = True, rebuild: bool = True, countersunk: Mapping[str, float] | None = None):
+                  mates: bool = True, rebuild: bool = True, countersunk: Mapping[str, float] | None = None,
+                  flip: bool = False):
     """Вставить деталь из `part_path` в открытую сборку `doc` в отверстие `hole_raw` к плоскости `plane_raw`.
 
     `hole_raw`, `plane_raw`: грани КОМПАС (например из `selection.selected_raw(doc)`). `countersunk`: размеры
     потайной головки (dk, k, d), если деталь это потайной винт: тогда она садится в зенковку касанием конусов.
+    `flip`: ось OY детали против нормали плоскости (самоконтрящаяся гайка под стенкой), начало всё так же на
+    `seat_mm` над плоскостью.
     Возвращает вставленный компонент (IPart7). Документ не сохраняется."""
     from .assembly import _mate_constant, _place, _rebuild
     with com_errors("сборка"):
@@ -238,14 +241,20 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
             sink, h = find_countersink(top, seat, hole_raw, hole_desc, plane_raw, countersunk, float(seat_mm))
         if sink is not None:
             seat_mm = h
-    origin, matrix = placement_for(seat, float(seat_mm))
+    if flip:
+        flipped = Seat(seat.point, tuple(-c for c in seat.normal), seat.radius)  # type: ignore[arg-type]
+        origin, matrix = placement_for(flipped, -float(seat_mm))
+        axis_y = flipped.normal
+    else:
+        origin, matrix = placement_for(seat, float(seat_mm))
+        axis_y = seat.normal
     where = f"деталь {getattr(part_path, 'name', part_path)}"
     with com_errors(f"{where}: вставка"):
         raw = top.Parts.AddFromFile(str(part_path), True, False)
     if raw is None:
         raise FastenError(f"{where}: КОМПАС не вставил файл")
     try:
-        return _fit(kompas, top, raw, hole_raw, plane_raw, sink, seat, origin, matrix, float(seat_mm), mates,
+        return _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, float(seat_mm), mates,
                     rebuild, where)
     except BaseException:
         try:                     # не оставлять в сборке деталь, поставленную не туда (18.12.2026)
@@ -255,7 +264,7 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
         raise
 
 
-def _fit(kompas, top, raw, hole_raw, plane_raw, sink, seat, origin, matrix, seat_mm, mates, rebuild, where):
+def _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, seat_mm, mates, rebuild, where):
     """Положение, сопряжения, перестроение и проверка вставленного компонента (см. `place_in_hole`)."""
     from .assembly import _mate_constant, _place, _rebuild
     _place(raw, origin, matrix, where)
@@ -287,5 +296,5 @@ def _fit(kompas, top, raw, hole_raw, plane_raw, sink, seat, origin, matrix, seat
                 dist.Update()
     if rebuild:
         _rebuild(top)
-    _check_position(raw, origin, seat.normal, where)
+    _check_position(raw, origin, axis_y, where)
     return raw

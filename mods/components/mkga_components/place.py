@@ -54,11 +54,12 @@ def place_set(kompas, session, standards: Mapping[str, Standard], doc, folder, f
     folder = _folder(folder)
     resolved = sets.resolve(standards, fastener_set)
     cumulative = sets.offsets(standards, fastener_set)      # начало каждой детали над плоскостью (зазоры, деталь на плоскости)
+    flipped = sets.flips(standards, fastener_set)            # самоконтрящаяся гайка под стенкой: буртиком от неё
     build_ctx = _BuildContext(kompas, session)
     components: list = []
     try:
         _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolved, cumulative, build_ctx,
-                     components)
+                     components, flipped)
     except BaseException:
         _remove_quietly(components)     # набор целиком или никак: уже поставленные детали убираются
         raise
@@ -74,15 +75,15 @@ def _remove_quietly(components) -> None:
 
 
 def _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolved, cumulative, build_ctx,
-                 components) -> None:
-    for (std, size, dims, length), seat in zip(resolved, cumulative):
+                 components, flipped) -> None:
+    for (std, size, dims, length), seat, flip in zip(resolved, cumulative, flipped):
         req = Request(std, size, length, folder, open_after=False)
         p = plan(req)                     # имя файла и проверка размеров без записи
         if not p.path.exists():           # существующую деталь того же типоразмера используем повторно
             create_part(build_ctx, req)
         # потайной винт: верх головки на `seat`, а при зенковке у отверстия касание конусов (18.12.2026)
         raw = fasten.place_in_hole(kompas, doc, p.path, hole_raw, plane_raw, seat_mm=seat, mates=True,
-                                   countersunk=sets.countersunk_head(std, dims))
+                                   countersunk=sets.countersunk_head(std, dims), flip=flip)
         components.append(raw)
 
 
