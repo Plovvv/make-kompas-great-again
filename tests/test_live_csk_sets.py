@@ -58,21 +58,24 @@ class LiveCountersunkSetTests(unittest.TestCase):
         sys.path.remove(str(MOD_DIR))
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def _place(self, plate_name: str, select_cone: bool = False):
+    def _place(self, plate_name: str, select_cone: bool = False, flipped: bool = False):
         from mkga.core import constants as C
         doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
         try:
-            return self._fill(doc, plate_name, select_cone)
+            return self._fill(doc, plate_name, select_cone, flipped)
         except BaseException:
             doc.Close(0)
             raise
 
-    def _fill(self, doc, plate_name, select_cone):
+    def _fill(self, doc, plate_name, select_cone, flipped=False):
         from mkga.core import com_iface, selection
         from mkga.core import constants as C
         from mkga_components import place, sets
         top = doc.TopPart
         plate = top.Parts.AddFromFile(str(self.plates[plate_name]), True, False)
+        if flipped:                                    # плита вверх дном: верхняя грань смотрит в -Y
+            from mkga.core.assembly import _place
+            _place(plate, (0.0, 0.0, 0.0), ((1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0)), "плита")
         plate.Fixed = True
         faces = list(com_iface.get(plate, "IFeature7", "ModelObjects", C.o3d_face))
         info = [(f, selection.describe(f, top)) for f in faces]
@@ -80,20 +83,21 @@ class LiveCountersunkSetTests(unittest.TestCase):
         cone = next((f for f, d in info if d.get("surface") == "cone"), None)
         hole = cone if select_cone else next(f for f, d in info
                                                      if d.get("surface") == "cylinder" and abs(d["radius"] - 3.2) < 1e-6)
-        topf = next(f for f, d in info if d.get("surface") == "plane" and d["normal"][1] > 0.5)
+        topf = next(f for f, d in info if d.get("surface") == "plane"
+                    and d["normal"][1] * (-1 if flipped else 1) > 0.5)
         std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
         comps = place.place_set(self.k, self.ctx.session, self.catalog.standards, doc, self.parts, std_set,
                                 hole, topf)
         return doc, top, comps[0], cone
 
-    def _assert_held(self, top, raw, y: float):
+    def _assert_held(self, top, raw, y: float, axis_y: float = 1.0):
         """Сдвинуть винт по оси на 2 мм и перестроить: касание и соосность возвращают его на место."""
         from mkga.core.assembly import _axes, _origin, _place, _rebuild
         o = _origin(raw)
         self.assertAlmostEqual(o[0], 0.0, places=4)
         self.assertAlmostEqual(o[2], 0.0, places=4)
         self.assertAlmostEqual(o[1], y, places=4)
-        self.assertAlmostEqual(_axes(raw)[1][1], 1.0, places=6)
+        self.assertAlmostEqual(_axes(raw)[1][1], axis_y, places=6)
         x, yy, z = _axes(raw)
         matrix = tuple(tuple((x, yy, z)[col][row] for col in range(3)) for row in range(3))
         try:
@@ -140,6 +144,13 @@ class LiveCountersunkSetTests(unittest.TestCase):
         doc, top, raw, _cone = self._place("flush", select_cone=True)
         try:
             self._assert_held(top, raw, 0.0)
+        finally:
+            doc.Close(0)
+
+    def test_upside_down_plate(self):
+        doc, top, raw, _cone = self._place("proud", flipped=True)
+        try:
+            self._assert_held(top, raw, -0.5, axis_y=-1.0)
         finally:
             doc.Close(0)
 
