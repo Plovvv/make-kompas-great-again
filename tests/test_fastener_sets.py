@@ -123,12 +123,32 @@ class SetsTests(unittest.TestCase):
                            seat=1)
         self.assertEqual(S.screw_warning(self.c.standards, ok), "")
 
-    def test_countersunk_screws_are_refused_with_a_clear_reason(self):
+    def test_countersunk_screw_counts_from_the_top_of_its_head(self):
+        """Потайной винт (18.12.2026): высоты в стопке нет, зазор нижней детали считается до верха головки."""
         for std_id in ("din-7991", "din-963", "din-965"):
             std = self.c.standards[std_id]
-            with self.subTest(standard=std_id), self.assertRaises(self.sets.SetError) as ctx:
-                self.sets.bearing_height(std, std.dims("M6"), 20.0)
-            self.assertIn("потайной", str(ctx.exception))
+            with self.subTest(standard=std_id):
+                self.assertTrue(self.sets.supported(std))
+                self.assertEqual(self.sets.extent(std, std.dims("M6"), 20.0), (0.0, 0.0))
+                head = self.sets.countersunk_head(std, std.dims("M6"))
+                self.assertEqual(set(head), {"dk", "k", "d"})
+        S = self.sets
+        under = S.FastenerSet("т-гайка + потайной", (S.FastenerItem("t-nut-profile", "M6 паз 8", None, 10.0),
+                                                     S.FastenerItem("din-7991", "M6", 25.0)), seat=1)
+        offsets = S.offsets(self.c.standards, under)
+        self.assertEqual(offsets[1], 0.0)                         # верх головки заподлицо с плоскостью
+        tnut = self.c.standards["t-nut-profile"]
+        low, high = S.extent(tnut, tnut.dims("M6 паз 8"), None)
+        self.assertAlmostEqual(offsets[0] + high, -10.0)          # верх т-гайки на зазор 10 ниже верха головки
+        over = S.FastenerSet("шайба, зазор 5, потайной", (S.FastenerItem("din-125-a", "M6", None, 5.0),
+                                                           S.FastenerItem("din-7991", "M6", 20.0)))
+        washer = self.c.standards["din-125-a"].dims("M6")["h"]
+        self.assertAlmostEqual(S.offsets(self.c.standards, over)[1], washer + 5.0)
+        self.assertIn("отсчёт от верха головки", S.stack_text(self.c.standards, under))
+        outline = S.stack_outline(self.c.standards, under)
+        self.assertEqual(outline[1]["height"], 0.0)
+        self.assertGreater(outline[1]["csk_k"], 0.0)
+        self.assertEqual(S.countersunk_head(self.c.standards["din-912"], self.c.standards["din-912"].dims("M6")), None)
 
     def test_unknown_shape_is_a_clear_error(self):
         from dataclasses import replace
@@ -277,6 +297,69 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(self.doc.TopPart.Parts.Count, 2)
         place.undo_last(self.doc, comps)
         self.assertEqual(self.doc.TopPart.Parts.Count, 0)
+
+    def _plate_with_countersink(self, rc: float):
+        """Плита с отверстием и зенковкой 90° радиусом `rc` на верхней плоскости z = 10."""
+        from mkga.core.fake import FakeSelectedFace
+
+        class Plate:
+            def __init__(self):
+                self.cone = FakeSelectedFace("cone", point=(8.0, 5.0, 10.0), radius=rc, slope=1.0, height=3.0,
+                                             area=80.0)
+
+            def _iface_(self, iface, kind, member, args):
+                return (self.cone,)
+
+        plate = Plate()
+        hole = FakeSelectedFace("cylinder", point=(8.0, 5.0, -40.0), radius=3.3, hole=True, part=plate)
+        plane = FakeSelectedFace("plane", point=(0.0, 0.0, 10.0), normal=(0.0, 0.0, 1.0), part=plate)
+        plate.cone.Part = plate
+        return plate, hole, plane
+
+    def _screw_faces(self):
+        from mkga.core.fake import FakeComponent7, FakeSelectedFace
+        head = FakeSelectedFace("cone", radius=6.0, area=60.0)
+        tip = FakeSelectedFace("cone", radius=3.0, area=5.0)
+        patcher = mock.patch.object(FakeComponent7, "fake_faces", staticmethod(lambda comp: (tip, head)), create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return head
+
+    def test_countersunk_screw_sits_in_the_countersink_cone_to_cone(self):
+        from mkga.core.assembly import _mate_constant
+        from mkga_components import place, sets
+        head = self._screw_faces()
+        _plate, hole, plane = self._plate_with_countersink(6.3)    # Ø12,6: головка DIN 7991 M6 заподлицо
+        std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, hole, plane)
+        self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.0])
+        mates = self.doc.TopPart.MateConstraints.items
+        fit = _mate_constant(self.kompas, "mc_Coincidence")      # касание по конусу: «совпадение» граней
+        self.assertEqual([m.ConstraintType for m in mates][-1], fit)
+        self.assertEqual(mates[-1].Alignment, 0)
+        self.assertIs(mates[-1].BaseObject1, _plate.cone)
+        self.assertIs(mates[-1].BaseObject2, head)                  # большая коническая грань это головка
+
+    def test_small_countersink_leaves_the_head_proud(self):
+        from mkga_components import place, sets
+        self._screw_faces()
+        _plate, hole, plane = self._plate_with_countersink(5.8)    # зенковка меньше: головка выше на 0,5
+        std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, hole, plane)
+        self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.5])
+
+    def test_countersunk_screw_without_countersink_touches_the_plane(self):
+        from mkga.core.assembly import _mate_constant
+        from mkga_components import place, sets
+        std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, self.hole(), self.plane())
+        self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.0])
+        last = self.doc.TopPart.MateConstraints.items[-1]
+        self.assertEqual(last.ConstraintType, _mate_constant(self.kompas, "mc_Distance"))
+        self.assertEqual(last.ParamValue, 0.0)
 
     def test_place_set_reports_a_missing_folder(self):
         from mkga_components import place, sets

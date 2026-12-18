@@ -61,3 +61,39 @@ class SeatTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CountersinkTests(unittest.TestCase):
+    """Зенковка 90° у отверстия и где встанет верх потайной головки (18.12.2026)."""
+
+    HEAD = {"dk": 12.0, "k": 3.3, "d": 6.0}          # DIN 7991 M6: rim 0,3
+
+    def cone(self, rc, slope=1.0, axis=(0, 0, 1), point=(8, 5, 10)):
+        # кольца (t, r) вдоль оси от точки на уровне плоскости: ниже плоскости радиус меньше
+        return {"kind": "face", "surface": "cone", "axis_point": point, "axis_dir": axis,
+                "rings": [(-2.0 * axis[2], rc - 2.0 * slope), (-0.5 * axis[2], rc - 0.5 * slope)]}
+
+    def seat(self):
+        return fasten.seat_from(hole((8, 5, 0)), plane((0, 0, 10), (0, 0, 1)))
+
+    def test_head_flush_and_proud(self):
+        self.assertAlmostEqual(fasten.countersink_height(self.seat(), self.cone(6.3), self.HEAD), 0.0)
+        self.assertAlmostEqual(fasten.countersink_height(self.seat(), self.cone(5.8), self.HEAD), 0.5)
+        self.assertAlmostEqual(fasten.countersink_height(self.seat(), self.cone(6.8), self.HEAD), -0.5)
+        # ось грани направлена в другую сторону: то же самое
+        self.assertAlmostEqual(fasten.countersink_height(self.seat(), self.cone(6.3, axis=(0, 0, -1)), self.HEAD), 0.0)
+
+    def test_not_a_countersink(self):
+        self.assertIsNone(fasten.countersink_height(self.seat(), self.cone(6.3, slope=0.58), self.HEAD))  # 120°
+        self.assertIsNone(fasten.countersink_height(self.seat(), self.cone(6.3, slope=-1.0), self.HEAD))  # раскрыт вниз
+        self.assertIsNone(fasten.countersink_height(self.seat(), self.cone(6.3, point=(9, 5, 10)), self.HEAD))
+        self.assertIsNone(fasten.countersink_height(self.seat(), hole((8, 5, 0)), self.HEAD))
+
+    def test_cone_face_is_a_hole_and_same_axis_is_one_hole(self):
+        cone = self.cone(6.3)
+        self.assertTrue(fasten.is_hole(cone))
+        seat = fasten.seat_from(cone, plane((0, 0, 10), (0, 0, 1)))
+        self.assertEqual(seat.point, (8.0, 5.0, 10.0))
+        self.assertTrue(fasten.same_axis(cone, hole((8, 5, -40), (0, 0, -1))))
+        self.assertFalse(fasten.same_axis(cone, hole((20, 5, 0))))
+

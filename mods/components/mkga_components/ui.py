@@ -541,7 +541,10 @@ class ComponentsWindow(WindowBase):
         if getattr(doc, "DocumentType", None) != C.ksDocumentAssembly:
             return "Активный документ не сборка", False
         items = selection.read_selection(kompas, doc)
-        holes = [i for i in items if i.get("surface") == "cylinder"]
+        holes: list = []
+        for i in items:
+            if fasten.is_hole(i) and not any(fasten.same_axis(i, h) for h in holes):
+                holes.append(i)
         planes = [i for i in items if i.get("surface") == "plane"]
         if not holes and not planes:
             return "Ничего не выделено: выделите отверстие и плоскую грань", False
@@ -712,11 +715,14 @@ class ComponentsWindow(WindowBase):
                 return
             top = doc.TopPart
             raw = selection.selected_raw(doc)
-            holes, planes = [], []
+            holes, planes, axes = [], [], []
             for obj in raw:
                 d = selection.describe(obj, top)
-                if fasten.is_hole(d):                     # цилиндрическая грань или круглое ребро отверстия
+                if fasten.is_hole(d):          # цилиндрическая или коническая (зенковка) грань, круглое ребро
+                    if any(fasten.same_axis(d, other) for other in axes):
+                        continue               # грань и зенковка одного отверстия: набор ставится один раз
                     holes.append(obj)
+                    axes.append(d)
                 elif d.get("surface") == "plane":
                     planes.append(obj)
             if not holes or len(planes) != 1:

@@ -5,6 +5,11 @@
 ниже — под ней (т-гайка под стенкой профиля). У детали может быть зазор до следующей детали выше
 (`FastenerItem.gap`, например толщина стенки 5 мм между т-гайкой и шайбой). В наборе не больше одного винта или
 болта. Логика без КОМПАС: размеры и имена берутся из каталога.
+
+Винт с потайной головкой (DIN 7991, DIN 963, DIN 965) отсчитывается от ВЕРХА головки (замечание владельца
+18.12.2026): в стопке он места не занимает (низ = верх = верх головки), зазор нижней детали считается до верха
+головки, а на выбранной плоскости он стоит заподлицо. При расстановке головка садится в зенковку отверстия
+конусом к конусу, сопряжением «совпадение» конических граней (`fasten.place_in_hole(countersunk=...)`), без зенковки касается плоскости верхом.
 """
 
 from __future__ import annotations
@@ -75,19 +80,23 @@ _BEARING_KEY = {
     "washer_spring": "s",         # DIN 127 B
     "nut_hex": "m",               # DIN 934
     "nut_nyloc": "h",             # DIN 985
+    "csk_screw": "k",             # DIN 7991: опора это верх головки (см. COUNTERSUNK)
+    "csk_slot_screw": "k",        # DIN 963, DIN 965
 }
 
+#: Винты с потайной головкой: отсчёт от верха головки, в стопке высоты нет, ставятся касанием конуса в зенковку.
+COUNTERSUNK = frozenset({"csk_screw", "csk_slot_screw"})
+
 #: Формы, которые в этой версии ставить нельзя (с понятной причиной).
-_UNSUPPORTED = {
-    "csk_screw": "потайной винт садится заподлицо и требует конического потая; в этой версии он не ставится",
-    "csk_slot_screw": "потайной винт садится заподлицо и требует конического потая; в этой версии он не ставится",
-}
+_UNSUPPORTED: dict[str, str] = {}
 
 
 #: Формы, у которых тело стоит НЕ от y = 0 вниз (см. shapes.py): (низ, верх) по оси OY детали в долях размера.
 #: Гайки DIN 934 и т-гайки выдавливаются симметрично от XOZ («middle»), самоконтрящаяся гайка поднимается
 #: буртиком до h - m/2, у т-гайки «молоток» тело от y = 0 до h - hb, а шейка hb уходит выше в паз профиля.
 def _extent_special(shape: str, dims: Mapping[str, float]) -> tuple[float, float] | None:
+    if shape in COUNTERSUNK:                  # верх головки в y = 0: от него и отсчёт, высоты в стопке нет
+        return 0.0, 0.0
     if shape == "nut_hex":
         return -dims["m"] / 2.0, dims["m"] / 2.0
     if shape == "nut_nyloc":
@@ -129,6 +138,18 @@ def bearing_height(standard: Standard, dims: Mapping[str, float], length: float 
 def is_screw(standard: Standard) -> bool:
     """Винт или болт (у детали есть длина): в наборе такой может быть только один."""
     return bool(standard.has_length)
+
+
+def is_countersunk(standard: Standard) -> bool:
+    """Винт с потайной головкой: отсчёт от верха головки, ставится касанием в зенковку."""
+    return standard.shape in COUNTERSUNK
+
+
+def countersunk_head(standard: Standard, dims: Mapping[str, float]) -> dict[str, float] | None:
+    """Размеры потайной головки для `fasten.place_in_hole(countersunk=...)`: dk, k, d (угол конуса 90°)."""
+    if not is_countersunk(standard):
+        return None
+    return {"dk": float(dims["dk"]), "k": float(dims["k"]), "d": float(dims["d"])}
 
 
 def with_diameter(standards: Mapping[str, Standard], fastener_set: FastenerSet, diameter: str) -> FastenerSet:
@@ -249,7 +270,10 @@ def stack_lines(standards: Mapping[str, Standard], fastener_set: FastenerSet) ->
     last = len(fastener_set.items) - 1
     for n, (std, size, dims, length) in enumerate(resolve(standards, fastener_set)):
         h = bearing_height(std, dims, length)
-        what = f"головка {fmt_number(h)} мм" if std.has_length else f"{fmt_number(h)} мм"
+        if is_countersunk(std):
+            what = "потайная, отсчёт от верха головки"
+        else:
+            what = f"головка {fmt_number(h)} мм" if std.has_length else f"{fmt_number(h)} мм"
         if n == fastener_set.seat and last > 0:
             what += ", на плоскости"
         parts.append(f"{std.names(size, length).file_stem} ({what})")
@@ -335,7 +359,7 @@ def _outer_width(shape: str, dims: Mapping[str, float]) -> float:
         return float(dims.get("d1", 5) + 2 * dims.get("b", 1))
     if shape in _EXTRA_SHAPES:                                  # т-гайки: длина бруска
         return float(dims.get("l", 2 * dims.get("d", 5)))
-    if shape in ("cap_screw", "button_screw", "flange_button_screw"):
+    if shape in ("cap_screw", "button_screw", "flange_button_screw") or shape in COUNTERSUNK:
         return float(dims.get("dk", dims.get("dc", 2 * dims.get("d", 5))))
     return float(dims.get("s", 2 * dims.get("d", 5)))
 
@@ -349,6 +373,9 @@ def stack_outline(standards: Mapping[str, Standard], fastener_set: FastenerSet) 
         part = {"label": std.names(size, length).file_stem, "width": _outer_width(std.shape, dims),
                 "height": bearing_height(std, dims, length), "bottom": bottom, "kind": std.shape,
                 "seat": n == fastener_set.seat, "gap": fastener_set.items[n].gap}
+        if is_countersunk(std):                             # головка конусом вниз от верха (bottom)
+            part["csk_k"] = float(dims["k"])
+            part["csk_d"] = float(dims["d"])
         if std.has_length and length is not None:
             part["shank_d"] = float(dims.get("d", part["width"] / 2))
             part["shank_len"] = float(length)

@@ -64,7 +64,13 @@ def draw(canvas, theme, parts: list[dict] | None, message: str = "", error: bool
         y1, y2 = sy(part["bottom"] + part["height"]), sy(part["bottom"])
         half = part["width"] * scale / 2
         width = t.px(2) if part.get("seat") else 1
-        canvas.create_rectangle(cx - half, y1, cx + half, y2, fill=fills[i], outline=p.accent, width=width)
+        if "csk_k" in part:                                     # потайная головка: конус вниз от верха
+            y2 = sy(part["bottom"] - part["csk_k"])
+            low = part["csk_d"] * scale / 2
+            canvas.create_polygon(cx - half, y1, cx + half, y1, cx + low, y2, cx - low, y2, fill=fills[i],
+                                  outline=p.accent, width=width)
+        else:
+            canvas.create_rectangle(cx - half, y1, cx + half, y2, fill=fills[i], outline=p.accent, width=width)
         text = part["label"] + ("  (на плоскости)" if part.get("seat") and len(parts) > 1 else "")
         mid = (y1 + y2) / 2
         item = canvas.create_text(label_x, mid, anchor="w", text=text, fill=p.text, width=text_w, font=t.font_small)
