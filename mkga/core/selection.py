@@ -77,18 +77,8 @@ def _face(face, frame: _Frame) -> dict[str, Any]:
         out.update(surface="plane", point=frame.point(point), normal=frame.vector(_vec(face, "GetNormal", um, vm)))
     elif face.IsCylinder:
         r = float(face.Radius)
-        normal = _vec(surface, "GetNormal", um, vm)
-        n2 = _vec(surface, "GetNormal", u0 + (u1 - u0) * 0.25, vm)
-        axis = _unit(_cross(normal, n2)) or (0.0, 0.0, 1.0)
         inward = not bool(face.NormalOrientation)            # отверстие: материал снаружи
-        center = tuple(point[i] - r * normal[i] for i in range(3))
-        # у отверстия, полученного вращением, нормаль поверхности смотрит к оси (живой v25, 18.12.2026: ось
-        # выходила на 2R в стороне): проверяем второй точкой и при промахе берём центр по другую сторону
-        p2 = _vec(surface, "GetPoint", u0 + (u1 - u0) * 0.25, vm)
-        rel = tuple(p2[i] - center[i] for i in range(3))
-        along = _dot(rel, axis)
-        if abs(math.sqrt(max(0.0, _dot(rel, rel) - along * along)) - r) > max(1e-6, r * 1e-6):
-            center = tuple(point[i] + r * normal[i] for i in range(3))
+        center, axis = _cylinder_axis(surface, (u0, u1), (v0, v1), point, r)
         out.update(surface="cylinder", radius=round(r, 9), hole=inward, axis_point=frame.point(center),
                    axis_dir=frame.vector(axis))
     elif _is_cone(face):
@@ -102,6 +92,36 @@ def _face(face, frame: _Frame) -> dict[str, Any]:
     else:
         out.update(surface="other", point=frame.point(point), normal=frame.vector(_vec(surface, "GetNormal", um, vm)))
     return out
+
+
+def _cylinder_axis(surface, u_range, v_range, point, r):
+    """Ось цилиндра без расчёта на знак нормали и на то, какой параметр угловой (живой v25, 18.12.2026: у
+    отверстия, сделанного вращением, нормаль смотрит к оси; у других граней угловым может быть v).
+
+    Берутся нормали в трёх точках одной окружности (по тому параметру, вдоль которого нормаль поворачивается):
+    ось перпендикулярна их разностям, центр это пересечение линий нормалей."""
+    (u0, u1), (v0, v1) = u_range, v_range
+    um, vm = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+    for angular_u in (True, False):
+        def at(f):
+            uv = (u0 + (u1 - u0) * f, vm) if angular_u else (um, v0 + (v1 - v0) * f)
+            return _vec(surface, "GetPoint", *uv), _vec(surface, "GetNormal", *uv)
+        (p1, n1), (p2, n2), (_p3, n3) = at(0.2), at(0.5), at(0.8)
+        axis = _unit(_cross(tuple(n1[i] - n2[i] for i in range(3)), tuple(n1[i] - n3[i] for i in range(3))))
+        if axis is None:
+            axis = _unit(_cross(n1, n2))
+        if axis is None:
+            continue
+        w = tuple(p1[i] - p2[i] for i in range(3))
+        a, b, c = _dot(n1, n1), _dot(n1, n2), _dot(n2, n2)
+        d, e = _dot(n1, w), _dot(n2, w)
+        den = a * c - b * b
+        if abs(den) < 1e-12:
+            continue
+        s_ = (b * e - c * d) / den
+        return tuple(round(p1[i] + s_ * n1[i], 9) for i in range(3)), axis
+    normal = _vec(surface, "GetNormal", um, vm)       # запасной путь: нормаль наружу
+    return tuple(point[i] - r * normal[i] for i in range(3)), (0.0, 0.0, 1.0)
 
 
 def _is_cone(face) -> bool:
