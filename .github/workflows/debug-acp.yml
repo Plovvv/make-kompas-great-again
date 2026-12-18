@@ -9,4 +9,4 @@ jobs:
         with:
           python-version: "3.12"
       - shell: bash
-        run: python -m unittest -v tests.test_acp_images tests.test_acp_models 2>&1
+        run: python -m unittest discover -s tests -t . -v -f 2>&1 | grep -v "^  File\|Exception ignored\|main thread is not\|image.,\|Traceback" | tail -80
