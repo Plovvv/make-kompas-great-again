@@ -322,11 +322,11 @@ class AcpModelWindowTests(unittest.TestCase):
                               {"value": "high", "name": "High"}]}
         self.window._on_acp_models({"spec": spec, "options": [model]})
         self.window.root.update()
-        self.assertFalse(self.window.acp_effort_box.winfo_ismapped())
+        self.assertEqual(self.window.acp_effort_box.grid_info(), {})
 
         self.window._on_acp_models({"spec": spec, "options": [model, effort]})
         self.window.root.update()
-        self.assertTrue(self.window.acp_effort_box.winfo_ismapped())
+        self.assertNotEqual(self.window.acp_effort_box.grid_info(), {})
         self.assertEqual(self.window._acp_effort_var.get(), "глубоко (High)")
 
         self.window._acp_effort_var.set("средне (Medium)")
