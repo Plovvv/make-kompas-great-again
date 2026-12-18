@@ -81,6 +81,16 @@ class FakeSelectionTests(unittest.TestCase):
             self.assertAlmostEqual(got, want, places=6)
         self.assertAlmostEqual(abs(item["axis_dir"][2]), 1.0, places=9)
 
+    def test_revolved_hole_with_inward_surface_normal(self):
+        # живой v25 18.12.2026: у отверстия, полученного вращением, нормаль поверхности к оси; ось не сдвигается
+        kompas, doc = self.make_kompas()
+        hole = FakeSelectedFace("cylinder", point=(8, 5, 0), radius=3.2, hole=True)
+        hole.surface_normal_inward = True
+        doc.select_objects(hole)
+        item = selection.read_selection(kompas, doc)[0]
+        for got, want in zip(item["axis_point"][:2], (8.0, 5.0)):
+            self.assertAlmostEqual(got, want, places=6)
+
     def test_cone_face_gives_axis_and_rings(self):
         # зенковка (18.12.2026): ось и два кольца (t, r) по нормалям поверхности вращения
         kompas, doc = self.make_kompas()

@@ -82,6 +82,13 @@ def _face(face, frame: _Frame) -> dict[str, Any]:
         axis = _unit(_cross(normal, n2)) or (0.0, 0.0, 1.0)
         inward = not bool(face.NormalOrientation)            # отверстие: материал снаружи
         center = tuple(point[i] - r * normal[i] for i in range(3))
+        # у отверстия, полученного вращением, нормаль поверхности смотрит к оси (живой v25, 18.12.2026: ось
+        # выходила на 2R в стороне): проверяем второй точкой и при промахе берём центр по другую сторону
+        p2 = _vec(surface, "GetPoint", u0 + (u1 - u0) * 0.25, vm)
+        rel = tuple(p2[i] - center[i] for i in range(3))
+        along = _dot(rel, axis)
+        if abs(math.sqrt(max(0.0, _dot(rel, rel) - along * along)) - r) > max(1e-6, r * 1e-6):
+            center = tuple(point[i] + r * normal[i] for i in range(3))
         out.update(surface="cylinder", radius=round(r, 9), hole=inward, axis_point=frame.point(center),
                    axis_dir=frame.vector(axis))
     elif _is_cone(face):

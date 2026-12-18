@@ -702,7 +702,8 @@ class FakeMathSurface:
         elif getattr(face, "IsCone", False):
             values = face._normal_at(u, v)
         elif face.IsCylinder:
-            values = (math.cos(u), math.sin(u), 0.0)
+            sign = -1.0 if getattr(face, "surface_normal_inward", False) else 1.0   # отверстие вращением (v25)
+            values = (sign * math.cos(u), sign * math.sin(u), 0.0)
         else:
             values = face._normal
         for out, value in zip(args[2:], values):
@@ -728,6 +729,7 @@ class FakeSelectedFace:
         # конус (зенковка): ось Z через `point`, радиус `radius` на уровне point[2], r(z) = radius + slope·(z − z0),
         # грань от z0 − height до z0 (параметр v), u угловой
         self.IsCone = surface == "cone"
+        self.surface_normal_inward = False      # True: нормаль поверхности к оси, как у отверстия вращением (v25)
         self._slope, self._height = float(slope), float(height)
         self.Radius = float(radius or 0.0)
         self.NormalOrientation = not hole

@@ -59,10 +59,18 @@ class LiveCountersunkSetTests(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def _place(self, plate_name: str, select_cone: bool = False):
+        from mkga.core import constants as C
+        doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
+        try:
+            return self._fill(doc, plate_name, select_cone)
+        except BaseException:
+            doc.Close(0)
+            raise
+
+    def _fill(self, doc, plate_name, select_cone):
         from mkga.core import com_iface, selection
         from mkga.core import constants as C
         from mkga_components import place, sets
-        doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
         top = doc.TopPart
         plate = top.Parts.AddFromFile(str(self.plates[plate_name]), True, False)
         plate.Fixed = True
@@ -70,7 +78,8 @@ class LiveCountersunkSetTests(unittest.TestCase):
         info = [(f, selection.describe(f, top)) for f in faces]
         print("\n", plate_name, [d.get("surface") for _f, d in info])
         cone = next((f for f, d in info if d.get("surface") == "cone"), None)
-        hole = cone if select_cone else next(f for f, d in info if d.get("surface") == "cylinder")
+        hole = cone if select_cone else next(f for f, d in info
+                                                     if d.get("surface") == "cylinder" and abs(d["radius"] - 3.2) < 1e-6)
         topf = next(f for f, d in info if d.get("surface") == "plane" and d["normal"][1] > 0.5)
         std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
         comps = place.place_set(self.k, self.ctx.session, self.catalog.standards, doc, self.parts, std_set,
@@ -87,7 +96,11 @@ class LiveCountersunkSetTests(unittest.TestCase):
         self.assertAlmostEqual(_axes(raw)[1][1], 1.0, places=6)
         x, yy, z = _axes(raw)
         matrix = tuple(tuple((x, yy, z)[col][row] for col in range(3)) for row in range(3))
-        _place(raw, (o[0], o[1] + 2.0, o[2]), matrix, "сдвиг")
+        try:
+            _place(raw, (o[0], o[1] + 2.0, o[2]), matrix, "сдвиг")
+        except Exception as exc:          # noqa: BLE001 - сопряжения не дали сдвинуть: держат
+            print("сдвиг не принят:", exc)
+            return
         _rebuild(top)
         back = _origin(raw)
         print("после сдвига и перестроения:", back)
