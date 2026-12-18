@@ -314,6 +314,8 @@ def _fit(kompas, top, raw, hole_raw, plane_raw, sink, axis_y, origin, matrix, se
                     dm.BaseObject1, dm.BaseObject2 = wall, raw.DefaultObject(C.o3d_axisOY)
                     dm.ParamValue = half + radius
                     dm.Update()
+                    if not getattr(dm, "Valid", True):
+                        raise FastenError(f"{where}: КОМПАС не принял сопряжение со стенкой паза")
             else:
                 coax = top.MateConstraints.Add(_mate_constant(kompas, "mc_Concentric"))
                 coax.BaseObject1, coax.BaseObject2 = hole_raw, raw.DefaultObject(C.o3d_axisOY)
