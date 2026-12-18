@@ -361,6 +361,26 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(last.ConstraintType, _mate_constant(self.kompas, "mc_Distance"))
         self.assertEqual(last.ParamValue, 0.0)
 
+    def test_failed_placement_leaves_the_assembly_as_it_was(self):
+        # 18.12.2026: деталь, вставшая не туда, оставалась в сборке; теперь убирается весь набор во всех отверстиях
+        from mkga.core import fasten
+        from mkga.core.fake import FakeSelectedFace
+        from mkga_components import place, sets
+        std_set = sets.default_sets()[0]
+        holes = [FakeSelectedFace("cylinder", point=(x, 5.0, -40.0), radius=3.3, hole=True) for x in (8.0, 20.0)]
+        real, calls = fasten._check_position, []
+
+        def flaky(raw, origin, axis_y, where):
+            calls.append(where)
+            if len(calls) == 4:                       # винт во втором отверстии
+                raise fasten.FastenError("деталь встала не туда")
+            return real(raw, origin, axis_y, where)
+
+        with mock.patch.object(fasten, "_check_position", flaky), self.assertRaises(fasten.FastenError):
+            place.place_many(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,
+                             holes, self.plane())
+        self.assertEqual(self.doc.TopPart.Parts.Count, 0)
+
     def test_place_set_reports_a_missing_folder(self):
         from mkga_components import place, sets
         std_set = sets.default_sets()[0]

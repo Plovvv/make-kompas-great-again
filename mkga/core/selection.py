@@ -44,18 +44,46 @@ def _unit(v):
 
 
 class _Frame:
-    """Перенос из системы координат детали-компонента в систему сборки (начало + оси Placement)."""
+    """Перенос из системы координат детали-компонента в систему сборки (начало + оси Placement).
 
-    def __init__(self, part) -> None:
-        self.origin, self.axes = (0.0, 0.0, 0.0), ((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))
-        placement = getattr(part, "Placement", None)
+    Компонент может лежать в подсборке (живой v25, 18.12.2026: петля в подсборке, повёрнутой на 180°): положение
+    `Placement` у него внутри подсборки, поэтому положения складываются по цепочке `Parent` до верхней сборки
+    `top` (или пока у родителя есть положение)."""
+
+    _IDENT = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+    def __init__(self, part, top=None) -> None:
+        self.origin, self.axes = (0.0, 0.0, 0.0), self._IDENT
+        top_ref = getattr(top, "Reference", None) if top is not None else None
+        node, depth = part, 0
+        while node is not None and depth < 16:
+            if depth and top is not None and (node is top or (top_ref is not None
+                                                                and getattr(node, "Reference", None) == top_ref)):
+                break
+            local = self._read(node)
+            if local is None:
+                break
+            o, ax = local
+            # сначала своё положение, потом положение родителя: world = parent ∘ self
+            self.origin = tuple(o[i] + sum(ax[k][i] * self.origin[k] for k in range(3)) for i in range(3))
+            self.axes = tuple(tuple(sum(ax[k][i] * a[k] for k in range(3)) for i in range(3)) for a in self.axes)
+            try:
+                node = getattr(node, "Parent", None)
+            except Exception:  # noqa: BLE001 - родитель не читается: дальше не идём
+                node = None
+            depth += 1
+
+    @staticmethod
+    def _read(node):
+        placement = getattr(node, "Placement", None)
         if placement is None:
-            return
+            return None
         try:
-            self.origin = _vec(placement, "GetOrigin")
-            self.axes = tuple(_vec(placement, "GetVector", axis) for axis in (C.o3d_axisOX, C.o3d_axisOY, C.o3d_axisOZ))
-        except Exception:     # noqa: BLE001 - у самой детали (не компонента) положения нет: оставляем единичное
-            self.origin, self.axes = (0.0, 0.0, 0.0), ((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))
+            origin = _vec(placement, "GetOrigin")
+            axes = tuple(_vec(placement, "GetVector", axis) for axis in (C.o3d_axisOX, C.o3d_axisOY, C.o3d_axisOZ))
+        except Exception:     # noqa: BLE001 - у самой детали (не компонента) положения нет
+            return None
+        return origin, axes
 
     def point(self, p):
         return tuple(round(self.origin[i] + sum(self.axes[k][i] * p[k] for k in range(3)), 6) for i in range(3))
@@ -215,7 +243,7 @@ def describe(obj, top=None) -> dict[str, Any]:
     code = int(getattr(obj, "ModelObjectType", -1))
     part = getattr(obj, "Part", None)
     in_component = part is not None and top is not None and getattr(part, "Reference", None) != getattr(top, "Reference", None)
-    frame = _Frame(part) if in_component else _Frame(None)
+    frame = _Frame(part, top) if in_component else _Frame(None)
     if code == FACE:
         out = _face(obj, frame)
     elif code == EDGE:

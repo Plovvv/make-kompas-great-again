@@ -55,7 +55,26 @@ def place_set(kompas, session, standards: Mapping[str, Standard], doc, folder, f
     resolved = sets.resolve(standards, fastener_set)
     cumulative = sets.offsets(standards, fastener_set)      # начало каждой детали над плоскостью (зазоры, деталь на плоскости)
     build_ctx = _BuildContext(kompas, session)
-    components = []
+    components: list = []
+    try:
+        _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolved, cumulative, build_ctx,
+                     components)
+    except BaseException:
+        _remove_quietly(components)     # набор целиком или никак: уже поставленные детали убираются
+        raise
+    return components
+
+
+def _remove_quietly(components) -> None:
+    for raw in reversed(list(components)):
+        try:
+            com_iface.call(raw, "IFeature7", "Delete")
+        except Exception:      # noqa: BLE001 - исходная ошибка важнее
+            pass
+
+
+def _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolved, cumulative, build_ctx,
+                 components) -> None:
     for (std, size, dims, length), seat in zip(resolved, cumulative):
         req = Request(std, size, length, folder, open_after=False)
         p = plan(req)                     # имя файла и проверка размеров без записи
@@ -65,15 +84,18 @@ def place_set(kompas, session, standards: Mapping[str, Standard], doc, folder, f
         raw = fasten.place_in_hole(kompas, doc, p.path, hole_raw, plane_raw, seat_mm=seat, mates=True,
                                    countersunk=sets.countersunk_head(std, dims))
         components.append(raw)
-    return components
 
 
 def place_many(kompas, session, standards: Mapping[str, Standard], doc, folder, fastener_set,
                holes, plane):
     """Один набор в каждое отверстие на одной плоскости; возвращает все вставленные компоненты."""
-    components = []
-    for hole in holes:
-        components.extend(place_set(kompas, session, standards, doc, folder, fastener_set, hole, plane))
+    components: list = []
+    try:
+        for hole in holes:
+            components.extend(place_set(kompas, session, standards, doc, folder, fastener_set, hole, plane))
+    except BaseException:
+        _remove_quietly(components)     # при ошибке в любом отверстии сборка остаётся как была
+        raise
     return components
 
 

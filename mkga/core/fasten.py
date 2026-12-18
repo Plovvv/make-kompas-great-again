@@ -244,6 +244,20 @@ def place_in_hole(kompas, doc, part_path, hole_raw, plane_raw, seat_mm: float = 
         raw = top.Parts.AddFromFile(str(part_path), True, False)
     if raw is None:
         raise FastenError(f"{where}: КОМПАС не вставил файл")
+    try:
+        return _fit(kompas, top, raw, hole_raw, plane_raw, sink, seat, origin, matrix, float(seat_mm), mates,
+                    rebuild, where)
+    except BaseException:
+        try:                     # не оставлять в сборке деталь, поставленную не туда (18.12.2026)
+            com_iface.call(raw, "IFeature7", "Delete")
+        except Exception:        # noqa: BLE001 - удалить не удалось: исходная ошибка важнее
+            pass
+        raise
+
+
+def _fit(kompas, top, raw, hole_raw, plane_raw, sink, seat, origin, matrix, seat_mm, mates, rebuild, where):
+    """Положение, сопряжения, перестроение и проверка вставленного компонента (см. `place_in_hole`)."""
+    from .assembly import _mate_constant, _place, _rebuild
     _place(raw, origin, matrix, where)
     if mates:
         with com_errors(f"{where}: сопряжения"):
