@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import gc
 import sys
 import tempfile
 import threading
@@ -25,6 +26,10 @@ from tests.test_ui import display_available  # noqa: E402
 
 class AcpModelTestBase(unittest.TestCase):
     def setUp(self):
+        # Окна прошлых тестов (картинки, переменные Tk) собираем здесь, в главном потоке. Иначе сборщик мусора
+        # срабатывает в потоке хода, а каждый вызов Tk оттуда на Windows ждёт главный цикл по секунде (ход не
+        # укладывается в срок), и удаление интерпретатора Tk из чужого потока роняет процесс (Tcl_AsyncDelete).
+        gc.collect()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.cwd = self._tmp.name
