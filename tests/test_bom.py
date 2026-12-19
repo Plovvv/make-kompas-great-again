@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 import sys
 import tempfile
@@ -13,6 +14,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree as ET
+
+from tests.test_ui import display_available
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD_DIR = ROOT / "mods" / "bom"
@@ -298,6 +301,149 @@ class ForeignPartsTests(unittest.TestCase):
         self.assertEqual(collect.base_designation("АБВ.001-05"), "АБВ.001")
         self.assertEqual(collect.base_designation("АБВ.001"), "АБВ.001")
 
+
+class HelpTextTests(unittest.TestCase):
+    """Тексты справки (T12) покрывают нужные темы и не выдумывают возможностей."""
+
+    def test_steps_cover_choose_collect_save(self):
+        from mkga_bom import help as help_mod
+        self.assertEqual(len(help_mod.STEPS), 3)
+        text = " ".join(t + " " + b for t, b in help_mod.STEPS).casefold()
+        for topic in ("активный документ", "собрать ведомость", "csv", "excel"):
+            self.assertIn(topic, text)
+        self.assertIn("собрать ведомость", help_mod.STEPS_SUMMARY.casefold())
+
+    def test_cutting_text_covers_stock_kerf_length_and_result(self):
+        from mkga_bom import help as help_mod
+        text = " ".join(t + " " + b for t, b in help_mod.CUTTING).casefold()
+        for topic in ("хлыст", "пропил", "габарит", "указать длину", "остаток", "отходы", "торцовка"):
+            self.assertIn(topic, text)
+
+    def test_dark_palette_keeps_text_off_the_button_surface(self):
+        from mkga.ui.theme import DARK
+        # суть бага: текст кнопок не должен совпадать с фоном кнопок (surface) в тёмной теме
+        self.assertNotEqual(DARK.text.casefold(), DARK.surface.casefold())
+        self.assertNotEqual(DARK.muted.casefold(), DARK.surface.casefold())
+        self.assertNotEqual(DARK.on_accent.casefold(), DARK.accent.casefold())
+
+
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class ExportTargetTests(unittest.TestCase):
+    """Одна кнопка «Скачать…» (замечание владельца 16.12.2026): формат по расширению или выбранному типу файла."""
+
+    def test_by_extension_and_chosen_type(self):
+        try:
+            from mkga_bom.ui import export_target
+        except ImportError:  # нет tkinter
+            self.skipTest("нет tkinter")
+        self.assertEqual(export_target("C:/a/Ведомость.csv"), ("csv", "C:/a/Ведомость.csv"))
+        self.assertEqual(export_target("C:/a/В.XLSX", "CSV"), ("xlsx", "C:/a/В.XLSX"))
+        self.assertEqual(export_target("C:/a/Ведомость", "CSV, UTF-8 с «;» (*.csv)"), ("csv", "C:/a/Ведомость.csv"))
+        self.assertEqual(export_target("C:/a/Ведомость", "Excel (*.xlsx)"), ("xlsx", "C:/a/Ведомость.xlsx"))
+        self.assertEqual(export_target("C:/a/Ведомость"), ("xlsx", "C:/a/Ведомость.xlsx"))
+
+
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class BomSourceButtonsTests(unittest.TestCase):
+    def test_layout_b_source_bar_on_top_cut_settings_in_tab(self):
+        """Раскладка «Б» (выбор владельца 16.12.2026): сборка сверху, настройки раскроя во вкладке «Раскрой»."""
+        from mkga.runner import ModContext
+        from mkga_bom.ui import BomWindow
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ctx = ModContext(mod_dir=MOD_DIR, data_dir=Path(tmp.name) / "data", mod_id="bom")
+        ctx.data_dir.mkdir(parents=True, exist_ok=True)
+        win = BomWindow(ctx)
+        self.addCleanup(win.close)
+        win.root.geometry("1400x900")
+        win.root.update()
+        texts = [str(b.cget("text")) for b in self._buttons(win.page)]
+        self.assertTrue(any("Скачать…" in x for x in texts))
+        self.assertFalse(any(x.endswith("CSV…") or x.endswith("Excel…") for x in texts))
+        footer = [str(b.cget("text")) for b in self._buttons(win._actions)]
+        self.assertEqual(len(footer), 1, footer)       # внизу только «Скачать…»
+        # кнопки источника и «Собрать ведомость» в полосе сверху, целиком
+        for btn in (win.active_btn, win.file_btn, win.collect_btn):
+            self.assertTrue(str(btn).startswith(str(win.params)), btn.cget("text"))
+            self.assertGreaterEqual(btn.winfo_width(), btn.winfo_reqwidth() - 1, btn.cget("text"))
+        # поля раскроя и «Рассчитать раскрой» на вкладке «Раскрой»
+        self.assertTrue(str(win.section_box).startswith(str(win.cut_split)))
+        self.assertTrue(str(win.cut_btn).startswith(str(win.cut_split)))
+
+    @classmethod
+    def _buttons(cls, widget):
+        from tkinter import ttk
+        for child in widget.winfo_children():
+            if isinstance(child, ttk.Button):
+                yield child
+            yield from cls._buttons(child)
+
+
+class BomWindowTests(unittest.TestCase):
+    """Окно мода: тёмная тема и подвижные границы (T12, T16). Нужен дисплей."""
+
+    def setUp(self):
+        from mkga.runner import ModContext
+        from mkga.ui.theme import DARK
+        from mkga_bom.ui import BomWindow
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.ctx = ModContext(mod_dir=MOD_DIR, data_dir=self.tmp / "data", mod_id="bom")
+        self.ctx.data_dir.mkdir(parents=True, exist_ok=True)
+        self.win = BomWindow(self.ctx, palette=DARK)
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self):
+        self.win.close()
+        self.win = None
+        gc.collect()
+        self._tmp.cleanup()
+
+    @staticmethod
+    def _walk(widget, cls):
+        if isinstance(widget, cls):
+            yield widget
+        for child in widget.winfo_children():
+            yield from BomWindowTests._walk(child, cls)
+
+    def test_dark_theme_buttons_and_tabs_have_distinct_colours(self):
+        from tkinter import ttk
+        self.win.root.update()
+        style = ttk.Style(self.win.root)
+        buttons = list(self._walk(self.win.page, ttk.Button))
+        self.assertTrue(buttons, "в окне должны быть кнопки")
+        for btn in buttons:
+            name = btn.cget("style") or btn.winfo_class()
+            fg = str(style.lookup(name, "foreground") or "").strip().casefold()
+            bg = str(style.lookup(name, "background") or "").strip().casefold()
+            self.assertNotEqual(fg, bg, f"кнопка {name!r}: текст и фон совпадают в тёмной теме")
+        for state in (None, ["selected"], ["active"]):
+            fg = str(style.lookup("TNotebook.Tab", "foreground", state) or "").strip().casefold()
+            bg = str(style.lookup("TNotebook.Tab", "background", state) or "").strip().casefold()
+            self.assertNotEqual(fg, bg, f"вкладка {state or 'обычная'}: текст и фон совпадают в тёмной теме")
+
+    def test_splits_have_panes_minimums_and_saved_key(self):
+        from mkga.ui import split
+        self.win.root.update()
+        self.win.fit_min_size()            # окно не меньше суммы минимумов блоков (как при показе, mainloop)
+        self.win.root.update()
+        right, cut = self.win.right_split, self.win.cut_split
+        self.assertEqual(len(right.panes()), 2, "split: вкладки | журнал")
+        self.assertEqual(len(cut.panes()), 2, "вкладка «Раскрой»: таблица | настройки")
+        self.win.notebook.select(2)
+        self.win.root.update()
+        total = cut.total()
+        self.assertGreater(total, 1)
+        cut.set_positions([total])         # попытка закрыть панель настроек
+        self.win.root.update()
+        sizes = split.sizes_from_positions(cut.positions(), total, cut.sash_px)
+        self.assertTrue(all(s >= m for s, m in zip(sizes, cut._current_mins())), (sizes, cut._current_mins()))
+        cut._save()
+        saved = self.ctx.settings.get("split.bom.cut")
+        self.assertIsNotNone(saved)
+        self.assertEqual(len(saved), 1)   # одна граница между двумя блоками
+        right._save()
+        self.assertIsNotNone(self.ctx.settings.get("split.bom.right"))
 
 if __name__ == "__main__":
     unittest.main()

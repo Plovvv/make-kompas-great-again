@@ -123,12 +123,32 @@ class SetsTests(unittest.TestCase):
                            seat=1)
         self.assertEqual(S.screw_warning(self.c.standards, ok), "")
 
-    def test_countersunk_screws_are_refused_with_a_clear_reason(self):
+    def test_countersunk_screw_counts_from_the_top_of_its_head(self):
+        """Потайной винт (18.12.2026): высоты в стопке нет, зазор нижней детали считается до верха головки."""
         for std_id in ("din-7991", "din-963", "din-965"):
             std = self.c.standards[std_id]
-            with self.subTest(standard=std_id), self.assertRaises(self.sets.SetError) as ctx:
-                self.sets.bearing_height(std, std.dims("M6"), 20.0)
-            self.assertIn("потайной", str(ctx.exception))
+            with self.subTest(standard=std_id):
+                self.assertTrue(self.sets.supported(std))
+                self.assertEqual(self.sets.extent(std, std.dims("M6"), 20.0), (0.0, 0.0))
+                head = self.sets.countersunk_head(std, std.dims("M6"))
+                self.assertEqual(set(head), {"dk", "k", "d"})
+        S = self.sets
+        under = S.FastenerSet("т-гайка + потайной", (S.FastenerItem("t-nut-profile", "M6 паз 8", None, 10.0),
+                                                     S.FastenerItem("din-7991", "M6", 25.0)), seat=1)
+        offsets = S.offsets(self.c.standards, under)
+        self.assertEqual(offsets[1], 0.0)                         # верх головки заподлицо с плоскостью
+        tnut = self.c.standards["t-nut-profile"]
+        low, high = S.extent(tnut, tnut.dims("M6 паз 8"), None)
+        self.assertAlmostEqual(offsets[0] + high, -10.0)          # верх т-гайки на зазор 10 ниже верха головки
+        over = S.FastenerSet("шайба, зазор 5, потайной", (S.FastenerItem("din-125-a", "M6", None, 5.0),
+                                                           S.FastenerItem("din-7991", "M6", 20.0)))
+        washer = self.c.standards["din-125-a"].dims("M6")["h"]
+        self.assertAlmostEqual(S.offsets(self.c.standards, over)[1], washer + 5.0)
+        self.assertIn("отсчёт от верха головки", S.stack_text(self.c.standards, under))
+        outline = S.stack_outline(self.c.standards, under)
+        self.assertEqual(outline[1]["height"], 0.0)
+        self.assertGreater(outline[1]["csk_k"], 0.0)
+        self.assertEqual(S.countersunk_head(self.c.standards["din-912"], self.c.standards["din-912"].dims("M6")), None)
 
     def test_unknown_shape_is_a_clear_error(self):
         from dataclasses import replace
@@ -278,6 +298,108 @@ class PlaceTests(unittest.TestCase):
         place.undo_last(self.doc, comps)
         self.assertEqual(self.doc.TopPart.Parts.Count, 0)
 
+    def _plate_with_countersink(self, rc: float):
+        """Плита с отверстием и зенковкой 90° радиусом `rc` на верхней плоскости z = 10."""
+        from mkga.core.fake import FakeSelectedFace
+
+        class Plate:
+            def __init__(self):
+                self.cone = FakeSelectedFace("cone", point=(8.0, 5.0, 10.0), radius=rc, slope=1.0, height=3.0,
+                                             area=80.0)
+
+            def _iface_(self, iface, kind, member, args):
+                return (self.cone,)
+
+        plate = Plate()
+        hole = FakeSelectedFace("cylinder", point=(8.0, 5.0, -40.0), radius=3.3, hole=True, part=plate)
+        plane = FakeSelectedFace("plane", point=(0.0, 0.0, 10.0), normal=(0.0, 0.0, 1.0), part=plate)
+        plate.cone.Part = plate
+        return plate, hole, plane
+
+    def _screw_faces(self):
+        from mkga.core.fake import FakeComponent7, FakeSelectedFace
+        head = FakeSelectedFace("cone", radius=6.0, area=60.0)
+        tip = FakeSelectedFace("cone", radius=3.0, area=5.0)
+        patcher = mock.patch.object(FakeComponent7, "fake_faces", staticmethod(lambda comp: (tip, head)), create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return head
+
+    def test_countersunk_screw_sits_in_the_countersink_cone_to_cone(self):
+        from mkga.core.assembly import _mate_constant
+        from mkga_components import place, sets
+        head = self._screw_faces()
+        _plate, hole, plane = self._plate_with_countersink(6.3)    # Ø12,6: головка DIN 7991 M6 заподлицо
+        std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, hole, plane)
+        self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.0])
+        mates = self.doc.TopPart.MateConstraints.items
+        fit = _mate_constant(self.kompas, "mc_Coincidence")      # касание по конусу: «совпадение» граней
+        self.assertEqual([m.ConstraintType for m in mates][-1], fit)
+        self.assertEqual(mates[-1].Alignment, 0)
+        self.assertIs(mates[-1].BaseObject1, _plate.cone)
+        self.assertIs(mates[-1].BaseObject2, head)                  # большая коническая грань это головка
+
+    def test_small_countersink_leaves_the_head_proud(self):
+        from mkga_components import place, sets
+        self._screw_faces()
+        _plate, hole, plane = self._plate_with_countersink(5.8)    # зенковка меньше: головка выше на 0,5
+        std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, hole, plane)
+        self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.5])
+
+    def test_countersunk_screw_without_countersink_touches_the_plane(self):
+        from mkga.core.assembly import _mate_constant
+        from mkga_components import place, sets
+        std_set = sets.FastenerSet("потайной", (sets.FastenerItem("din-7991", "M6", 20.0),))
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, self.hole(), self.plane())
+        self.assertEqual([round(v, 6) for v in comps[0].placement.origin], [8.0, 5.0, 10.0])
+        last = self.doc.TopPart.MateConstraints.items[-1]
+        self.assertEqual(last.ConstraintType, _mate_constant(self.kompas, "mc_Distance"))
+        self.assertEqual(last.ParamValue, 0.0)
+
+    def test_nyloc_nut_under_the_wall_is_flipped(self):
+        # замечание владельца 18.12.2026: самоконтрящаяся гайка под стенкой стояла буртиком к стенке
+        from mkga_components import place, sets
+        std_set = sets.FastenerSet("гайка снизу", (sets.FastenerItem("din-985", "M6", None, 10.0),
+                                                    sets.FastenerItem("din-912", "M6", 25.0)), seat=1)
+        self.assertEqual(sets.flips(self.c.standards, std_set), [True, False])
+        dims = self.c.standards["din-985"].dims("M6")
+        offsets = sets.offsets(self.c.standards, std_set)
+        # шестигранник опорой к стенке: верх гайки на -10, начало (середина шестигранника) на m/2 ниже
+        self.assertAlmostEqual(offsets[0], -10.0 - dims["m"] / 2.0)
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, self.hole(), self.plane())
+        nut = comps[0]
+        self.assertEqual([round(v, 6) for v in nut.placement.axes[1]], [0.0, 0.0, -1.0])
+        self.assertAlmostEqual(nut.placement.origin[2], 10.0 + offsets[0])
+        # над плоскостью (винт снизу) гайка не переворачивается
+        above = sets.FastenerSet("гайка сверху", (sets.FastenerItem("din-985", "M6"),))
+        self.assertEqual(sets.flips(self.c.standards, above), [False])
+
+    def test_failed_placement_leaves_the_assembly_as_it_was(self):
+        # 18.12.2026: деталь, вставшая не туда, оставалась в сборке; теперь убирается весь набор во всех отверстиях
+        from mkga.core import fasten
+        from mkga.core.fake import FakeSelectedFace
+        from mkga_components import place, sets
+        std_set = sets.default_sets()[0]
+        holes = [FakeSelectedFace("cylinder", point=(x, 5.0, -40.0), radius=3.3, hole=True) for x in (8.0, 20.0)]
+        real, calls = fasten._check_position, []
+
+        def flaky(raw, origin, axis_y, where, **kw):
+            calls.append(where)
+            if len(calls) == 4:                       # винт во втором отверстии
+                raise fasten.FastenError("деталь встала не туда")
+            return real(raw, origin, axis_y, where, **kw)
+
+        with mock.patch.object(fasten, "_check_position", flaky), self.assertRaises(fasten.FastenError):
+            place.place_many(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,
+                             holes, self.plane())
+        self.assertEqual(self.doc.TopPart.Parts.Count, 0)
+
     def test_place_set_reports_a_missing_folder(self):
         from mkga_components import place, sets
         std_set = sets.default_sets()[0]
@@ -334,6 +456,33 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(w._selected_set.items[0].size, "M8")
         self.assertIn("M8", w.set_items_var.get())
 
+    def test_changing_the_screw_length_keeps_the_gap_and_the_seat(self):
+        # замечание владельца 16.12.2026: после смены длины винта т-гайка прыгала к шайбе (зазор терялся)
+        from mkga_components import sets as S
+        w = self.win
+        fs = S.FastenerSet("профиль", (S.FastenerItem("t-nut-profile", "M5 паз 6", None, 5.0),
+                                       S.FastenerItem("din-125-a", "M5"),
+                                       S.FastenerItem("din-912", "M5", 16.0)), seat=1)
+        w._fastener_sets.append(fs)
+        w._toggle_sets()
+        w.set_name_var.set("профиль")
+        w._on_set_selected()
+        w.set_length_var.set("20")
+        w._on_set_length_changed()
+        new = w._selected_set
+        self.assertEqual(new.items[2].length, 20.0)
+        self.assertEqual((new.items[0].gap, new.seat), (5.0, 1))
+
+    def test_place_into_a_circle_edge_of_the_hole(self):
+        from mkga.core.fake import FakeSelectedEdge, FakeSelectedFace
+        w = self.win
+        edge = FakeSelectedEdge.hole_circle((8.0, 5.0, 10.0), 3.3)
+        plane = FakeSelectedFace("plane", point=(0.0, 0.0, 10.0), normal=(0.0, 0.0, 1.0))
+        self.doc.select_objects(edge, plane)
+        w._place_selected()
+        w.wait_idle(10)
+        self.assertEqual(self.doc.TopPart.Parts.Count, 2, w.log_text.get("1.0", "end"))
+
     def test_place_and_undo_run_in_the_worker_thread(self):
         from mkga.core.fake import FakeSelectedFace
         w = self.win
@@ -384,34 +533,42 @@ class WindowSmokeTests(unittest.TestCase):
     def test_editor_creates_reorders_and_saves_a_set(self):
         w = self.win
         w._open_set_editor(False)
-        # добавляем шайбу, затем винт; меняем порядок (шайба наверх)
+        # добавляем шайбу, затем винт; винт берёт диаметр шайбы; меняем порядок (шайба наверх)
         w._ed_std = w.catalog.standards["din-125-a"]
-        w._ed_fill_size()
         w._ed_add_part()
         w._ed_std = w.catalog.standards["din-912"]
-        w._ed_fill_size()
         w._ed_add_part()
         self.assertEqual([i.standard for i in w._ed_items], ["din-125-a", "din-912"])
-        # список показан стопкой сверху вниз: первым идёт винт
+        self.assertEqual(w._ed_items[1].size, w._ed_items[0].size)
+        # список показан стопкой сверху вниз: первым идёт винт, он же выбран и его поля заполнены
         self.assertEqual(w._ed_parts_tree.get_children(), ("1", "0"))
-        # «Вверх» поднимает шайбу над винтом
-        w._ed_parts_tree.selection_set("0")
+        self.assertEqual(w._ed_selected(), 1)
+        self.assertEqual(w._ed_size_var.get(), w._ed_items[1].size)
+        # «Выше» поднимает шайбу над винтом
+        w._ed_select(0)
         w._ed_move(1)
         self.assertEqual([i.standard for i in w._ed_items], ["din-912", "din-125-a"])
+        self.assertEqual(w._ed_selected(), 1)
         # второй винт не добавляется
         w._ed_std = w.catalog.standards["din-933"]
-        w._ed_fill_size()
         w._ed_add_part()
         self.assertEqual(len(w._ed_items), 2)
         self.assertIn("второй", w._ed_error_var.get())
-        # шайба (теперь наверху, индекс 1) на плоскость, зазор над винтом 3 мм
-        w._ed_parts_tree.selection_set("1")
-        w._ed_set_seat()
+        # шайба (теперь наверху, индекс 1) на плоскость флажком, зазор над винтом 3 мм
+        w._ed_select(1)
+        w._ed_seat_var.set(True)
+        w._ed_on_seat_toggle()
         self.assertEqual(w._ed_seat, 1)
-        w._ed_parts_tree.selection_set("0")
+        # снять единственную отметку нельзя
+        w._ed_seat_var.set(False)
+        w._ed_on_seat_toggle()
+        self.assertEqual(w._ed_seat, 1)
+        self.assertTrue(w._ed_seat_var.get())
+        w._ed_select(0)
         w._ed_gap_var.set("3")
         w._ed_apply_gap()
         self.assertEqual(w._ed_items[0].gap, 3.0)
+        self.assertEqual(w._ed_parts_tree.set("0", "gap"), "3")
         w._ed_name_var.set("Мой набор")
         w._ed_save()
         self.assertIn("Мой набор", [s.name for s in w._fastener_sets])
@@ -421,6 +578,77 @@ class WindowSmokeTests(unittest.TestCase):
         from mkga_components import sets as S
         reloaded = S.load_sets(self.ctx.settings)
         self.assertIn("Мой набор", [s.name for s in reloaded])
+
+    def test_editor_changes_a_part_in_place_and_keeps_its_gap(self):
+        # замечание владельца 16.12.2026: менять параметры метиза, не удаляя и не добавляя его заново
+        from mkga_components import sets as S
+        w = self.win
+        fs = S.FastenerSet("профиль", (S.FastenerItem("t-nut-profile", "M5 паз 6", None, 5.0),
+                                       S.FastenerItem("din-125-a", "M5"),
+                                       S.FastenerItem("din-912", "M5", 16.0)), seat=1)
+        w._fastener_sets.append(fs)
+        w._toggle_sets()
+        w.set_name_var.set("профиль")
+        w._on_set_selected()
+        w._open_set_editor(True)
+        # сразу выбран винт (верхний), его поля заполнены
+        self.assertEqual(w._ed_selected(), 2)
+        self.assertEqual((w._ed_size_var.get(), w._ed_length_var.get()), ("M5", "16"))
+        w._ed_length_var.set("25")
+        w._ed_apply_props()
+        self.assertEqual(w._ed_items[2], S.FastenerItem("din-912", "M5", 25.0))
+        # другой диаметр: длина остаётся, если есть в ряду
+        w._ed_size_var.set("M6")
+        w._ed_apply_props()
+        self.assertEqual(w._ed_items[2], S.FastenerItem("din-912", "M6", 25.0))
+        # у т-гайки (нижняя) зазор над ней остаётся при смене типоразмера; длины у неё нет
+        w._ed_select(0)
+        self.assertEqual(w._ed_length_var.get(), "")
+        sizes = list(w._ed_size_box.cget("values"))
+        other = next(x for x in sizes if x != "M5 паз 6")
+        w._ed_size_var.set(other)
+        w._ed_apply_props()
+        from mkga_components.catalog import size_display
+        self.assertEqual(size_display(w._ed_items[0].size), other)
+        self.assertEqual(w._ed_items[0].gap, 5.0)
+        self.assertEqual((len(w._ed_items), w._ed_seat), (3, 1))
+        # без выбранной детали поля выключены
+        w._ed_parts_tree.selection_set(())
+        w._ed_on_part_select()
+        self.assertIn("disabled", w._ed_size_box.state())
+
+    def test_short_screw_warning_is_a_separate_red_line(self):
+        from mkga_components import sets as S
+        w = self.win
+        fs = S.FastenerSet("короткий", (S.FastenerItem("t-nut-profile", "M5 паз 6", None, 20.0),
+                                        S.FastenerItem("din-125-a", "M5"),
+                                        S.FastenerItem("din-912", "M5", 8.0)), seat=1)
+        warning = S.screw_warning(w.catalog.standards, fs)
+        self.assertTrue(warning)
+        w._fastener_sets.append(fs)
+        w._toggle_sets()
+        w.set_name_var.set("короткий")
+        w._on_set_selected()
+        self.assertEqual(w.set_warning_var.get(), warning)
+        self.assertNotIn(warning, w.set_items_var.get())
+        self.assertEqual(str(w.set_warning.cget("foreground")), w.theme.palette.error)
+        w._open_set_editor(True)
+        self.assertEqual(w._ed_warning_var.get(), warning)
+        self.assertEqual(str(w._ed_warning.cget("foreground")), w.theme.palette.error)
+
+    def test_editor_opens_wide_enough_for_the_whole_form(self):
+        w = self.win
+        w._toggle_sets()
+        w._open_set_editor(True)
+        w.root.update()
+        top = w._ed_top
+        split = w._ed_split
+        screen = top.winfo_screenwidth()
+        # окно по содержимому (не по минимуму блоков), но не шире экрана
+        self.assertGreaterEqual(top.winfo_width(), min(split.natural_size(), screen - 100))
+        self.assertLessEqual(top.winfo_width(), screen)
+        for name, mn in zip(split.panes(), split._current_mins()):
+            self.assertGreaterEqual(top.nametowidget(str(name)).winfo_width(), mn)
 
     def test_editor_save_edits_and_reports_validation_errors(self):
         from mkga_components import sets as S

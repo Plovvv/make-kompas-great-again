@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import gc
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_ui import display_available
 
@@ -319,6 +321,55 @@ class TabStripTests(unittest.TestCase):
         self.assertEqual(self.strip._palette.name, "dark")
         self.assertEqual(str(self.strip._canvas.cget("background")).lower(), DARK.surface.lower())
         self.assertEqual(self.strip._content_bg.lower(), DARK.bg.lower())
+
+
+@unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+class HubPagesSplitTests(unittest.TestCase):
+    """T16: страницы хаба (список | карточка) разделены подвижной границей; работают и во вкладках."""
+
+    def setUp(self) -> None:
+        from mkga.core.safe_io import BackupStore
+        from mkga.ui.hub import HubWindow
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+        self.mods = self.base / "mods"
+        self.mods.mkdir()
+        self.store = BackupStore(self.base / "backups", trash=lambda p: p.unlink())
+        self.win = HubWindow(
+            mods_dir=self.mods, registry="demo", store=self.store, theme_name="light",
+            loader=lambda src: [], installer=lambda entry, mods_dir: None,
+            launcher=lambda mods_dir, mod_id, on_line, on_exit: None,
+        )
+        self.win.wait_idle()
+
+    def tearDown(self) -> None:
+        self.win.close()
+        del self.win
+        gc.collect()
+        self._tmp.cleanup()
+
+    def test_catalog_and_history_pages_have_splits(self) -> None:
+        self.assertEqual(len(self.win._mods_split.panes()), 2)
+        self.assertEqual(self.win._mods_split.key, "hub.mods")
+        self.assertEqual(len(self.win._history_split.panes()), 2)
+        self.assertEqual(self.win._history_split.key, "hub.history")
+
+    def test_history_split_minimums_hold_and_positions_saved(self) -> None:
+        self.win.show_page("history")
+        self.win.wait_idle()
+        split = self.win._history_split
+        split.set_positions([0])
+        self.win.wait_idle()
+        from mkga.ui.split import clamp_positions
+        expected = clamp_positions([0], split._current_mins(), split.total(), split.sash_px)
+        self.assertEqual(split.positions(), expected)        # граница не ушла левее минимума списка
+        self.assertGreater(split.positions()[0], 0)
+        sash = split.positions()[0] + 2
+        split.event_generate("<ButtonPress-1>", x=sash, y=30)
+        split.event_generate("<B1-Motion>", x=sash + 50, y=30)
+        split.event_generate("<ButtonRelease-1>", x=sash + 50, y=30)
+        self.win.wait_idle()
+        self.assertIsInstance(self.win.ctx.settings.get("split.hub.history"), list)
 
 
 if __name__ == "__main__":

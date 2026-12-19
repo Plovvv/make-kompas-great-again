@@ -60,6 +60,9 @@ _NAME_PREFIXES = {
     "arc": "Дуга",
     "fillet": "Скругление",
     "chamfer": "Фаска",
+    "polyline": "Ломаная",
+    "spiral": "Спираль цилиндрическая",
+    "evolution": "Кинематический элемент",
 }
 
 #: Имена объектов по умолчанию (плоскости и оси): их показывают как `Plane.Name` и `Axis.Name`.
@@ -107,6 +110,16 @@ def _shoelace(points: Sequence[Sequence[float]]) -> float:
         x2, y2 = points[(i + 1) % len(points)]
         total += float(x1) * float(y2) - float(x2) * float(y1)
     return total / 2.0
+
+
+def _inside(points: Sequence[Sequence[float]], x: float, y: float) -> bool:
+    """Лежит ли точка внутри замкнутого контура (правило чётности пересечений)."""
+    result = False
+    for i, (x1, y1) in enumerate(points):
+        x2, y2 = points[(i + 1) % len(points)]
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            result = not result
+    return result
 
 
 def _polygon_centroid(points: Sequence[Sequence[float]]) -> tuple[float, float, float]:
@@ -300,6 +313,14 @@ class FakeDocument:
     def Save(self) -> bool:
         return self.SaveAs(self.Path) if self.Path else False
 
+    def RebuildDocument(self) -> bool:
+        """Пересборка (API7): на живом v25 всегда True; построение видно по `Valid` элементов."""
+        self.rebuilds = getattr(self, "rebuilds", 0) + 1
+        hook = getattr(self.TopPart, "on_rebuild", None)
+        if hook is not None:
+            hook()
+        return True
+
     def _iface_(self, iface: str, kind: str, member: str, args: tuple):
         if (iface, member) == ("IPropertyKeeper", "SetPropertyValue"):
             prop, value = args[0], args[1]
@@ -379,6 +400,8 @@ class FakeDocuments:
 class FakeShape:
     """Объект эскиза или операции 3D: любые свойства записываются как атрибуты, вызовы запоминаются."""
 
+    Valid, ObjectError = True, 0             # построен ли элемент и код ошибки (IFeature7); тест может менять
+
     def __init__(self, kind: str, args: tuple = (), update_result: bool = True):
         self.kind, self.args, self.update_result = kind, args, update_result
         self.Name: str | None = None
@@ -390,10 +413,23 @@ class FakeShape:
         self.Axis = None                     # ось вращения (объект DefaultObject)
         self.Direction: int | None = None
         self.OperationResult = 1             # 1 тело, 2 вырез (как ksOperationResult)
+        self.fake_variables: list[FakeVariable] = []   # переменные элемента (IFeature7.Variables)
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        if (iface, member) == ("IFeature7", "Variables"):
+            return tuple(self.fake_variables) or None
+        if iface == "IFeature7" and kind == "get" and member in ("Name", "Valid", "ObjectError"):
+            return getattr(self, member)
+        raise NotImplementedError(f"фейк: {iface}.{member}")
 
     def Update(self) -> bool:
         self.calls.append("Update")
         return self.update_result
+
+    def SetBasePoint(self, *args) -> bool:
+        """Точка начала спирали (`ICylindricSpiral3D.SetBasePoint`)."""
+        self.calls.append(("SetBasePoint", args))
+        return True
 
     def SetSideParameters(self, *args) -> bool:
         self.calls.append(("SetSideParameters", args))
@@ -463,6 +499,7 @@ class FakeView:
         self.Circles = FakeAdd("circle", owner, record=owner.created, sketch=sketch)
         self.LineSegments = FakeAdd("line", owner, record=owner.created, sketch=sketch)
         self.Arcs = FakeAdd("arc", owner, record=owner.created, sketch=sketch)
+        self.PolyLines2D = FakeAdd("polyline", owner, record=owner.created, sketch=sketch)
 
 
 class FakeSketch(FakeShape):
@@ -493,8 +530,15 @@ class FakeSketch(FakeShape):
 
     def segments(self) -> list[tuple[float, float, float, float]]:
         """Отрезки контура: (x1, y1, x2, y2)."""
-        return [(float(s.X1), float(s.Y1), float(s.X2), float(s.Y2)) for s in self.shapes
-                if s.kind == "line" and hasattr(s, "X1")]
+        out = [(float(s.X1), float(s.Y1), float(s.X2), float(s.Y2)) for s in self.shapes
+               if s.kind == "line" and hasattr(s, "X1")]
+        for s in self.shapes:                 # ломаная одним объектом (PolyLines2D): Points = [x1, y1, x2, ...]
+            if s.kind == "polyline" and hasattr(s, "Points"):
+                pts = list(zip(s.Points[0::2], s.Points[1::2]))
+                if getattr(s, "Closed", False):
+                    pts.append(pts[0])
+                out += [(a[0], a[1], b[0], b[1]) for a, b in zip(pts, pts[1:])]
+        return out
 
     def loops(self) -> list[list[tuple[float, float]]]:
         """Замкнутые контуры из отрезков."""
@@ -503,8 +547,12 @@ class FakeSketch(FakeShape):
     @property
     def area_mm2(self) -> float:
         """Площадь контура: окружности плюс знаковая площадь замкнутых ломаных (дуги не учитываются)."""
-        area = sum(math.pi * radius ** 2 for _x, _y, radius in self.circles())
-        area += sum(_shoelace(loop) for loop in self.loops())
+        loops = self.loops()
+        area = sum(abs(_shoelace(loop)) for loop in loops)
+        for x, y, radius in self.circles():
+            # окружность внутри замкнутой ломаной (отверстие в колесе) вычитается, как у живого КОМПАС
+            hole = any(_inside(loop, x, y) and abs(_shoelace(loop)) > math.pi * radius ** 2 for loop in loops)
+            area += (-1 if hole else 1) * math.pi * radius ** 2
         return area
 
     def bbox_2d(self) -> tuple[float, float, float, float] | None:
@@ -519,6 +567,9 @@ class FakeSketch(FakeShape):
             elif shape.kind == "line" and hasattr(shape, "X1"):
                 xs += [float(shape.X1), float(shape.X2)]
                 ys += [float(shape.Y1), float(shape.Y2)]
+            elif shape.kind == "polyline" and hasattr(shape, "Points"):
+                xs += [float(v) for v in shape.Points[0::2]]
+                ys += [float(v) for v in shape.Points[1::2]]
         if not xs:
             return None
         return min(xs), min(ys), max(xs), max(ys)
@@ -648,8 +699,11 @@ class FakeMathSurface:
         face = self._face
         if name == "GetPoint":
             values = face._point_at(u, v)
+        elif getattr(face, "IsCone", False):
+            values = face._normal_at(u, v)
         elif face.IsCylinder:
-            values = (math.cos(u), math.sin(u), 0.0)
+            sign = -1.0 if getattr(face, "surface_normal_inward", False) else 1.0   # отверстие вращением (v25)
+            values = (sign * math.cos(u), sign * math.sin(u), 0.0)
         else:
             values = face._normal
         for out, value in zip(args[2:], values):
@@ -667,29 +721,42 @@ class FakeSelectedFace:
     ModelObjectType = C.o3d_face
 
     def __init__(self, surface: str, *, point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0),
-                 area: float = 1.0, radius: float | None = None, hole: bool = False, part=None):
+                 area: float = 1.0, radius: float | None = None, hole: bool = False, part=None,
+                 slope: float = 1.0, height: float = 1.0):
         self.surface = surface
         self.IsPlanar = surface == "plane"
         self.IsCylinder = surface == "cylinder"
+        # конус (зенковка): ось Z через `point`, радиус `radius` на уровне point[2], r(z) = radius + slope·(z − z0),
+        # грань от z0 − height до z0 (параметр v), u угловой
+        self.IsCone = surface == "cone"
+        self.surface_normal_inward = False      # True: нормаль поверхности к оси, как у отверстия вращением (v25)
+        self._slope, self._height = float(slope), float(height)
         self.Radius = float(radius or 0.0)
         self.NormalOrientation = not hole
         self._point = tuple(float(v) for v in point)
         self._normal = tuple(float(v) for v in normal)
         self._area = float(area)
         self.Part = part
-        self.MathSurface = FakeMathSurface((0.0, 2.0 * math.pi) if self.IsCylinder else (0.0, 1.0),
+        self.MathSurface = FakeMathSurface((0.0, 2.0 * math.pi) if self.IsCylinder or self.IsCone else (0.0, 1.0),
                                            (0.0, 1.0), face=self)
 
     def GetArea(self, units=1) -> float:
         return self._area
 
     def _point_at(self, u: float, v: float) -> tuple[float, float, float]:
+        if self.IsCone:
+            dz = -self._height * (1.0 - v)
+            r = self.Radius + self._slope * dz
+            return (self._point[0] + r * math.cos(u), self._point[1] + r * math.sin(u), self._point[2] + dz)
         if self.IsCylinder:
             return (self._point[0] + self.Radius * math.cos(u),
                     self._point[1] + self.Radius * math.sin(u), self._point[2])
         return self._point
 
     def _normal_at(self, u: float, v: float) -> tuple[float, float, float]:
+        if self.IsCone:
+            k = math.sqrt(1.0 + self._slope ** 2)
+            return (math.cos(u) / k, math.sin(u) / k, -self._slope / k)
         if self.IsCylinder:
             sign = 1.0 if self.NormalOrientation else -1.0   # отверстие: нормаль к оси
             return (sign * math.cos(u), sign * math.sin(u), 0.0)
@@ -705,13 +772,31 @@ class FakeSelectedFace:
         return True
 
 
+class FakeMathCurve:
+    """IMathCurve3D ребра-заглушки: радиус и, у окружности с центром, точки GetPoint(t) в плоскости XY."""
+
+    ParamMin, ParamMax = 0.0, 2.0 * math.pi
+
+    def __init__(self, radius, center=None):
+        self.Radius = radius
+        self._center = None if center is None else tuple(float(v) for v in center)
+
+    def _call_with_outs_(self, name: str, *args):
+        if name != "GetPoint" or self._center is None:
+            raise NotImplementedError(f"фейк: кривая.{name}")
+        t, r, c = float(args[0]), float(self.Radius), self._center
+        for out, value in zip(args[1:], (c[0] + r * math.cos(t), c[1] + r * math.sin(t), c[2])):
+            out.value = value
+        return True
+
+
 class FakeSelectedEdge:
     """Выделяемое ребро для `mkga.core.selection.read_selection`: отрезок или окружность/дуга."""
 
     ModelObjectType = C.o3d_edge
 
     def __init__(self, curve: str = "line", *, start=(0.0, 0.0, 0.0), end=(0.0, 0.0, 0.0),
-                 length: float = 0.0, radius: float | None = None, part=None):
+                 length: float = 0.0, radius: float | None = None, part=None, center=None):
         self.IsCircle = curve == "circle"
         self.IsStraight = curve == "line"
         self.IsArc = curve == "arc"
@@ -719,7 +804,14 @@ class FakeSelectedEdge:
         self._end = tuple(float(v) for v in end)
         self._length = float(length)
         self.Part = part
-        self.MathCurve = type("MathCurve", (), {"Radius": radius})()
+        # окружность с центром `center` в плоскости XY (ось Z), как ребро отверстия в плите на XOY
+        self.MathCurve = FakeMathCurve(radius, center)
+
+    @classmethod
+    def hole_circle(cls, center, radius: float, part=None) -> "FakeSelectedEdge":
+        """Ребро-окружность отверстия с осью Z: начало и конец в точке t = 0."""
+        p = (center[0] + radius, center[1], center[2])
+        return cls("circle", start=p, end=p, length=2 * math.pi * radius, radius=radius, part=part, center=center)
 
     def GetLength(self, units=1) -> float:
         return self._length
@@ -813,10 +905,34 @@ class _FakeBodies:
 
 
 class FakeVariable:
-    """Переменная детали (имя, значение, комментарий): так её читает `IFeature7.Variable`."""
+    """Переменная детали или операции (`IVariable7`): так её читают `IFeature7.Variable` и `Variables`.
 
-    def __init__(self, name: str, value: float, note: str = ""):
+    `on_change(variable, value)` вызывается при записи `Value` (тест решает, что станет с моделью);
+    запись `Value`, как на живом v25, заменяет выражение числом.
+    """
+
+    def __init__(self, name: str, value: float, note: str = "", *, parameter_note: str = "",
+                 expression: str | None = None, variable_type: int = 3, read_only: bool = False,
+                 external: bool = False, on_change=None):
         self.Name, self.Value, self.Note = name, float(value), note
+        self.ParameterNote = parameter_note
+        self.Expression = f"{float(value):g}" if expression is None else expression
+        self.VariableType, self.ReadOnly, self.External = variable_type, read_only, external
+        self.on_change = on_change
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        if kind == "put" and member == "Value":
+            self.Value = float(args[-1])
+            self.Expression = f"{self.Value:g}"
+            if self.on_change is not None:
+                self.on_change(self, self.Value)
+            return None
+        if kind == "put":
+            setattr(self, member, args[-1])
+            return None
+        if hasattr(self, member):
+            return getattr(self, member)
+        raise NotImplementedError(f"фейк: {iface}.{member}")
 
 
 class FakeDefaultObject(tuple):
@@ -845,6 +961,14 @@ class FakeOrigin:
 
     Name = "Начало координат"
     ModelObjectType = 4
+    Valid = True
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        if (iface, member) == ("IFeature7", "Variables"):
+            return None
+        if iface == "IFeature7" and member in ("Name", "Valid"):
+            return getattr(self, member)
+        raise NotImplementedError(f"фейк: {iface}.{member}")
 
 
 class FakePart7:
@@ -882,6 +1006,9 @@ class FakePart7:
         self.fake_edges: list | None = None   # рёбра тела (mkga.core.edges.Edge); None: 12 рёбер габарита
         self.Fillets = _EdgeFeatureCollection("fillet", self, record=self.created, tree=True)
         self.Chamfers = _EdgeFeatureCollection("chamfer", self, record=self.created, tree=True)
+        self.spirals: list[FakeShape] = []
+        self.Spirals3D = FakeAdd("spiral", self, items=self.spirals, record=self.created, tree=True)
+        self.Evolutions = FakeAdd("evolution", self, record=self.created, tree=True)
 
     # --- имена и дерево построения ------------------------------------------------------------------
     def new_name(self, kind: str) -> str:
@@ -907,6 +1034,12 @@ class FakePart7:
                 return _FakeBodies(self.fake_bodies_mm)
             bbox = self.bbox_mm
             return None if bbox is None else FakeBody(bbox)
+        if (iface, member) == ("IAuxiliaryGeomContainer", "Spirals3D"):
+            return self.Spirals3D
+        if (iface, member) == ("IFeature7", "Variables"):
+            return tuple(self.variables) or None
+        if (iface, member) == ("IFeature7", "Name"):
+            return self.Name
         if (iface, member) == ("IFeature7", "VariablesCount"):
             return len(self.variables)
         if (iface, member) == ("IFeature7", "Variable"):
@@ -984,6 +1117,16 @@ class FakePart7:
                     volume += part_volume
                     bbox = _union(bbox, self._revolve_bbox(profile, axis_code,
                                                            _PLANE_MAP.get(_object_code(profile.Plane))))
+            elif item.kind == "evolution":
+                # пружина: круглое сечение на XOZ вдоль цилиндрической спирали оси OZ (как Part.spring)
+                spiral, sketch = getattr(item, "Edges", None), getattr(item, "Sketch", None)
+                circles = sketch.circles() if isinstance(sketch, FakeSketch) else []
+                if spiral is None or len(circles) != 1:
+                    continue
+                d, r = float(spiral.Diameter), circles[0][2]
+                height = float(spiral.Step) * float(spiral.TurnsCount)
+                volume += math.pi * r ** 2 * math.pi * d * float(spiral.TurnsCount)
+                bbox = _union(bbox, (-(d / 2 + r), -(d / 2 + r), -r, d / 2 + r, d / 2 + r, height + r))
             elif item.kind in ("fillet", "chamfer") and item.Valid:
                 volume -= item.removed_mm3()
             # резьба объём не меняет: как и на живом КОМПАСе
@@ -1164,6 +1307,10 @@ class FakeComponent7:
     def DefaultObject(self, object_type: int):
         return ("component-object", self.Name, int(object_type))
 
+    #: Грани компонента для `IFeature7.ModelObjects(o3d_face)`: функция (компонент) -> грани; по умолчанию граней нет.
+    fake_faces = None
+
+
     @property
     def Mass(self) -> float:
         return float(self.source.Mass) if self.source is not None else 0.0
@@ -1179,6 +1326,8 @@ class FakeComponent7:
     def _iface_(self, iface: str, kind: str, member: str, args: tuple):
         if (iface, member) == ("IFeature7", "Delete"):
             return self._delete()
+        if (iface, member) == ("IFeature7", "ModelObjects"):
+            return tuple(self.fake_faces(self)) if self.fake_faces is not None else ()
         # Тела вставки в её собственной системе координат (на живом КОМПАС НЕ проверено); у подсборки тел нет.
         if (iface, member) == ("IFeature7", "ResultBodies"):
             if self.source is None or isinstance(self.source, FakeAssembly7):
@@ -1229,6 +1378,8 @@ class FakeMate:
         self.BaseObject1 = self.BaseObject2 = None
         self.ParamValue = 0.0
         self.Fixed = False
+        self.Alignment = 2
+        self.Valid = True
         self.update_result = True
 
     def Update(self) -> bool:
@@ -1309,7 +1460,7 @@ class FakeApp7:
     is_fake = True
     #: Типы сопряжений фейка (MateConstraintType). Значения УСЛОВНЫЕ: настоящие печатает tools/probe_assembly_api.py.
     MATE_CONSTANTS = {"mc_Coincidence": 1001, "mc_Parallel": 1002, "mc_Perpendicular": 1003,
-                      "mc_Distance": 1004, "mc_Angle": 1005, "mc_Concentric": 1006}
+                      "mc_Distance": 1004, "mc_Angle": 1005, "mc_Concentric": 1006, "mc_Tangency": 1007}
 
     def mate_constant(self, name: str) -> int:
         return self.MATE_CONSTANTS[name]

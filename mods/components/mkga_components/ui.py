@@ -16,10 +16,12 @@ from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from mkga.core import constants as C, selection
+from mkga.core import constants as C, fasten, selection
 from mkga.core.kompas import com_thread
 from mkga.release_stage import label as stage_label
 from mkga.ui.base import WindowBase
+from mkga.ui.scroll import ScrollFrame
+from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, screen_size
 
 from . import drawing, place, sets, stack_view
@@ -77,6 +79,7 @@ class ComponentsWindow(WindowBase):
         self._selected_set: sets.FastenerSet | None = None
         self._last_components: dict = {}   # запись place.make_record, не COM-объекты
         self._selection_valid = False
+        self._slot_mode = False          # читается рабочим потоком: обычный bool, не tk-переменная
         self._sets_poll_job: str | None = None
 
         s = ctx.settings
@@ -105,6 +108,7 @@ class ComponentsWindow(WindowBase):
         self.set_diameter_var = tk.StringVar()
         self.set_length_var = tk.StringVar()
         self.set_items_var = tk.StringVar()
+        self.set_warning_var = tk.StringVar()       # предупреждение по набору (короткий винт), красным
         self._build()
         self._fill_tree()
         for problem in catalog.problems:
@@ -117,6 +121,7 @@ class ComponentsWindow(WindowBase):
     # --- построение интерфейса -------------------------------------------------------------------------------
     def _build(self) -> None:
         t, root = self.theme, self.page      # root здесь: страница окна (WindowBase.page)
+        settings = getattr(self.ctx, "settings", None)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
@@ -132,25 +137,49 @@ class ComponentsWindow(WindowBase):
 
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
-        body.columnconfigure(2, weight=1)
-        body.rowconfigure(0, weight=1, minsize=t.px(300))   # на маленьком экране чертёж не должен схлопываться
-        self._main_cards = [self._build_tree_card(body), self._build_params_card(body), self._build_drawing_card(body)]
-        self._main_cards[0].grid(row=0, column=0, sticky="ns", padx=(0, t.pad))
-        self._main_cards[1].grid(row=0, column=1, sticky="ns", padx=(0, t.pad))
-        self._main_cards[2].grid(row=0, column=2, sticky="nsew")
-        self._build_create_card(body).grid(row=1, column=0, columnspan=3, sticky="ew", pady=(t.pad_small, 0))
-        # Наборы крепежа (M03): режим окна. Кнопка внизу показывает карточку наборов НА МЕСТЕ дерева, параметров и
-        # чертежа (иначе шаги и «Поставить» уходят под журнал, во вкладке хаба окно не растёт); папка остаётся видна.
-        self.sets_card = self._build_sets_card(body)
-        self.sets_card.grid(row=0, column=0, columnspan=3, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(1, weight=1)
+
+        # Переключатель режима «Детали» | «Наборы крепежа» (T15): в шапке слева, виден в обоих режимах (отдельный ряд
+        # над колонками не помещался по высоте на 1366x768)
+        self._build_mode_toggle(header).grid(row=0, column=2, sticky="w", padx=(t.pad, 0))
+
+        # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл / журнал».
+        rows = Split(body, orient="vertical", key="components.rows", settings=settings)
+        rows.grid(row=1, column=0, sticky="nsew")
+
+        top = ttk.Frame(rows)                # область колонок (в режиме наборов заменяется карточкой наборов)
+        top.columnconfigure(0, weight=1)
+        top.rowconfigure(0, weight=1)
+        columns = Split(top, orient="horizontal", key="components.columns", settings=settings)
+        columns.grid(row=0, column=0, sticky="nsew")
+        self._main_cards = [self._build_tree_card(columns), self._build_params_card(columns),
+                            self._build_drawing_card(columns)]
+        columns.add_pane(self._main_cards[0], min_px=t.px(200), weight=0)
+        columns.add_pane(self._main_cards[1], min_px=t.px(260), weight=0)
+        columns.add_pane(self._main_cards[2], min_px=t.px(280), weight=1)
+        # Наборы крепежа (M03): режим окна. Карточка наборов на месте колонок; папка и журнал остаются видимыми.
+        self.sets_card = self._build_sets_card(top)
+        self.sets_card.grid(row=0, column=0, sticky="nsew")
         self.sets_card.grid_remove()
 
-        self.build_log_card(root, height=1).grid(row=2, column=0, sticky="ew", padx=t.pad, pady=(t.pad_small, 0))
-        self.build_footer(root).grid(row=3, column=0, sticky="ew")
+        create_card = self._build_create_card(rows)
+        create_card.update_idletasks()
+        create_req = create_card.winfo_reqheight()
+        # колонки можно сделать ниже (журнал выше): дерево и чертёж растягиваются, «Параметры» прокручиваются
+        rows.add_pane(top, min_px=t.px(220), weight=1)
+        rows.add_pane(create_card, min_px=create_req if create_req > 20 else t.px(90), weight=0)
+        log_card = self.build_log_card(rows, height=1)
+        log_card.update_idletasks()
+        rows.add_pane(log_card, min_px=t.px(60), weight=0)
+        self.columns_split = columns
+        self.rows_split = rows
+        self._top_row = top
+
+        self.build_footer(root).grid(row=2, column=0, sticky="ew")
         # в режиме наборов эти две кнопки прячутся: там действие «Поставить в выделенное»
         self._catalog_actions = [self.add_action("Создать деталь", self._create, primary=True, icon="play"),
                                  self.add_action("Свои детали…", self._custom, icon="info")]
-        self.sets_toggle = self.add_action("Наборы крепежа", self._toggle_sets)
 
     def add_action(self, text: str, handler, *, primary: bool = False, icon: str | None = None) -> ttk.Button:
         btn = ttk.Button(self._actions, text=self.label(text, icon),
@@ -159,13 +188,68 @@ class ComponentsWindow(WindowBase):
         self._buttons.append(btn)
         return btn
 
+    def _build_mode_toggle(self, parent) -> ttk.Frame:
+        """Сегментный переключатель режима (T15): «Детали» | «Наборы крепежа», активный выделен."""
+        t = self.theme
+        bar = ttk.Frame(parent, padding=0)
+        self.details_toggle = ttk.Button(bar, text="Детали", style="NavActive.TButton",
+                                         command=lambda: self._set_mode(False))
+        self.details_toggle.pack(side="left")
+        self.sets_toggle = ttk.Button(bar, text="Наборы крепежа", style="Nav.TButton",
+                                      command=lambda: self._set_mode(True))
+        self.sets_toggle.pack(side="left", padx=(t.px(4), 0))
+        return bar
+
+    def _set_mode(self, sets_mode: bool) -> None:
+        """Режим окна: «Детали» (колонки) или «Наборы крепежа» (карточка наборов)."""
+        if sets_mode == getattr(self, "_sets_open", False):
+            return
+        self._sets_open = sets_mode
+        columns = getattr(self, "columns_split", None)
+        if sets_mode:
+            if columns is not None:
+                columns.grid_remove()
+            for widget in getattr(self, "_create_only", ()):
+                widget.grid_remove()
+            if hasattr(self, "_create_right"):
+                self._sets_folder_label.grid()
+                self._create_right.grid_configure(column=1, columnspan=4, rowspan=1)
+            for button in getattr(self, "_catalog_actions", ()):
+                button.pack_forget()
+            self.sets_card.grid()
+            self._update_sets_steps()
+            self._start_selection_poll()
+        else:
+            self.sets_card.grid_remove()
+            if columns is not None:
+                columns.grid()
+            for widget in getattr(self, "_create_only", ()):
+                widget.grid()
+            if hasattr(self, "_create_right"):
+                self._sets_folder_label.grid_remove()
+                self._create_right.grid_configure(column=3, columnspan=2, rowspan=2)
+            for button in getattr(self, "_catalog_actions", ()):
+                button.pack(side="left", padx=(self.theme.pad_small, 0))
+            self._stop_selection_poll()
+        self._update_mode_toggle()
+        self.fit_min_size()
+
+    def _update_mode_toggle(self) -> None:
+        details = getattr(self, "details_toggle", None)
+        sets_btn = getattr(self, "sets_toggle", None)
+        if details is not None:
+            details.configure(style="Nav.TButton" if self._sets_open else "NavActive.TButton")
+        if sets_btn is not None:
+            sets_btn.configure(style="NavActive.TButton" if self._sets_open else "Nav.TButton")
+
     def _build_tree_card(self, parent) -> ttk.Frame:
         t = self.theme
         card = t.card(parent)
         card.rowconfigure(2, weight=1)
+        card.columnconfigure(0, weight=1)      # при узком блоке сжимается дерево, полоса прокрутки остаётся
         ttk.Label(card, text="Каталог", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
-        search = ttk.Entry(card, textvariable=self.search_var, style="Card.TEntry", width=26)
-        search.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, t.pad_small))
+        search = ttk.Entry(card, textvariable=self.search_var, style="Card.TEntry", width=12)
+        search.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
         self.search_var.trace_add("write", lambda *_: self._fill_tree())
         self.tree = ttk.Treeview(card, show="tree", selectmode="browse", height=5)
         wide = screen_size(self.root)[0] >= t.px(1500)      # на узких экранах дерево уже, иначе чертёж сжимается до нуля
@@ -175,13 +259,20 @@ class ComponentsWindow(WindowBase):
         sb.grid(row=2, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
-        ttk.Label(card, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel"
-                  ).grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+        ttk.Label(card, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel",
+                  wraplength=t.px(170), justify="left").grid(row=3, column=0, columnspan=2, sticky="w",
+                                                             pady=(t.pad_small, 0))
         return card
 
     def _build_params_card(self, parent) -> ttk.Frame:
         t = self.theme
-        card = t.card(parent)
+        outer = t.card(parent)
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(0, weight=1)
+        # T14/T16: всё содержимое карточки прокручивается (колесо, полоса), когда карточку сузили или раскрыли «Размеры»
+        self.dims_scroll = ScrollFrame(outer, style="CardInner.TFrame")
+        self.dims_scroll.grid(row=0, column=0, sticky="nsew")
+        card = self.dims_scroll.inner
         card.columnconfigure(0, weight=1)
         card.columnconfigure(1, weight=1)
         wrap = t.px(340)
@@ -207,19 +298,25 @@ class ComponentsWindow(WindowBase):
 
         self.std_verified = ttk.Label(card, style="Card.TLabel", wraplength=wrap, justify="left")
         self.std_verified.grid(row=9, column=0, columnspan=2, sticky="w", pady=(t.pad, 0))
+        # T13: источник мелкой ссылкой под строкой сверки (вместо кнопки «Источник…» в ряду); в один клик
+        self.std_source = ttk.Label(card, style="Card.Small.Muted.TLabel", cursor="hand2", wraplength=wrap,
+                                    justify="left")
+        self.std_source.grid(row=10, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
+        self.std_source.bind("<Button-1>", lambda e: self._show_source())
         self.fav_btn = ttk.Button(head_buttons, text="☆ В избранное", style="Card.Ghost.TButton", command=self._toggle_favorite)
         self.fav_btn.pack(side="left", padx=(0, t.px(4)))
-        info = ttk.Button(head_buttons, text="Источник…", style="Card.Ghost.TButton", command=self._show_source)
-        info.pack(side="left")
         names = ttk.Button(head_buttons, text="Свои имена…", style="Card.Ghost.TButton", command=self._edit_names)
         names.pack(side="left", padx=(t.px(4), 0))
-        self._buttons += [self.fav_btn, info, names]
+        self._buttons += [self.fav_btn, names]
+        # T14: ошибка правок размеров видна над полями всегда
+        self.dims_error = ttk.Label(card, textvariable=self.dims_error_var, style="Card.Small.Muted.TLabel",
+                                    foreground=t.palette.error, wraplength=wrap, justify="left")
+        self.dims_error.grid(row=11, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
         self.dims_frame = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        self.dims_frame.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
+        self.dims_frame.grid(row=12, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
         self.dims_frame.columnconfigure(1, weight=1)
         self.dims_frame.grid_remove()                     # свёрнут по умолчанию
-        card.rowconfigure(11, weight=1)
-        return card
+        return outer
 
     def _combo(self, card, row: int, col: int, text: str, var: tk.StringVar, span: int = 1):
         """Подпись над выпадающим списком (две подписи в ряд). Возвращает (подпись, список)."""
@@ -366,6 +463,9 @@ class ComponentsWindow(WindowBase):
         self.set_items = ttk.Label(body, textvariable=self.set_items_var, style="Card.TLabel",
                                    justify="left", anchor="nw", wraplength=wrap)
         self.set_items.grid(row=5, column=0, columnspan=5, sticky="w", pady=(t.px(4), 0))
+        self.set_warning = ttk.Label(body, textvariable=self.set_warning_var, style="Card.TLabel",
+                                     foreground=t.palette.error, justify="left", anchor="nw", wraplength=wrap)
+        self.set_warning.grid(row=6, column=0, columnspan=5, sticky="w")
         # строка 5: кнопки действий (над составом)
         row = ttk.Frame(body, style="CardInner.TFrame", padding=0)
         # кнопки выше состава набора: в минимальном окне (200%) низ карточки обрезается, а состав виден на схеме
@@ -373,7 +473,11 @@ class ComponentsWindow(WindowBase):
         self.place_btn = ttk.Button(row, text="Поставить в выделенное", style="Primary.TButton", command=self._place_selected)
         self.place_btn.pack(side="left", padx=(0, t.px(4)))
         self.undo_btn = ttk.Button(row, text="Отменить последнюю расстановку", style="Card.TButton", command=self._undo_place)
-        self.undo_btn.pack(side="left")
+        self.undo_btn.pack(side="left", padx=(0, t.px(4)))
+        self.slot_var = tk.BooleanVar(value=False)
+        self.slot_check = ttk.Checkbutton(row, text="Паз: две скруглённые стенки, по центру", variable=self.slot_var,
+                                          style="Card.TCheckbutton", command=self._on_slot_toggled)
+        self.slot_check.pack(side="left")
         # кнопка «Поставить» включается по выделению (не в _buttons: там её отключает/включает занятость)
         self._buttons += [self.new_set_btn, self.edit_set_btn, self.delete_set_btn, self.undo_btn]
         self.register("sets_status", self._on_sets_status)
@@ -391,36 +495,7 @@ class ComponentsWindow(WindowBase):
             "3. Нажмите «Поставить в выделенное». Отмена: «Отменить последнюю расстановку».")
 
     def _toggle_sets(self) -> None:
-        self._sets_open = not self._sets_open
-        if self._sets_open:
-            for card in self._main_cards:
-                card.grid_remove()
-            for widget in getattr(self, "_create_only", ()):
-                widget.grid_remove()
-            if hasattr(self, "_create_right"):
-                self._sets_folder_label.grid()
-                self._create_right.grid_configure(column=1, columnspan=4, rowspan=1)
-            for button in getattr(self, "_catalog_actions", ()):
-                button.pack_forget()
-            self.sets_card.grid()
-            self._update_sets_steps()
-            self._start_selection_poll()
-        else:
-            self.sets_card.grid_remove()
-            for card in self._main_cards:
-                card.grid()
-            for widget in getattr(self, "_create_only", ()):
-                widget.grid()
-            if hasattr(self, "_create_right"):
-                self._sets_folder_label.grid_remove()
-                self._create_right.grid_configure(column=3, columnspan=2, rowspan=2)
-            for button in getattr(self, "_catalog_actions", ()):
-                button.pack(side="left", padx=(self.theme.pad_small, 0), before=self.sets_toggle)
-            self._stop_selection_poll()
-        toggle = getattr(self, "sets_toggle", None)
-        if toggle is not None:
-            toggle.configure(text=self.label("К каталогу" if self._sets_open else "Наборы крепежа", None))
-        self.fit_min_size()
+        self._set_mode(not getattr(self, "_sets_open", False))
 
     # --- живой статус выделения (не блокирует окно) ---------------------------------------------------------
     def _start_selection_poll(self) -> None:
@@ -471,8 +546,23 @@ class ComponentsWindow(WindowBase):
         if getattr(doc, "DocumentType", None) != C.ksDocumentAssembly:
             return "Активный документ не сборка", False
         items = selection.read_selection(kompas, doc)
-        holes = [i for i in items if i.get("surface") == "cylinder"]
+        holes: list = []
+        for i in items:
+            if fasten.is_hole(i) and not any(fasten.same_axis(i, h) for h in holes):
+                holes.append(i)
         planes = [i for i in items if i.get("surface") == "plane"]
+        if self._slot_mode:
+            walls = [i for i in items if i.get("surface") == "cylinder"]
+            if len(walls) != 2:
+                return f"Паз: выделите две скруглённые стенки (сейчас {len(walls)}) и одну плоскость", False
+            if len(planes) != 1:
+                return "Паз: не хватает плоской грани: выделите ровно одну опорную плоскость", False
+            try:
+                slot = fasten.slot_from(walls[0], walls[1])
+            except fasten.FastenError as e:
+                return f"Паз: {e}", False
+            return (f"Паз: радиус {slot['radius']:g} мм, расстояние между центрами скруглений "
+                    f"{2 * slot['slot_half']:g} мм ✓, плоскость ✓ — набор встанет по центру"), True
         if not holes and not planes:
             return "Ничего не выделено: выделите отверстие и плоскую грань", False
         if not holes:
@@ -481,6 +571,9 @@ class ComponentsWindow(WindowBase):
             return "Не хватает плоской грани: выделите ровно одну опорную плоскость", False
         n = len(holes)
         return f"Сейчас выделено: {n} {_plural(n, 'отверстие', 'отверстия', 'отверстий')} ✓, плоскость ✓ — можно ставить", True
+
+    def _on_slot_toggled(self) -> None:
+        self._slot_mode = bool(self.slot_var.get())      # статус обновится при ближайшем опросе выделения
 
     def _on_sets_status(self, status: str, valid: bool) -> None:
         self.sets_status_var.set(status)
@@ -506,6 +599,7 @@ class ComponentsWindow(WindowBase):
             self._selected_set = None
             self.set_name_var.set("")
             self.set_items_var.set("")
+            self.set_warning_var.set("")
             self._update_place_button()
             return
         current = self.set_name_var.get()
@@ -534,6 +628,10 @@ class ComponentsWindow(WindowBase):
             self.set_length_label.grid_remove()
             self.set_length_box.grid_remove()
         self.set_items_var.set(self._describe_items(std_set))
+        try:
+            self.set_warning_var.set(sets.screw_warning(self.catalog.standards, std_set) or "")
+        except sets.SetError:
+            self.set_warning_var.set("")
         self._draw_stack()
         self._update_place_button()
 
@@ -574,9 +672,7 @@ class ComponentsWindow(WindowBase):
             lines = sets.stack_lines(self.catalog.standards, std_set)
         except sets.SetError as e:
             return str(e)
-        text = "\n".join(reversed(lines))
-        warning = sets.screw_warning(self.catalog.standards, std_set)
-        return f"{text}\n{warning}" if warning else text
+        return "\n".join(reversed(lines))
 
     def _on_set_selected(self) -> None:
         name = self.set_name_var.get()
@@ -609,8 +705,9 @@ class ComponentsWindow(WindowBase):
             length = float(self.set_length_var.get().replace(",", "."))
         except ValueError:
             return
-        items = tuple(sets.FastenerItem(i.standard, i.size, length if i is screw_item else i.length) for i in std_set.items)
-        self._replace_set(std_set, sets.FastenerSet(std_set.name, items))
+        # только длина винта: зазоры (стенка профиля) и деталь «на плоскости» сохраняются (замечание 16.12.2026)
+        items = tuple(replace(i, length=length) if i is screw_item else i for i in std_set.items)
+        self._replace_set(std_set, replace(std_set, items=items))
 
     def _replace_set(self, old: sets.FastenerSet, new: sets.FastenerSet) -> None:
         self._fastener_sets[self._fastener_sets.index(old)] = new
@@ -626,6 +723,7 @@ class ComponentsWindow(WindowBase):
             self.log("Сначала выберите набор крепежа.", tag="error")
             return
         folder = Path(self.folder_var.get().strip())
+        slot_mode = self._slot_mode
 
         def work(ctx) -> None:
             kompas = ctx.kompas()
@@ -638,15 +736,30 @@ class ComponentsWindow(WindowBase):
                 return
             top = doc.TopPart
             raw = selection.selected_raw(doc)
-            holes, planes = [], []
+            holes, planes, axes = [], [], []
+            if slot_mode:
+                kinds = [selection.describe(o, top).get("surface") == "cylinder" for o in raw]
+                walls = [o for o, k in zip(raw, kinds) if k]
+                holes = [tuple(walls)] if len(walls) == 2 else []
+                raw = [o for o, k in zip(raw, kinds) if not k]
             for obj in raw:
                 d = selection.describe(obj, top)
-                if d.get("surface") == "cylinder":
+                if slot_mode:
+                    if d.get("surface") == "plane":
+                        planes.append(obj)
+                    continue
+                if fasten.is_hole(d):          # цилиндрическая или коническая (зенковка) грань, круглое ребро
+                    if any(fasten.same_axis(d, other) for other in axes):
+                        continue               # грань и зенковка одного отверстия: набор ставится один раз
                     holes.append(obj)
+                    axes.append(d)
                 elif d.get("surface") == "plane":
                     planes.append(obj)
+            if slot_mode and not holes:
+                self.log("Паз: выделите две скруглённые стенки паза и одну плоскую опорную грань.", tag="error")
+                return
             if not holes or len(planes) != 1:
-                self.log("Выделите одну или несколько цилиндрических граней отверстий и одну плоскую опорную грань.", tag="error")
+                self.log("Выделите отверстия (цилиндрические грани или круглые рёбра) и одну плоскую опорную грань.", tag="error")
                 return
             ctx.log(f"{selection.summary([selection.describe(o, top) for o in raw])}: ставлю набор «{std_set.name}»…")
             start = place.part_count(doc)
@@ -697,6 +810,7 @@ class ComponentsWindow(WindowBase):
         self._selected_set = None
         self.set_name_var.set("")
         self.set_items_var.set("")
+        self.set_warning_var.set("")
         self._refresh_sets()
         self._update_place_button()
 
@@ -726,6 +840,8 @@ class ComponentsWindow(WindowBase):
         return ""
 
     def _open_set_editor(self, edit: bool) -> None:
+        """Окно набора, раскладка «А» (выбор владельца 16.12.2026): каталог | состав с полями выбранной детали |
+        схема. Детали правятся на месте: типоразмер, длина, зазор и «на плоскости» у выбранной строки состава."""
         t = self.theme
         c = self.catalog
         self._ed_supported = sorted((s for s in c.standards.values() if sets.supported(s)),
@@ -735,6 +851,7 @@ class ComponentsWindow(WindowBase):
         self._ed_seat = self._ed_source.seat if self._ed_source is not None else 0   # деталь на плоскости (снизу)
         self._ed_std: Standard | None = None
         self._ed_stds: list[Standard] = []
+        self._ed_filling = False                      # поля детали заполняются из строки: изменения не применять
 
         top = tk.Toplevel(self.root)
         top.title("Изменить набор" if edit else "Новый набор")
@@ -742,125 +859,156 @@ class ComponentsWindow(WindowBase):
         top.transient(self.root)
         top.resizable(True, True)
         top.columnconfigure(0, weight=1)
-        top.rowconfigure(0, weight=1)
+        top.rowconfigure(1, weight=1)
         self._ed_top = top
-
-        frame = t.card(top)
-        frame.grid(row=0, column=0, padx=(t.pad, t.pad_small), pady=t.pad, sticky="nsew")
-        frame.columnconfigure(0, weight=1)
-        wrap = t.px(640)
-        # справа: как будет выглядеть набор (обновляется при каждой правке)
-        preview = t.card(top)
-        preview.grid(row=0, column=1, padx=(0, t.pad), pady=t.pad, sticky="nsew")
-        preview.columnconfigure(0, weight=1)
-        preview.rowconfigure(1, weight=1)
-        top.columnconfigure(1, weight=1)
-        ttk.Label(preview, text="Как будет выглядеть", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
-        self._ed_canvas = tk.Canvas(preview, background=t.palette.surface, highlightthickness=0, borderwidth=0,
-                                    width=t.px(420), height=t.px(420))
-        self._ed_canvas.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
-        self._ed_canvas.bind("<Configure>", lambda e: self._ed_draw())
 
         self._ed_name_var = tk.StringVar(value=self._ed_source.name if self._ed_source else "")
         self._ed_search_var = tk.StringVar()
         self._ed_size_var = tk.StringVar()
         self._ed_length_var = tk.StringVar()
-        self._ed_stack_var = tk.StringVar()
+        self._ed_gap_var = tk.StringVar(value="0")
+        self._ed_seat_var = tk.BooleanVar(value=False)
+        self._ed_part_title_var = tk.StringVar()
+        self._ed_warning_var = tk.StringVar()
         self._ed_error_var = tk.StringVar()
 
-        ttk.Label(frame, text="Название набора", style="Card.Muted.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Entry(frame, textvariable=self._ed_name_var, style="Card.TEntry", width=64).grid(
-            row=1, column=0, sticky="ew", pady=(0, t.pad_small))
+        head = ttk.Frame(top, padding=(t.pad, t.pad, t.pad, 0))
+        head.grid(row=0, column=0, sticky="ew")
+        head.columnconfigure(1, weight=1)
+        ttk.Label(head, text="Название", style="Muted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, t.pad_small))
+        ttk.Entry(head, textvariable=self._ed_name_var, width=40).grid(row=0, column=1, sticky="w")
 
-        ttk.Label(frame, text="Детали каталога (поиск: обозначение, аналог или название)", style="Card.Muted.TLabel"
-                  ).grid(row=2, column=0, sticky="w")
-        ttk.Entry(frame, textvariable=self._ed_search_var, style="Card.TEntry", width=64).grid(
-            row=3, column=0, sticky="ew", pady=(0, t.pad_small))
+        # каталог | состав | схема с подвижными границами (T16)
+        split = Split(top, orient="horizontal", key="components.set_editor_a",
+                      settings=getattr(self.ctx, "settings", None))
+        split.grid(row=1, column=0, padx=t.pad, pady=t.pad_small, sticky="nsew")
+        self._ed_split = split
+
+        # --- каталог: поиск и длинный список, «Добавить в набор →»
+        lib = t.card(split)
+        lib.columnconfigure(0, weight=1)
+        lib.rowconfigure(2, weight=1)
+        ttk.Label(lib, text="Каталог", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        search = ttk.Entry(lib, textvariable=self._ed_search_var, style="Card.TEntry", width=22)
+        search.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
         self._ed_search_var.trace_add("write", lambda *_: self._ed_refresh_stds())
-
-        std_box = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
-        std_box.grid(row=4, column=0, sticky="nsew", pady=(0, t.pad_small))
-        std_box.columnconfigure(0, weight=1)
-        std_box.rowconfigure(0, weight=1)
-        frame.rowconfigure(4, weight=1)
-        self._ed_std_tree = ttk.Treeview(std_box, show="tree", selectmode="browse", height=3)
-        self._ed_std_tree.grid(row=0, column=0, sticky="nsew")
-        std_scroll = ttk.Scrollbar(std_box, orient="vertical", command=self._ed_std_tree.yview)
-        std_scroll.grid(row=0, column=1, sticky="ns")
+        self._ed_std_tree = ttk.Treeview(lib, show="tree", selectmode="browse", height=12)
+        self._ed_std_tree.grid(row=2, column=0, sticky="nsew")
+        std_scroll = ttk.Scrollbar(lib, orient="vertical", command=self._ed_std_tree.yview)
+        std_scroll.grid(row=2, column=1, sticky="ns")
         self._ed_std_tree.configure(yscrollcommand=std_scroll.set)
         self._ed_std_tree.bind("<<TreeviewSelect>>", self._ed_on_std_select)
+        self._ed_std_tree.bind("<Double-1>", lambda e: self._ed_add_part())
+        ttk.Button(lib, text="Добавить в набор →", style="Card.TButton", command=self._ed_add_part).grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
+        ttk.Label(lib, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel",
+                  wraplength=t.px(200), justify="left").grid(row=4, column=0, columnspan=2, sticky="w",
+                                                             pady=(t.px(4), 0))
 
-        pick = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
-        pick.grid(row=5, column=0, sticky="ew", pady=(0, t.pad_small))
-        ttk.Label(pick, text="Типоразмер", style="Card.Muted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, t.pad_small))
-        self._ed_size_box = ttk.Combobox(pick, textvariable=self._ed_size_var, state="readonly", style="Card.TCombobox", width=10)
-        self._ed_size_box.grid(row=0, column=1, sticky="w", padx=(0, t.pad_small))
-        self._ed_size_box.bind("<<ComboboxSelected>>", self._ed_on_size_change)
-        self._ed_length_label = ttk.Label(pick, text="Длина, мм", style="Card.Muted.TLabel")
-        self._ed_length_label.grid(row=0, column=2, sticky="w", padx=(0, t.pad_small))
-        self._ed_length_box = ttk.Combobox(pick, textvariable=self._ed_length_var, state="readonly", style="Card.TCombobox", width=8)
-        self._ed_length_box.grid(row=0, column=3, sticky="w", padx=(0, t.pad_small))
-        ttk.Button(pick, text="Добавить", style="Card.TButton", command=self._ed_add_part).grid(row=0, column=4, sticky="w")
+        # --- состав: таблица, кнопки порядка, поля выбранной детали
+        mid = t.card(split)
+        mid.columnconfigure(0, weight=1)
+        mid.rowconfigure(1, weight=1)
+        ttk.Label(mid, text="Состав набора (сверху вниз)", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        cols = (("part", "Деталь", 170), ("size", "Типоразмер", 100), ("length", "Длина", 60),
+                ("gap", "Зазор над", 80), ("seat", "На плоскости", 100))
+        tree = ttk.Treeview(mid, columns=[k for k, _, _ in cols], show="headings", selectmode="browse", height=8)
+        for k, title, width in cols:
+            tree.heading(k, text=title, anchor="w")
+            tree.column(k, width=t.px(width), minwidth=t.px(40), anchor="w", stretch=k == "part")
+        tree.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+        tree.bind("<<TreeviewSelect>>", lambda e: self._ed_on_part_select())
+        self._ed_parts_tree = tree
+        order = ttk.Frame(mid, style="CardInner.TFrame", padding=0)
+        order.grid(row=1, column=1, sticky="n", padx=(t.pad_small, 0), pady=(t.pad_small, 0))
+        for i, (text, cmd) in enumerate((("▲ Выше", lambda: self._ed_move(1)), ("▼ Ниже", lambda: self._ed_move(-1)),
+                                         ("✕ Убрать", self._ed_remove))):
+            ttk.Button(order, text=text, style="Card.TButton", width=10, command=cmd).grid(
+                row=i, column=0, sticky="ew", pady=(0, t.px(4)))
 
-        ttk.Label(frame, text="Детали набора, как в стопке: сверху верхняя деталь (винт), снизу нижняя",
-                  style="Card.Muted.TLabel", wraplength=wrap, justify="left").grid(row=6, column=0, sticky="w")
-        parts_box = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
-        parts_box.grid(row=7, column=0, sticky="nsew", pady=(0, t.pad_small))
-        parts_box.columnconfigure(0, weight=1)
-        parts_box.rowconfigure(0, weight=1)
-        frame.rowconfigure(7, weight=1)
-        self._ed_parts_tree = ttk.Treeview(parts_box, show="tree", selectmode="browse", height=4)
-        self._ed_parts_tree.grid(row=0, column=0, sticky="nsew")
-        parts_scroll = ttk.Scrollbar(parts_box, orient="vertical", command=self._ed_parts_tree.yview)
-        parts_scroll.grid(row=0, column=1, sticky="ns")
-        self._ed_parts_tree.configure(yscrollcommand=parts_scroll.set)
+        ttk.Label(mid, textvariable=self._ed_part_title_var, style="Card.Muted.TLabel").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        props = ttk.Frame(mid, style="CardInner.TFrame", padding=0)
+        props.grid(row=3, column=0, columnspan=2, sticky="w")
+        self._ed_props = props
 
-        order = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
-        order.grid(row=8, column=0, sticky="w", pady=(0, t.pad_small))
-        ttk.Button(order, text="Вверх", style="Card.TButton", width=8, command=lambda: self._ed_move(1)).pack(side="left", padx=(0, t.px(4)))
-        ttk.Button(order, text="Вниз", style="Card.TButton", width=8, command=lambda: self._ed_move(-1)).pack(side="left", padx=(0, t.px(4)))
-        ttk.Button(order, text="Удалить", style="Card.TButton", width=8, command=self._ed_remove).pack(side="left")
-        ttk.Button(order, text="Эта на плоскость", style="Card.TButton", command=self._ed_set_seat).pack(
-            side="left", padx=(t.pad_small, 0))
-        gap_row = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
-        gap_row.grid(row=9, column=0, sticky="w", pady=(0, t.pad_small))
-        ttk.Label(gap_row, text="Зазор над выбранной деталью, мм", style="Card.Muted.TLabel").pack(side="left")
-        self._ed_gap_var = tk.StringVar(value="0")
-        gap_entry = ttk.Entry(gap_row, textvariable=self._ed_gap_var, style="Card.TEntry", width=8)
-        gap_entry.pack(side="left", padx=(t.pad_small, t.px(4)))
+        def field(col: int, title: str):
+            box = ttk.Frame(props, style="CardInner.TFrame", padding=0)
+            box.grid(row=0, column=col, sticky="sw", padx=(0, t.pad_small))
+            label = ttk.Label(box, text=title, style="Card.Small.Muted.TLabel")
+            label.pack(anchor="w")
+            return box
+        size_box = field(0, "Типоразмер")
+        self._ed_size_box = ttk.Combobox(size_box, textvariable=self._ed_size_var, state="readonly",
+                                         style="Card.TCombobox", width=12)
+        self._ed_size_box.pack(anchor="w")
+        self._ed_size_box.bind("<<ComboboxSelected>>", lambda e: self._ed_apply_props())
+        self._ed_length_field = field(1, "Длина, мм")
+        self._ed_length_box = ttk.Combobox(self._ed_length_field, textvariable=self._ed_length_var, state="readonly",
+                                           style="Card.TCombobox", width=7)
+        self._ed_length_box.pack(anchor="w")
+        self._ed_length_box.bind("<<ComboboxSelected>>", lambda e: self._ed_apply_props())
+        gap_box = field(2, "Зазор над, мм")
+        gap_entry = ttk.Entry(gap_box, textvariable=self._ed_gap_var, style="Card.TEntry", width=7)
+        gap_entry.pack(anchor="w")
         gap_entry.bind("<Return>", lambda e: self._ed_apply_gap())
-        ttk.Button(gap_row, text="Задать", style="Card.TButton", command=self._ed_apply_gap).pack(side="left")
-        self._ed_parts_tree.bind("<<TreeviewSelect>>", lambda e: self._ed_on_part_select())
+        gap_entry.bind("<FocusOut>", lambda e: self._ed_apply_gap(quiet=True))
+        self._ed_gap_entry = gap_entry
+        self._ed_seat_check = ttk.Checkbutton(props, text="На плоскости", variable=self._ed_seat_var,
+                                              style="Card.TCheckbutton", command=self._ed_on_seat_toggle)
+        self._ed_seat_check.grid(row=0, column=3, sticky="sw", pady=(0, t.px(4)))
 
-        ttk.Label(frame, text="Получится", style="Card.Muted.TLabel").grid(row=10, column=0, sticky="w", pady=(t.pad_small, 0))
-        ttk.Label(frame, textvariable=self._ed_stack_var, style="Card.TLabel", wraplength=wrap, justify="left").grid(
-            row=11, column=0, sticky="w")
-        ttk.Label(frame, text="Деталь с пометкой «на плоскости» ложится на плоскость, которую вы выделите в КОМПАС; "
-                         "детали выше встают на неё, детали ниже окажутся под плоскостью (например т-гайка под стенкой "
-                         "профиля: задайте у неё зазор, равный толщине стенки). «Вверх» и «Вниз» двигают деталь "
-                         "по стопке. Винт или болт в наборе только один.",
-                  style="Card.Small.Muted.TLabel", wraplength=wrap, justify="left").grid(
-            row=12, column=0, sticky="w", pady=(t.px(4), 0))
-        self._ed_error = ttk.Label(frame, textvariable=self._ed_error_var, style="Card.Small.Muted.TLabel",
-                                   foreground=t.palette.error, wraplength=wrap, justify="left")
-        self._ed_error.grid(row=13, column=0, sticky="w", pady=(t.px(4), 0))
+        self._ed_warning = ttk.Label(mid, textvariable=self._ed_warning_var, style="Card.TLabel",
+                                     foreground=t.palette.error, wraplength=t.px(460), justify="left")
+        self._ed_warning.grid(row=4, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        self._ed_error = ttk.Label(mid, textvariable=self._ed_error_var, style="Card.Small.Muted.TLabel",
+                                   foreground=t.palette.error, wraplength=t.px(460), justify="left")
+        self._ed_error.grid(row=5, column=0, columnspan=2, sticky="w")
 
-        buttons = ttk.Frame(frame, style="CardInner.TFrame", padding=0)
-        buttons.grid(row=14, column=0, sticky="ew", pady=(t.pad, 0))
-        ttk.Button(buttons, text="Сохранить", style="Primary.TButton", command=self._ed_save).pack(side="left")
-        ttk.Button(buttons, text="Отмена", style="Card.Ghost.TButton", command=top.destroy).pack(side="right")
+        # --- схема: как ляжет набор (обновляется при каждой правке)
+        preview = t.card(split)
+        preview.columnconfigure(0, weight=1)
+        preview.rowconfigure(1, weight=1)
+        ttk.Label(preview, text="Как ляжет", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        self._ed_canvas = tk.Canvas(preview, background=t.palette.surface, highlightthickness=0, borderwidth=0,
+                                    width=t.px(260), height=t.px(300))
+        self._ed_canvas.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+        self._ed_canvas.bind("<Configure>", lambda e: self._ed_draw())
+
+        split.add_pane(lib, min_px=t.px(200), weight=2)
+        split.add_pane(mid, min_px=t.px(380), weight=3)
+        split.add_pane(preview, min_px=t.px(200), weight=2)
+
+        foot = ttk.Frame(top, padding=(t.pad, 0, t.pad, t.pad))
+        foot.grid(row=2, column=0, sticky="ew")
+        foot.columnconfigure(0, weight=1)
+        hint = ttk.Label(foot, text="«На плоскости»: деталь ложится на плоскость, которую вы выделите в КОМПАС; детали "
+                                    "ниже уходят под неё (т-гайке под стенкой профиля задайте зазор, равный толщине "
+                                    "стенки). Винт или болт в наборе один.",
+                         style="Small.Muted.TLabel", wraplength=t.px(560), justify="left")
+        hint.grid(row=0, column=0, sticky="w", padx=(0, t.pad))
+        ttk.Button(foot, text="Отмена", style="Ghost.TButton", command=top.destroy).grid(row=0, column=1, padx=(0, t.pad_small))
+        ttk.Button(foot, text="Сохранить", style="Primary.TButton", command=self._ed_save).grid(row=0, column=2)
 
         self._ed_refresh_stds()
         self._ed_refresh_parts()
+        if self._ed_items:
+            self._ed_select(len(self._ed_items) - 1)        # верхняя деталь (винт): поля сразу заполнены
+        else:
+            self._ed_on_part_select()
 
         top.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - top.winfo_width()) // 2
-        y = self.root.winfo_rooty() + t.px(40)
-        # окно целиком на экране: снизу кнопка «Сохранить» (на 200% и 1800 px окно не помещалось)
-        screen_h = top.winfo_screenheight()
+        split.refresh_request()
+        top.update_idletasks()
+        # окно сразу по содержимому (все блоки во всю ширину) и целиком на экране, кнопка «Сохранить» видна
+        screen_w, screen_h = top.winfo_screenwidth(), top.winfo_screenheight()
+        width = min(max(top.winfo_reqwidth(), split.natural_size() + 2 * t.pad), screen_w - t.px(40))
         height = min(top.winfo_reqheight(), screen_h - t.px(80))
-        y = min(y, screen_h - height - t.px(60))
-        top.geometry(f"{top.winfo_reqwidth()}x{height}+{max(0, x)}+{max(0, y)}")
+        top.minsize(min(split.minsize() + 2 * t.pad, width), min(t.px(420), height))
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
+        x = min(max(0, x), max(0, screen_w - width))
+        y = min(self.root.winfo_rooty() + t.px(40), screen_h - height - t.px(60))
+        top.geometry(f"{width}x{height}+{x}+{max(0, y)}")
         top.focus_set()
 
     def _ed_refresh_stds(self) -> None:
@@ -878,83 +1026,76 @@ class ComponentsWindow(WindowBase):
     def _ed_on_std_select(self, _event=None) -> None:
         sel = self._ed_std_tree.selection()
         self._ed_std = self._ed_stds[int(sel[0])] if sel else None
-        self._ed_fill_size()
 
-    def _ed_fill_size(self) -> None:
-        s = self._ed_std
-        if s is None:
-            self._ed_size_box.configure(values=[])
-            self._ed_size_var.set("")
-            self._ed_show_length(False)
-            return
-        self._ed_size_box.configure(values=[size_display(x) for x in s.size_labels])
-        pick = "M8" if "M8" in s.size_labels else ("M6" if "M6" in s.size_labels else (s.size_labels[0] if s.size_labels else ""))
-        self._ed_size_var.set(size_display(pick))
-        self._ed_on_size_change()
+    def _ed_set_diameter(self) -> str | None:
+        """Диаметр уже набранных деталей («M8»): новая деталь берётся того же диаметра."""
+        for it in reversed(self._ed_items):
+            m = re.match(r"^M[\d.,]+", it.size)
+            if m:
+                return m.group(0)
+        return None
 
-    def _ed_on_size_change(self, _event=None) -> None:
-        s = self._ed_std
-        has = s is not None and s.has_length
-        self._ed_show_length(has)
-        if not has:
-            self._ed_length_var.set("")
-            return
-        size = s.accepts_size(self._ed_size_var.get())
-        lengths = s.lengths_for(size) if size else []
-        self._ed_length_box.configure(values=[fmt_number(x) for x in lengths])
-        if lengths and self._ed_length_var.get() not in [fmt_number(x) for x in lengths]:
-            preferred = [x for x in lengths if x >= 3 * s.dims(size).get("d", 0)]
-            self._ed_length_var.set(fmt_number((preferred or lengths)[0]))
-
-    def _ed_show_length(self, show: bool) -> None:
-        if show:
-            self._ed_length_label.grid()
-            self._ed_length_box.grid()
-        else:
-            self._ed_length_label.grid_remove()
-            self._ed_length_box.grid_remove()
-
-    def _ed_add_part(self) -> None:
-        s = self._ed_std
-        if s is None:
-            self._ed_error_var.set("Сначала выберите стандарт детали из списка.")
-            return
-        size = s.accepts_size(self._ed_size_var.get())
+    def _ed_default_item(self, s: Standard) -> sets.FastenerItem | None:
+        """Новая деталь стандарта `s`: диаметр как у набора (иначе M8, M6 или первый), длина винта ~3d."""
+        size = None
+        dia = self._ed_set_diameter()
+        if dia:
+            size = s.accepts_size(dia) or next(
+                (z for z in s.size_labels if re.match(rf"^{re.escape(dia)}(\s|$)", z)), None)
         if size is None:
-            self._ed_error_var.set(f"В {s.number} нет типоразмера «{self._ed_size_var.get()}».")
-            return
+            size = "M8" if "M8" in s.size_labels else ("M6" if "M6" in s.size_labels else
+                                                       (s.size_labels[0] if s.size_labels else None))
+        if size is None:
+            return None
         length = None
         if s.has_length:
-            try:
-                length = float(self._ed_length_var.get().replace(",", "."))
-            except ValueError:
-                self._ed_error_var.set(f"Для {s.number} {size_display(size)} нужна длина винта.")
-                return
-            if not s.length_ok(size, length):
-                self._ed_error_var.set(f"Длина {length:g} мм недопустима для {s.number} {size_display(size)}.")
-                return
+            lengths = s.lengths_for(size)
+            if not lengths:
+                return None
+            preferred = [x for x in lengths if x >= 3 * s.dims(size).get("d", 0)]
+            length = (preferred or lengths)[0]
+        return sets.FastenerItem(s.id, size, length)
+
+    def _ed_add_part(self) -> None:
+        """Добавить выбранную в каталоге деталь наверх стопки; её поля сразу можно поправить."""
+        s = self._ed_std
+        if s is None:
+            self._ed_error_var.set("Сначала выберите деталь в каталоге слева.")
+            return
         if sets.is_screw(s) and any(
                 (o := self.catalog.standards.get(i.standard)) is not None and sets.is_screw(o) for i in self._ed_items):
-            self._ed_error_var.set("В наборе уже есть винт или болт: второй добавить нельзя.")
+            self._ed_error_var.set("В наборе уже есть винт или болт: второй добавить нельзя (поменяйте его в составе).")
             return
-        self._ed_items.append(sets.FastenerItem(s.id, size, length))
+        item = self._ed_default_item(s)
+        if item is None:
+            self._ed_error_var.set(f"У {s.number} нет типоразмеров с длиной.")
+            return
+        self._ed_items.append(item)
         self._ed_error_var.set("")
         self._ed_refresh_parts()
+        self._ed_select(len(self._ed_items) - 1)
 
     def _ed_refresh_parts(self) -> None:
         tree = self._ed_parts_tree
+        keep = self._ed_selected()
         tree.delete(*tree.get_children())
         # показываем стопкой сверху вниз; iid остаётся индексом в _ed_items (0 = нижняя деталь)
         for i in reversed(range(len(self._ed_items))):
             it = self._ed_items[i]
             s = self.catalog.standards.get(it.standard)
-            text = s.names(it.size, it.length).file_stem if s else f"{it.standard} {it.size}"
-            if i == self._ed_seat and len(self._ed_items) > 1:
-                text += "   ◆ на плоскости"
-            if it.gap and i < len(self._ed_items) - 1:
-                text += f"   ↕ зазор над ней {fmt_number(it.gap)} мм"
-            tree.insert("", "end", iid=str(i), text=text)
+            name = f"{s.kind_name} {s.number}" if s else it.standard
+            seat = "◆" if i == self._ed_seat and len(self._ed_items) > 1 else ""
+            gap = fmt_number(it.gap) if it.gap and i < len(self._ed_items) - 1 else ""
+            length = fmt_number(it.length) if it.length is not None else ""
+            tree.insert("", "end", iid=str(i), values=(name, size_display(it.size), length, gap, seat))
+        if keep is not None and keep < len(self._ed_items):
+            tree.selection_set(str(keep))
         self._ed_update_stack()
+
+    def _ed_select(self, i: int) -> None:
+        self._ed_parts_tree.selection_set(str(i))
+        self._ed_parts_tree.see(str(i))
+        self._ed_on_part_select()
 
     def _ed_set(self) -> sets.FastenerSet:
         seat = min(self._ed_seat, max(len(self._ed_items) - 1, 0))
@@ -962,23 +1103,20 @@ class ComponentsWindow(WindowBase):
 
     def _ed_update_stack(self) -> None:
         self._ed_draw()
+        self._ed_warning_var.set("")
         if not self._ed_items:
-            self._ed_stack_var.set("Набор пуст: добавьте детали.")
             return
         try:
-            tmp = self._ed_set()
-            text = sets.stack_text(self.catalog.standards, tmp, top_down=True)
-            warning = sets.screw_warning(self.catalog.standards, tmp)
-            self._ed_stack_var.set(f"{text}\n{warning}" if warning else text)
+            self._ed_warning_var.set(sets.screw_warning(self.catalog.standards, self._ed_set()) or "")
         except sets.SetError as e:
-            self._ed_stack_var.set(str(e))
+            self._ed_warning_var.set(str(e))
 
     def _ed_draw(self) -> None:
         canvas = getattr(self, "_ed_canvas", None)
         if canvas is None:
             return
         if not self._ed_items:
-            stack_view.draw(canvas, self.theme, None, "Добавьте детали: здесь появится, как ляжет набор")
+            stack_view.draw(canvas, self.theme, None, "Добавьте детали из каталога: здесь появится, как ляжет набор")
             return
         try:
             stack_view.draw(canvas, self.theme, sets.stack_outline(self.catalog.standards, self._ed_set()))
@@ -990,31 +1128,106 @@ class ComponentsWindow(WindowBase):
         return int(sel[0]) if sel else None
 
     def _ed_on_part_select(self) -> None:
+        """Поля под составом показывают выбранную деталь; правка полей сразу меняет её (без удаления)."""
         i = self._ed_selected()
-        if i is not None and i < len(self._ed_items):
-            self._ed_gap_var.set(fmt_number(self._ed_items[i].gap))
+        state = "disabled" if i is None or i >= len(self._ed_items) else "!disabled"
+        for w in (self._ed_size_box, self._ed_length_box, self._ed_gap_entry, self._ed_seat_check):
+            w.state([state])
+        if state == "disabled":
+            self._ed_part_title_var.set("Выберите деталь в составе, чтобы поменять её размеры")
+            return
+        it = self._ed_items[i]
+        s = self.catalog.standards.get(it.standard)
+        self._ed_filling = True
+        try:
+            self._ed_part_title_var.set(f"Выбранная деталь: {s.kind_name} {s.number}" if s else it.standard)
+            self._ed_size_box.configure(values=[size_display(x) for x in s.size_labels] if s else [])
+            self._ed_size_var.set(size_display(it.size))
+            has = s is not None and s.has_length
+            if has:
+                self._ed_length_field.grid()
+                self._ed_length_box.configure(values=[fmt_number(x) for x in s.lengths_for(it.size)])
+                self._ed_length_var.set(fmt_number(it.length) if it.length is not None else "")
+            else:
+                self._ed_length_field.grid_remove()
+                self._ed_length_var.set("")
+            self._ed_gap_var.set(fmt_number(it.gap))
+            self._ed_seat_var.set(i == self._ed_seat)
+        finally:
+            self._ed_filling = False
+
+    def _ed_apply_props(self) -> None:
+        """Типоразмер или длина выбранной детали поменялись: заменить её на месте (зазор и место в стопке те же)."""
+        if self._ed_filling:
+            return
+        i = self._ed_selected()
+        if i is None or i >= len(self._ed_items):
+            return
+        it = self._ed_items[i]
+        s = self.catalog.standards.get(it.standard)
+        if s is None:
+            return
+        size = s.accepts_size(self._ed_size_var.get())
+        if size is None:
+            self._ed_error_var.set(f"В {s.number} нет типоразмера «{self._ed_size_var.get()}».")
+            return
+        length = None
+        if s.has_length:
+            lengths = s.lengths_for(size)
+            if not lengths:
+                self._ed_error_var.set(f"Для {s.number} {size_display(size)} нет допустимой длины.")
+                return
+            try:
+                length = float(self._ed_length_var.get().replace(",", "."))
+            except ValueError:
+                length = it.length if it.length is not None else lengths[0]
+            if not s.length_ok(size, length):
+                length = min(lengths, key=lambda x: abs(x - length))    # другой диаметр: ближайшая длина из ряда
+        self._ed_items[i] = replace(it, size=size, length=length)
+        self._ed_error_var.set("")
+        self._ed_refresh_parts()
+        self._ed_select(i)
+
+    def _ed_on_seat_toggle(self) -> None:
+        if self._ed_filling:
+            return
+        i = self._ed_selected()
+        if i is None:
+            return
+        if not self._ed_seat_var.get():
+            # на плоскости всегда одна деталь: снять отметку можно, только отметив другую
+            self._ed_seat_var.set(i == self._ed_seat)
+            if i == self._ed_seat:
+                self._ed_error_var.set("На плоскости всегда одна деталь: отметьте другую деталь набора.")
+            return
+        self._ed_set_seat()
 
     def _ed_set_seat(self) -> None:
         """Выбранная деталь ложится на плоскость (например шайба, а т-гайка под плоскостью)."""
         i = self._ed_selected()
         if i is None:
-            self._ed_error_var.set("Выберите в списке деталь, которая ляжет на плоскость.")
+            self._ed_error_var.set("Выберите в составе деталь, которая ляжет на плоскость.")
             return
         self._ed_seat = i
         self._ed_error_var.set("")
         self._ed_refresh_parts()
-        self._ed_parts_tree.selection_set(str(i))
+        self._ed_select(i)
 
-    def _ed_apply_gap(self) -> None:
+    def _ed_apply_gap(self, quiet: bool = False) -> None:
         """Зазор между выбранной деталью и деталью над ней (например толщина стенки профиля)."""
+        if self._ed_filling:
+            return
         i = self._ed_selected()
-        if i is None:
-            self._ed_error_var.set("Выберите в списке деталь, над которой нужен зазор.")
+        if i is None or i >= len(self._ed_items):
+            if not quiet:
+                self._ed_error_var.set("Выберите в составе деталь, над которой нужен зазор.")
             return
         try:
             gap = float(self._ed_gap_var.get().replace(",", ".").strip() or 0)
         except ValueError:
             self._ed_error_var.set("Зазор: введите число в миллиметрах, например 5.")
+            return
+        if gap == self._ed_items[i].gap:
             return
         if not 0.0 <= gap <= 1000.0:
             self._ed_error_var.set("Зазор должен быть от 0 до 1000 мм.")
@@ -1025,10 +1238,10 @@ class ComponentsWindow(WindowBase):
         self._ed_items[i] = replace(self._ed_items[i], gap=gap)
         self._ed_error_var.set("")
         self._ed_refresh_parts()
-        self._ed_parts_tree.selection_set(str(i))
+        self._ed_select(i)
 
     def _ed_move(self, delta: int) -> None:
-        """Сдвинуть выбранную деталь по стопке: +1 выше (кнопка «Вверх»), -1 ниже."""
+        """Сдвинуть выбранную деталь по стопке: +1 выше (кнопка «Выше»), -1 ниже."""
         sel = self._ed_parts_tree.selection()
         if not sel:
             return
@@ -1037,9 +1250,9 @@ class ComponentsWindow(WindowBase):
             self._ed_items[i], self._ed_items[j] = self._ed_items[j], self._ed_items[i]
             if self._ed_seat in (i, j):                  # пометка «на плоскости» едет вместе с деталью
                 self._ed_seat = j if self._ed_seat == i else i
+            self._ed_parts_tree.selection_set(())
             self._ed_refresh_parts()
-            self._ed_parts_tree.selection_set(str(j))
-            self._ed_parts_tree.see(str(j))
+            self._ed_select(j)
 
     def _ed_remove(self) -> None:
         sel = self._ed_parts_tree.selection()
@@ -1048,7 +1261,12 @@ class ComponentsWindow(WindowBase):
             self._ed_items.pop(i)
             if self._ed_seat > i or self._ed_seat >= len(self._ed_items):
                 self._ed_seat = max(self._ed_seat - 1, 0)
+            self._ed_parts_tree.selection_set(())
             self._ed_refresh_parts()
+            if self._ed_items:
+                self._ed_select(min(i, len(self._ed_items) - 1))
+            else:
+                self._ed_on_part_select()
 
     def _ed_save(self) -> None:
         err = self._save_set(self._ed_name_var.get(), self._ed_items, self._ed_source, self._ed_set().seat)
@@ -1181,6 +1399,7 @@ class ComponentsWindow(WindowBase):
             self.std_verified.configure(text="Таблица не сверена с оригиналом стандарта" if self.theme.compact else
                                         "Таблица не сверена с оригиналом стандарта (размеры из открытых источников)",
                                         foreground=self.theme.palette.muted)
+        self.std_source.configure(text=f"Источник: {std.number}, подробнее")
         labels = std.size_labels
         self.size_box.configure(values=[size_display(x) for x in labels])
         old = self.size_var.get().replace(",", ".")
@@ -1207,12 +1426,25 @@ class ComponentsWindow(WindowBase):
         self.fit_min_size()        # у разных стандартов разная высота расшифровки: окно не должно обрезать карточки
 
     # --- свои размеры (блок «Размеры») ---------------------------------------------------------------------------
+    def _show_dims(self) -> None:
+        """После раскрытия «Размеров»: карточка шире на поля (за счёт чертежа), поля сразу на виду."""
+        if not self.dims_open:
+            return
+        self.page.update_idletasks()
+        ds = self.dims_scroll
+        self.columns_split.grow(self._main_cards[1], ds.inner.winfo_reqwidth() - ds.canvas.winfo_width()
+                                + (ds.vbar.winfo_reqwidth() if ds.scrollable else 0))
+        ds.see(self.dims_frame)
+
     def _toggle_dims(self) -> None:
         self.dims_open = not self.dims_open
         if self.dims_open:
             self.dims_frame.grid()
+            # карточка шире на поля размеров (за счёт чертежа), затем поля сразу на виду (дальше колесом)
+            self.page.after_idle(self._show_dims)
         else:
             self.dims_frame.grid_remove()
+            self.dims_scroll.refresh()      # карточка короче: вернуть прокрутку к верху (иначе верх не виден)
         self._update_dims_button()
         self.fit_min_size()
 
@@ -1259,9 +1491,6 @@ class ComponentsWindow(WindowBase):
                             style="Card.TCheckbutton", command=self._on_dim_edited).pack(side="left")
             ttk.Button(bottom, text="Сбросить", style="Card.Ghost.TButton", command=self._reset_all_dims
                        ).pack(side="right")
-            ttk.Label(self.dims_frame, textvariable=self.dims_error_var, style="Card.Small.Muted.TLabel",
-                      foreground=t.palette.error, wraplength=t.px(320), justify="left"
-                      ).grid(row=n + 1, column=0, columnspan=4, sticky="w")
         self._update_dims_button()
 
     def _dim_values(self) -> tuple[dict[str, float], list[str]]:

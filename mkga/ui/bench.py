@@ -123,7 +123,8 @@ def find_clipped_widgets(root, *, skip=()) -> list[str]:
         запрос подписи уже учитывает её шрифт, текст и перенос, поэтому подпись, которой не хватило места, попадает сюда;
       * виджет выходит за границы родителя.
     Возвращает строки вида «путь: что не так»; пустой список значит всё помещается. `skip`: виджеты, которые не проверять
-    (например страница в режиме прокрутки, она намеренно больше окна).
+    (например страница в режиме прокрутки, она намеренно больше окна). Окна на холсте (содержимое `ScrollFrame`) не
+    проверяются сами, только их потомки.
     """
     root.update_idletasks()
     problems: list[str] = []
@@ -133,7 +134,8 @@ def find_clipped_widgets(root, *, skip=()) -> list[str]:
         for child in widget.winfo_children():
             if child.winfo_class() == "Toplevel" or str(child) in skipped:
                 continue
-            if child.winfo_viewable():
+            # содержимое прокручиваемой области (окно на холсте, mkga/ui/scroll.py) намеренно больше видимой части
+            if child.winfo_viewable() and widget.winfo_class() != "Canvas":
                 cls, w, h = child.winfo_class(), child.winfo_width(), child.winfo_height()
                 rw, rh = child.winfo_reqwidth(), child.winfo_reqheight()
                 label = f"{child} ({cls})"

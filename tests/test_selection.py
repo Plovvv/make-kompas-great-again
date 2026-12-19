@@ -71,6 +71,62 @@ class FakeSelectionTests(unittest.TestCase):
         self.assertEqual(edge_item["curve"], "circle")
         self.assertAlmostEqual(edge_item["radius"], 3.0, places=9)
 
+    def test_circle_edge_gives_the_hole_axis(self):
+        # соосность по ребру (замечание владельца 16.12.2026): центр и ось по трём точкам кривой
+        kompas, doc = self.make_kompas()
+        doc.select_objects(FakeSelectedEdge.hole_circle((8, 5, 10), 3.3))
+        item = selection.read_selection(kompas, doc)[0]
+        self.assertEqual(item["curve"], "circle")
+        for got, want in zip(item["axis_point"], (8.0, 5.0, 10.0)):
+            self.assertAlmostEqual(got, want, places=6)
+        self.assertAlmostEqual(abs(item["axis_dir"][2]), 1.0, places=9)
+
+    def test_revolved_hole_with_inward_surface_normal(self):
+        # живой v25 18.12.2026: у отверстия, полученного вращением, нормаль поверхности к оси; ось не сдвигается
+        kompas, doc = self.make_kompas()
+        hole = FakeSelectedFace("cylinder", point=(8, 5, 0), radius=3.2, hole=True)
+        hole.surface_normal_inward = True
+        doc.select_objects(hole)
+        item = selection.read_selection(kompas, doc)[0]
+        for got, want in zip(item["axis_point"][:2], (8.0, 5.0)):
+            self.assertAlmostEqual(got, want, places=6)
+
+    def test_part_inside_a_rotated_subassembly(self):
+        # живой v25 18.12.2026 (сборка петли): зенковка детали в подсборке, повёрнутой на 180° вокруг X;
+        # положения складываются по цепочке Parent, иначе ось выходила в (-21.35, -7.75) вместо (21.5, 7.75)
+        from mkga.core.fake import FakePlacement3D
+
+        class Node:
+            def __init__(self, ref, placement, parent=None):
+                self.Reference, self.Placement, self.Parent, self.Name, self.FileName = ref, placement, parent, ref, ref
+
+        kompas, doc = self.make_kompas()
+        top = doc.TopPart
+        sub = Node("sub", FakePlacement3D((42.849693249, 0.0, -1.9), ((1, 0, 0), (0, -1, 0), (0, 0, -1))), top)
+        part = Node("part", FakePlacement3D((-22.699693249, 0.0, 0.0), ((-1, 0, 0), (0, -1, 0), (0, 0, 1))), sub)
+        cone = FakeSelectedFace("cone", point=(-1.35, 7.75, 1.75), radius=3.75, slope=1.0, height=1.75, part=part)
+        plane = FakeSelectedFace("plane", point=(-1.25, 0.0, 1.9), normal=(0.0, 0.0, 1.0), part=part)
+        c, pl = selection.describe(cone, top), selection.describe(plane, top)
+        self.assertAlmostEqual(c["axis_point"][0], 21.5, places=5)
+        self.assertAlmostEqual(c["axis_point"][1], 7.75, places=5)
+        self.assertAlmostEqual(abs(c["axis_dir"][2]), 1.0, places=9)
+        self.assertEqual(pl["normal"], (0.0, 0.0, -1.0))
+        self.assertAlmostEqual(pl["point"][2], -3.8, places=6)
+
+    def test_cone_face_gives_axis_and_rings(self):
+        # зенковка (18.12.2026): ось и два кольца (t, r) по нормалям поверхности вращения
+        kompas, doc = self.make_kompas()
+        doc.select_objects(FakeSelectedFace("cone", point=(8, 5, 10), radius=6.3, slope=1.0, height=3.0))
+        item = selection.read_selection(kompas, doc)[0]
+        self.assertEqual(item["surface"], "cone")
+        self.assertAlmostEqual(abs(item["axis_dir"][2]), 1.0, places=9)
+        self.assertAlmostEqual(item["axis_point"][0], 8.0, places=6)
+        self.assertAlmostEqual(item["axis_point"][1], 5.0, places=6)
+        (t1, r1), (t2, r2) = item["rings"]
+        self.assertAlmostEqual((r2 - r1) / (t2 - t1) * (1 if item["axis_dir"][2] > 0 else -1), 1.0, places=6)
+        z1 = item["axis_point"][2] + t1 * item["axis_dir"][2]
+        self.assertAlmostEqual(r1, 6.3 + (z1 - 10.0), places=6)
+
     def test_summary_plural_forms(self):
         kompas, doc = self.make_kompas()
         doc.select_objects(FakeSelectedFace("plane"), FakeSelectedFace("plane"))

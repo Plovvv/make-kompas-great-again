@@ -67,6 +67,8 @@ TOOL_LABELS = {
     "recipe_example": "Читаю образец…",
     "assembly_preview": "Строю предпросмотр сборки…",
     "assembly_create": "Создаю сборку…",
+    "part_params": "Читаю размеры детали…",
+    "part_params_set": "Меняю размеры детали…",
     "vcs_status": "Смотрю версии…",
     "vcs_log": "Читаю журнал версий…",
     "vcs_commit": "Сохраняю версию…",

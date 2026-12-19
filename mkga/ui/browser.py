@@ -24,11 +24,12 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .. import home_model
-from ..bundled import BundledMod, bundled_by_id, load_bundled
+from ..bundled import BundledMod, bundled_by_id, load_bundled, merge_entries
+from ..hub_model import UPDATE, build_rows, plan_text
 from ..core.safe_io import BackupStore
 from ..core.settings import Settings
 from ..hub_log import LogFile, default_log_dir
-from ..installer import install_from_registry, install_zip, list_installed, uninstall
+from ..installer import InstallError, install_from_registry, install_zip, list_installed, uninstall
 from ..launcher import start_mod
 from ..manifest import Manifest
 from ..registry import RegistryEntry, load_registry
@@ -1052,7 +1053,17 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             self.app.home_state.get("recent", {}),
             page.search_var.get(),
         )
-        page.refresh(tiles, self.app.updates_text)
+        lines = [line for line in (self.app.updates_text, home_model.mod_updates_text(self._mod_update_rows())) if line]
+        page.refresh(tiles, "\n".join(lines) or None)
+
+    def _mod_update_rows(self) -> list:
+        """Установленные моды, для которых в поставке или каталоге есть версия новее (для строки на главной)."""
+        try:
+            rows = build_rows(merge_entries(self.entries, list(self._bundled.values())),
+                              list(self.app.installed.values()))
+        except Exception:  # noqa: BLE001 - строка обновлений не должна ронять главную
+            return []
+        return [r for r in rows if r.state == UPDATE and r.is_installed and r.entry is not None]
 
     def refresh_home_pages(self) -> None:
         for page in self._home_pages.values():
@@ -1074,8 +1085,43 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         """Строка «Доступна версия» на главной: обновить хаб, если есть новая версия, иначе каталог модов."""
         if self._update_release is not None:
             self._update_clicked()
+        elif self._mod_update_rows():
+            self._update_mods_from_home()
         else:
             self.open_service("catalog")
+
+    def _on_catalog(self, entries, error: str) -> None:
+        super()._on_catalog(entries, error)
+        self.refresh_home_pages()      # в каталоге могли появиться новые версии модов
+
+    def _update_mods_from_home(self) -> None:
+        """Кнопка «Обновить» на главной: обновить все установленные моды, у которых есть новая версия.
+
+        Как «Обновить» в карточке мода: сначала план и вопрос, без «Да» ничего не пишется;
+        данные модов (`data/<id>`) не затрагиваются. После установки главная обновляется сама
+        (`on_busy_changed` перечитывает установленные моды).
+        """
+        if self._busy:
+            return
+        due = self._mod_update_rows()
+        if not due:
+            return
+        entries = [r.entry for r in due]
+        listing = "\n".join(f"  • {r.name}: {r.installed_version} → {(r.latest_tag or '').lstrip('vV')}" for r in due)
+
+        def work(ctx: ModContext) -> None:
+            try:
+                plan = plan_text([c for e in entries for c in self._plan_entry(e)])
+            except (InstallError, OSError) as e:
+                plan = f"План составить не удалось: {e}"
+            if not self.ask(f"Обновить моды?\n\n{listing}\n\n{plan}\n\nВаши данные модов (настройки, свои детали, "
+                            "имена) не затрагиваются. Закройте вкладки и окна этих модов.", question="Обновить?"):
+                ctx.log("Обновление модов отменено: ничего не изменено.", tag="muted")
+                return
+            for entry in entries:
+                self._install_entry(ctx, entry)
+
+        self.run_in_background(self._friendly(work), "Обновление модов")
 
     # --- обновление хаба (HubUpdateMixin) --------------------------------------------------
     def _show_update(self, release) -> None:

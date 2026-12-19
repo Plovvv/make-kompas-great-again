@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "name": "Колесо зубчатое z=24 m=2 b=15; V = (gear_area(z, m) - pi*d^2/4)*b",
+  "params": {
+    "b": 15,
+    "d": 12,
+    "m": 2,
+    "z": 24
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "wheel",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "gear": {
+            "z": "z",
+            "module": "m"
+          }
+        },
+        {
+          "circle": {
+            "x": 0,
+            "y": 0,
+            "r": "d/2"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "wheel",
+      "depth": "b"
+    }
+  ],
+  "props": {
+    "title": "Колесо зубчатое z=24 m=2",
+    "material": {
+      "name": "Сталь 45",
+      "density_g_cm3": 7.85
+    }
+  },
+  "expect": {
+    "volume_mm3": "(gear_area(z, m) - pi*d**2/4)*b",
+    "volume_tol": 0.0001,
+    "bbox_mm": [
+      "-m*(z/2+1)",
+      "-m*(z/2+1)",
+      0,
+      "m*(z/2+1)",
+      "m*(z/2+1)",
+      "b"
+    ],
+    "bbox_tol_mm": 0.01
+  }
+}

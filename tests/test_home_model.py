@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from mkga.home_model import HomeTile, build_tiles, pin, touch_recent, unpin, updates_line
+from mkga.home_model import HomeTile, build_tiles, pin, touch_recent, unpin, updates_line, mod_updates_text
 from mkga.hub_model import ModRow
 from mkga.manifest import parse_manifest
 from mkga.updater import Release
@@ -118,3 +118,14 @@ class UpdatesLineTests(unittest.TestCase):
         row = ModRow(id="catalog", name="Каталог", description="", tags=(), state="update",
                      latest_tag="v0.16.1")
         self.assertEqual(updates_line(release, [row]), "Есть обновления: хаб 0.3.3, Каталог 0.16.1")
+
+
+class ModUpdatesTextTests(unittest.TestCase):
+    def test_text(self):
+        from types import SimpleNamespace as R
+        self.assertIsNone(mod_updates_text([]))
+        self.assertEqual(mod_updates_text([R(name="Каталог", installed_version="0.18.0", latest_tag="v0.19.0")]),
+                         "Новая версия мода: Каталог 0.18.0 → 0.19.0")
+        self.assertEqual(mod_updates_text([R(name="А", installed_version="1.0", latest_tag="v1.1"),
+                                           R(name="Б", installed_version="", latest_tag="2.0")]),
+                         "Новые версии модов: А 1.0 → 1.1, Б 2.0")

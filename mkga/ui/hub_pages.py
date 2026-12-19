@@ -42,6 +42,7 @@ from .. import updater
 from ..runner import ModContext
 from . import mod_icon
 from .base import WindowBase
+from .split import Split
 from .theme import palette_by_name
 
 THEME_CYCLE = ("system", "light", "dark")
@@ -88,9 +89,12 @@ class CatalogPageMixin:
         self._folder_btn.grid(row=0, column=5)
         self._buttons += [self._file_btn, self._folder_btn]
 
-        # список
-        list_card = t.card(page)
-        list_card.grid(row=1, column=0, sticky="nsew", padx=(0, t.pad))
+        # список и карточка мода разделены подвижной границей (T16)
+        split = Split(page, "horizontal", key="hub.mods", settings=getattr(self.ctx, "settings", None))
+        self._mods_split = split
+        split.grid(row=1, column=0, columnspan=2, sticky="nsew")
+
+        list_card = t.card(split)
         list_card.columnconfigure(0, weight=1)
         list_card.rowconfigure(0, weight=1)
         # колонка #0 только под значок мода (T09); у строк нет вложенности, поэтому без места под треугольник
@@ -126,9 +130,10 @@ class CatalogPageMixin:
         self.empty.grid(row=0, column=0, columnspan=2, sticky="nsew")
 
         # карточка выбранного мода
-        details_card = t.card(page)
-        details_card.grid(row=1, column=1, sticky="ns")
+        details_card = t.card(split)
         self._build_details(details_card)
+        split.add_pane(list_card, min_px=t.px(220), weight=1)
+        split.add_pane(details_card, min_px=t.px(310), weight=0)
         return page
 
     def _build_details(self, card: ttk.Frame) -> None:
@@ -498,8 +503,12 @@ class HistoryPageMixin:
                              "покажет, что вернётся.", style="Small.Muted.TLabel", wraplength=t.px(780),
                   justify="left").grid(
             row=1, column=0, sticky="w")
-        card = t.card(page)
-        card.grid(row=1, column=0, sticky="nsew", padx=(0, t.pad))
+        # таблица записей и карточка выбранной записи разделены подвижной границей (T16)
+        split = Split(page, "horizontal", key="hub.history", settings=getattr(self.ctx, "settings", None))
+        self._history_split = split
+        split.grid(row=1, column=0, columnspan=2, sticky="nsew")
+
+        card = t.card(split)
         card.columnconfigure(0, weight=1)
         card.rowconfigure(0, weight=1)
         # ширины столбцов как у списка модов (470 px вместе): страница не шире страницы каталога (маленькие экраны)
@@ -517,9 +526,10 @@ class HistoryPageMixin:
         self.history_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_history_select())
         self.history_empty = ttk.Label(card, text="Моды пока ничего не меняли в ваших файлах.", style="Card.Muted.TLabel")
         self.history_empty.grid(row=0, column=0, columnspan=2)
-        details = t.card(page)
-        details.grid(row=1, column=1, sticky="nsew")
+        details = t.card(split)
         self._build_history_details(details)
+        split.add_pane(card, min_px=t.px(320), weight=1)
+        split.add_pane(details, min_px=t.px(330), weight=1)
         bar = ttk.Frame(page, padding=(0, t.pad, 0, 0))
         bar.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.undo_btn = ttk.Button(bar, text=self.label("Отменить выбранное", "undo"), style="Primary.TButton",

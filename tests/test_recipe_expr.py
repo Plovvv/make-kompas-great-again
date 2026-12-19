@@ -141,9 +141,17 @@ class FunctionTests(unittest.TestCase):
         self.assertEqual(number("round(sqrt(2), 3)", {}), 1.414)
 
     def test_all_declared_functions_are_available(self):
-        self.assertEqual(len(FUNCTIONS), 11)
+        self.assertEqual(len(FUNCTIONS), 12)
         self.assertEqual(set(FUNCTIONS), {"sqrt", "sin", "cos", "tan", "asin", "acos", "atan",
-                                          "min", "max", "abs", "round"})
+                                          "min", "max", "abs", "round", "gear_area"})
+
+    def test_gear_area(self):
+        from mkga.core import gear
+        self.assertAlmostEqual(number("gear_area(z, 2)", {"z": 24}), gear.area(24, 2.0), places=9)
+        self.assertAlmostEqual(number("gear_area(30, 1, 20, 0.3)", {}), gear.area(30, 1.0, 20.0, 0.3))
+        for bad in ("gear_area(24.5, 2)", "gear_area(3, 2)", "gear_area(24, -1)", "gear_area(6, 1, 20, 1)"):
+            with self.subTest(bad=bad), self.assertRaises(RecipeError):
+                number(bad, {})
 
     def test_unknown_function_is_rejected(self):
         with self.assertRaises(RecipeError) as ctx:

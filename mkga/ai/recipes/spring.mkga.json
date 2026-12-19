@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Пружина сжатия D=20 d=2 шаг 5, 6 витков; V = pi*d^2/4*pi*D*n",
+  "params": {
+    "D": 20,
+    "d": 2,
+    "n": 6,
+    "p": 5
+  },
+  "ops": [
+    {
+      "op": "spring",
+      "diameter": "D",
+      "wire": "d",
+      "pitch": "p",
+      "turns": "n",
+      "hand": "right"
+    }
+  ],
+  "props": {
+    "title": "Пружина сжатия D=20 d=2",
+    "material": {
+      "name": "Сталь 65Г",
+      "density_g_cm3": 7.85
+    }
+  },
+  "expect": {
+    "volume_mm3": "pi*d**2/4*pi*D*n",
+    "volume_tol": 1e-06,
+    "bbox_mm": [
+      "-(D+d)/2",
+      "-(D+d)/2",
+      "-d/2",
+      "(D+d)/2",
+      "(D+d)/2",
+      "n*p+d/2"
+    ],
+    "bbox_tol_mm": 0.01
+  }
+}

@@ -22,6 +22,8 @@ from mkga.ui import dock
 from mkga.ui import mod_icon
 from mkga.ui.base import WindowBase
 from mkga.ui.notify import Notifier
+from mkga.ui.scroll import ScrollFrame
+from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, palette_by_name
 
 from . import account_ui
@@ -167,7 +169,8 @@ class AgentWindow(WindowBase):
         self._acp_config_options: list[dict] = []
         self._acp_model_names: dict[str, str] = {}     # подпись в списке -> value настройки
         self._acp_model_name = ""
-        self.acp = AcpBridge(self, model_getter=self._saved_acp_model)
+        self._acp_effort_names: dict[str, str] = {}    # подпись «усилия» -> value настройки
+        self.acp = AcpBridge(self, model_getter=self._saved_acp_model, effort_getter=self._saved_acp_effort)
         self._account_var = None
         self.conversation = None
         try:
@@ -216,13 +219,26 @@ class AgentWindow(WindowBase):
     def _build(self) -> None:
         t, p = self.theme, self.theme.palette
         page = self.page
-        page.columnconfigure(0, weight=0)
-        page.columnconfigure(1, weight=1)
-        page.columnconfigure(2, weight=0)
+        page.columnconfigure(0, weight=1)
         page.rowconfigure(0, weight=1)
 
+        # --- подвижные границы (T16): главные блоки окна в контейнерах Split
+        settings = getattr(self.ctx, "settings", None)
+        self.split_wide = Split(page, "horizontal", key="agent.wide", settings=settings)
+        self.split_wide.grid(row=0, column=0, sticky="nsew")
+        self._sidebar_pane = ttk.Frame(self.split_wide)
+        self._center_pane = ttk.Frame(self.split_wide)
+        self._info_pane = ttk.Frame(self.split_wide)
+        for pane in (self._sidebar_pane, self._center_pane, self._info_pane):
+            pane.columnconfigure(0, weight=1)
+            pane.rowconfigure(0, weight=1)
+        # боковая панель и «Расход» видны только в широкой раскладке (_sync_wide_panes)
+        self.split_wide.add_pane(self._sidebar_pane, min_px=t.px(240), weight=0)
+        self.split_wide.add_pane(self._center_pane, min_px=t.px(340), weight=1)
+        self.split_wide.add_pane(self._info_pane, min_px=t.px(260), weight=0)
+
         # --- левая панель: список разговоров
-        self.sidebar = ttk.Frame(page, padding=(t.pad, t.pad))
+        self.sidebar = ttk.Frame(self._sidebar_pane, padding=(t.pad, t.pad))
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.columnconfigure(0, weight=1)
         self.sidebar.rowconfigure(1, weight=1)
@@ -263,8 +279,8 @@ class AgentWindow(WindowBase):
             check.grid(row=1, column=0, sticky="w", pady=(t.px(4), 0))
 
         # --- центр
-        self.center = ttk.Frame(page, padding=(t.pad_small, t.pad))
-        self.center.grid(row=0, column=1, sticky="nsew")
+        self.center = ttk.Frame(self._center_pane, padding=(t.pad_small, t.pad))
+        self.center.grid(row=0, column=0, sticky="nsew")
         self.center.columnconfigure(0, weight=1)
         self.center.rowconfigure(1, weight=1)
 
@@ -304,6 +320,14 @@ class AgentWindow(WindowBase):
         self.acp_model_box.grid_remove()
         self.acp_model_note.grid_remove()
 
+        # «Усилие» агента ACP (категория thought_level): глубже думает дольше. Виден, если агент его предлагает.
+        self._acp_effort_var = tk.StringVar()
+        self.acp_effort_box = ttk.Combobox(self.model_frame, textvariable=self._acp_effort_var,
+                                           state="readonly", width=14)
+        self.acp_effort_box.grid(row=0, column=2, sticky="e", padx=(t.px(4), 0))
+        self.acp_effort_box.bind("<<ComboboxSelected>>", self._on_acp_effort_selected)
+        self.acp_effort_box.grid_remove()
+
         # Шапка, вторая строка (A38): точка связи с КОМПАС, активный документ и расход/лимиты.
         self.status_row = ttk.Frame(self.header)
         self.status_row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(t.px(4), 0))
@@ -325,8 +349,19 @@ class AgentWindow(WindowBase):
                                      style="Small.Muted.TLabel", anchor="e", justify="right")
         self.usage_label.grid(row=0, column=3, sticky="e", padx=(t.pad_small, 0))
 
-        self.transcript_card = ttk.Frame(self.center, style="Card.TFrame")
-        self.transcript_card.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+        # --- переписка и ввод: вертикальный Split, ввод можно сделать выше (T16)
+        self.chat_split = Split(self.center, "vertical", key="agent.chat", settings=settings)
+        self.chat_split.grid(row=1, column=0, sticky="nsew")
+        self._transcript_pane = ttk.Frame(self.chat_split)
+        self._input_pane = ttk.Frame(self.chat_split)
+        for pane in (self._transcript_pane, self._input_pane):
+            pane.columnconfigure(0, weight=1)
+            pane.rowconfigure(0, weight=1)
+        self.chat_split.add_pane(self._transcript_pane, min_px=t.px(160), weight=1)
+        self.chat_split.add_pane(self._input_pane, min_px=t.px(120), weight=0)
+
+        self.transcript_card = ttk.Frame(self._transcript_pane, style="Card.TFrame")
+        self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         self.transcript_card.columnconfigure(0, weight=1)
         self.transcript_card.rowconfigure(0, weight=1)
         self.text = tk.Text(self.transcript_card, wrap="word", height=5, width=2, relief="flat",
@@ -343,10 +378,12 @@ class AgentWindow(WindowBase):
 
         self._build_start_card()
 
-        self.input_card = ttk.Frame(self.center, style="Card.TFrame", padding=t.pad_small)
-        self.input_card.grid(row=2, column=0, sticky="ew", pady=(t.pad_small, 0))
+        self.input_card = ttk.Frame(self._input_pane, style="Card.TFrame", padding=t.pad_small)
+        # поле ввода растёт вместе с блоком ввода (границу «переписка / ввод» можно тянуть вверх)
+        self.input_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         self.input_card.columnconfigure(0, weight=0)
         self.input_card.columnconfigure(1, weight=1)
+        self.input_card.rowconfigure(1, weight=1)
 
         # строка «Выделено: …» над запросом (A27): обновляется вместе с проверкой КОМПАС.
         self.selection_var = tk.StringVar(value="")
@@ -358,7 +395,7 @@ class AgentWindow(WindowBase):
         # «+» слева от поля: контекст вложения/знания/набросок (A38). Пока только то, что уже есть: «Прикрепить файл».
         self.plus_btn = ttk.Button(self.input_card, text="＋", style="Card.Ghost.TButton", width=3,
                                    padding=t.px(2), command=self._show_plus_menu)
-        self.plus_btn.grid(row=1, column=0, sticky="w", padx=(0, t.px(4)))
+        self.plus_btn.grid(row=1, column=0, sticky="nw", padx=(0, t.px(4)))
 
         self.input = tk.Text(self.input_card, height=3, width=2, wrap="word", relief="flat",
                              borderwidth=0, background=p.surface, foreground=p.text,
@@ -366,7 +403,7 @@ class AgentWindow(WindowBase):
                              highlightbackground=p.border, highlightcolor=p.accent,
                              padx=t.px(8), pady=t.px(6),
                              font=tkfont.nametofont("TkTextFont"), undo=True)
-        self.input.grid(row=1, column=1, sticky="ew")
+        self.input.grid(row=1, column=1, sticky="nsew")
         self.input.bind("<Return>", self._on_return)
         self.input.bind("<Shift-Return>", self._on_shift_return)
         self.input.bind("<KeyPress>", self._on_input_keypress, add="+")
@@ -392,8 +429,8 @@ class AgentWindow(WindowBase):
         self.send_btn.grid(row=0, column=1, sticky="e")
 
         # --- правая панель: расход
-        self.info = ttk.Frame(page, style="Card.TFrame", padding=t.pad)
-        self.info.grid(row=0, column=2, sticky="nsew")
+        self.info = ttk.Frame(self._info_pane, style="Card.TFrame", padding=t.pad)
+        self.info.grid(row=0, column=0, sticky="nsew")
         self.info.columnconfigure(0, weight=1)
         self.info.rowconfigure(8, weight=1)
         ttk.Label(self.info, text="Расход", style="Card.Heading.TLabel").grid(
@@ -435,12 +472,17 @@ class AgentWindow(WindowBase):
         self._status_var = tk.StringVar(value="Готово")
         self.status_label = ttk.Label(page, textvariable=self._status_var,
                                       style="Small.Muted.TLabel", padding=(t.pad, 2))
-        self.status_label.grid(row=1, column=0, columnspan=3, sticky="ew")
+        self.status_label.grid(row=1, column=0, sticky="ew")
 
     def _build_start_card(self) -> None:
         """Стартовый экран нового диалога (A38): значок мода, «Что построим?», подсказка и примеры-кнопки."""
         t, p = self.theme, self.theme.palette
-        self.start_card = ttk.Frame(self.center, style="Card.TFrame", padding=t.pad)
+        # в прокручиваемой области: при низком блоке переписки примеры не обрезаются (замечание 16.12.2026)
+        self.start_scroll = ScrollFrame(self._transcript_pane, style="Card.TFrame")
+        self.start_scroll.inner.columnconfigure(0, weight=1)
+        self.start_scroll.inner.rowconfigure(0, weight=1)
+        self.start_card = ttk.Frame(self.start_scroll.inner, style="Card.TFrame", padding=t.pad)
+        self.start_card.grid(row=0, column=0, sticky="nsew")
         self.start_card.columnconfigure(0, weight=1)
         self.start_card.rowconfigure(0, weight=1)
         self.start_card.rowconfigure(6, weight=1)
@@ -482,7 +524,7 @@ class AgentWindow(WindowBase):
             self.start_connect_btn.grid()
         try:
             self.transcript_card.grid_remove()
-            self.start_card.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+            self.start_scroll.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         except tk.TclError:
             pass
 
@@ -491,8 +533,8 @@ class AgentWindow(WindowBase):
         t = self.theme
         self._show_start = False
         try:
-            self.start_card.grid_remove()
-            self.transcript_card.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
+            self.start_scroll.grid_remove()
+            self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         except tk.TclError:
             pass
 
@@ -592,20 +634,8 @@ class AgentWindow(WindowBase):
         wide = width >= t.px(900)
         self._wide = wide
 
-        if wide:
-            self.page.columnconfigure(0, minsize=t.px(240))
-            self.sidebar.grid(row=0, column=0, sticky="nsew")
-        else:
-            self.page.columnconfigure(0, minsize=0)
-            self.sidebar.grid_remove()
-
         show_info = bool(wide and width >= t.px(1250) and self._show_usage())
-        if show_info:
-            self.page.columnconfigure(2, minsize=t.px(260))
-            self.info.grid(row=0, column=2, sticky="nsew")
-        else:
-            self.page.columnconfigure(2, minsize=0)
-            self.info.grid_remove()
+        self._sync_wide_panes(show_sidebar=wide, show_info=show_info)
 
         if wide:
             self.hamburger.grid_remove()
@@ -625,11 +655,17 @@ class AgentWindow(WindowBase):
                 self.model_box.configure(width=30 if wide else 22)
                 self.model_frame.grid(row=0, column=2, columnspan=1, sticky="e", pady=0)
             self.acp_model_box.configure(width=14 if selector_below else (16 if wide else 12))
+            self.acp_effort_box.configure(width=12 if selector_below else (14 if wide else 10))
         except tk.TclError:
             pass
 
         self._update_title()
         self._update_usage()
+
+    def _sync_wide_panes(self, show_sidebar: bool, show_info: bool) -> None:
+        """Показать/скрыть боковую панель и «Расход» без пересоздания виджетов (T16)."""
+        self.split_wide.set_visible(self._sidebar_pane, show_sidebar)
+        self.split_wide.set_visible(self._info_pane, show_info)
 
     def _show_usage(self) -> bool:
         return bool(self._provider is not None and getattr(self._provider, "show_usage", True))
@@ -728,6 +764,9 @@ class AgentWindow(WindowBase):
     def _saved_acp_model(self, spec: acp.AgentSpec) -> str:
         return acp_ui.load_saved_model(self.ctx, spec.id)
 
+    def _saved_acp_effort(self, spec: acp.AgentSpec) -> str:
+        return acp_ui.load_saved_effort(self.ctx, spec.id)
+
     def _acp_model_option(self) -> dict | None:
         for option in self._acp_config_options:
             if isinstance(option, dict) and option.get("category") == "model":
@@ -757,6 +796,7 @@ class AgentWindow(WindowBase):
         box = getattr(self, "acp_model_box", None)
         if box is None:
             return
+        self._refresh_acp_effort_box()
         if self._acp_spec is None:
             box.grid_remove()
             self.acp_model_note.grid_remove()
@@ -791,6 +831,51 @@ class AgentWindow(WindowBase):
         self._acp_model_var.set(selected)
         self._acp_model_name = selected
         self._update_title()
+
+    def _refresh_acp_effort_box(self) -> None:
+        """Список «усилия» работающего агента: только если агент его дал (у Claude Code зависит от модели)."""
+        box = getattr(self, "acp_effort_box", None)
+        if box is None:
+            return
+        option = None
+        if self._acp_spec is not None:
+            for candidate in self._acp_config_options:
+                if isinstance(candidate, dict) and candidate.get("category") == "thought_level":
+                    option = candidate
+                    break
+        choices = acp_ui.effort_values(option)
+        if not choices:
+            box.grid_remove()
+            return
+        box.grid()
+        self._acp_effort_names = {}
+        labels: list[str] = []
+        for value, name in choices:
+            label = name if name not in self._acp_effort_names else f"{name} ({value})"
+            self._acp_effort_names[label] = value
+            labels.append(label)
+        box.configure(values=labels)
+        saved = acp_ui.load_saved_effort(self.ctx, self._acp_spec.id)
+        values = {value for value, _name in choices}
+        current = saved if saved in values else str(option.get("currentValue") or "")
+        selected = next((label for label, value in self._acp_effort_names.items() if value == current),
+                        labels[0])
+        self._acp_effort_var.set(selected)
+
+    def _on_acp_effort_selected(self, _event=None) -> None:
+        """Выбор «усилия» запоминается; агент получит его при следующем запуске (как и модель)."""
+        if self._acp_spec is None:
+            return
+        label = self._acp_effort_var.get()
+        value = self._acp_effort_names.get(label)
+        if value is None:
+            return
+        try:
+            acp_ui.save_effort(self.ctx, self._acp_spec.id, value)
+        except Exception as exc:  # noqa: BLE001 - настройка не критична
+            self.log(f"Глубина размышлений не сохранена: {exc}", tag="error")
+            return
+        self.set_status(f"{self._acp_spec.title} · глубина «{label}»: применится при следующем запуске агента")
 
     def _on_acp_model_selected(self, _event=None) -> None:
         """Выбор запоминается; агент получит его при следующем запуске (session/new)."""

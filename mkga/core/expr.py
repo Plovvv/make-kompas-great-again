@@ -31,7 +31,7 @@ MAX_EXPRESSION_LEN = 200
 
 #: Имена функций, доступных в выражении (все остальные вызовы запрещены).
 FUNCTIONS: tuple[str, ...] = (
-    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "min", "max", "abs", "round",
+    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "min", "max", "abs", "round", "gear_area",
 )
 
 #: Имя константы, доступной в выражении помимо параметров.
@@ -247,6 +247,18 @@ def _round(x: float, digits: float | None = None) -> float:
     return float(round(x, int(digits)))
 
 
+def _gear_area(z: float, module: float, pressure_angle: float = 20.0, shift: float = 0.0) -> float:
+    """Площадь торца колеса (мм²) ровно по контуру фигуры `gear` (`mkga.core.gear.area`)."""
+    from . import gear
+
+    if not float(z).is_integer():
+        raise RecipeError(f"gear_area: число зубьев должно быть целым, получено {z:g}")
+    try:
+        return gear.area(int(z), module, pressure_angle, shift)
+    except gear.GearError as exc:
+        raise RecipeError(f"gear_area: {exc}") from None
+
+
 _FUNCS = {
     "sqrt": _sqrt,
     "sin": _sin,
@@ -259,4 +271,5 @@ _FUNCS = {
     "max": max,
     "abs": abs,
     "round": _round,
+    "gear_area": _gear_area,
 }

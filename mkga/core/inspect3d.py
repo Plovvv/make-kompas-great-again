@@ -233,6 +233,7 @@ _COLLECTIONS = (
     ("Holes3D", "hole3d", _generic_params),
     ("Chamfers", "chamfer", _generic_params),
     ("Fillets", "fillet", _generic_params),
+    ("Evolutions", "evolution", _generic_params),     # кинематическая операция (пружина рецепта)
 )
 
 
@@ -399,8 +400,8 @@ def _already_open(src: Path) -> KompasError:
                        "(открыть чужой документ скрыто нельзя, а закрывать его мы не будем)")
 
 
-def _open_owned(kompas, src: Path):
-    """Открыть файл скрыто и только на чтение; вернуть документ, который ТОЧНО открыли мы.
+def _open_owned(kompas, src: Path, read_only: bool = True):
+    """Открыть файл скрыто (по умолчанию только на чтение); вернуть документ, который ТОЧНО открыли мы.
 
     Уже открытый документ не возвращается и не закрывается: если `Open` вернул существующий объект, чтение
     отказывает. Второй, независимый признак «наш»: скрытый документ появляется в `Documents.Count` (на v25
@@ -408,7 +409,7 @@ def _open_owned(kompas, src: Path):
     """
     snapshot = _Snapshot(_documents(kompas))
     with com_errors(f"открытие {src.name}"):
-        doc = kompas.app7.Documents.Open(str(src.resolve()), False, True)
+        doc = kompas.app7.Documents.Open(str(src.resolve()), False, bool(read_only))
     if not doc:
         raise KompasError(f"КОМПАС не открыл {src.name} скрыто: возможно, документ уже открыт "
                           "(закройте его) или файл занят другой программой")
