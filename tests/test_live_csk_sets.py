@@ -53,6 +53,21 @@ class LiveCountersunkSetTests(unittest.TestCase):
                     part.save_as(session, path)
             cls.plates[name] = path
 
+        # подсборка: плита «flush» сдвинута и повёрнута на 180° вокруг X (как петля у владельца 18.12.2026)
+        from mkga.core import constants as C
+        from mkga.core.assembly import _place
+        cls.sub_path = cls.tmp / "sub.a3d"
+        doc = cls.k.app7.Documents.Add(C.ksDocumentAssembly, False)
+        try:
+            plate = doc.TopPart.Parts.AddFromFile(str(cls.plates["flush"]), True, False)
+            _place(plate, (-22.7, 0.0, 0.0), ((-1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0)), "плита")
+            plate.Fixed = True
+            doc.TopPart.RebuildModel(True)
+            with store.begin("live", "подсборка") as session:
+                cls.k.save_as(session, doc, cls.sub_path)
+        finally:
+            doc.Close(0)
+
     @classmethod
     def tearDownClass(cls):
         sys.path.remove(str(MOD_DIR))
@@ -151,6 +166,46 @@ class LiveCountersunkSetTests(unittest.TestCase):
         doc, top, raw, _cone = self._place("proud", flipped=True)
         try:
             self._assert_held(top, raw, -0.5, axis_y=-1.0)
+        finally:
+            doc.Close(0)
+
+    def test_plate_inside_a_rotated_subassembly(self):
+        """Зенковка детали в подсборке, сдвинутой на (42,85; 0; -1,9) и повёрнутой на 180° вокруг X: положения
+        складываются по цепочке подсборок (раньше ось читалась в точке, зеркальной настоящей)."""
+        from mkga.core import com_iface, selection
+        from mkga.core import constants as C
+        from mkga.core.assembly import _axes, _origin, _place
+        from mkga_components import place, sets
+        doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
+        try:
+            top = doc.TopPart
+            sub = top.Parts.AddFromFile(str(self.sub_path), True, False)
+            _place(sub, (42.85, 0.0, -1.9), ((1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0)), "подсборка")
+            sub.Fixed = True
+            top.RebuildModel(True)
+            inner = sub.Parts.Part(0)
+            faces = list(com_iface.get(inner, "IFeature7", "ModelObjects", C.o3d_face))
+            info = [(f, selection.describe(f, top)) for f in faces]
+            print("\n подсборка:", [(d.get("surface"), d.get("axis_point") or d.get("point")) for _f, d in info])
+            cone = next(f for f, d in info if d.get("surface") == "cone")
+            d = next(x for f, x in info if f is cone)
+            # ось плиты в её детали (0, y, 0) -> в подсборке x = -22,7 -> в сборке x = 42,85 - 22,7 = 20,15
+            self.assertAlmostEqual(d["axis_point"][0], 20.15, places=4)
+            self.assertAlmostEqual(abs(d["axis_dir"][1]), 1.0, places=6)
+            topf = next(f for f, x in info if x.get("surface") == "plane" and x["normal"][1] > 0.5)
+            std_set = sets.FastenerSet("потайной + гайка", (sets.FastenerItem("din-934", "M6", None, 10.0),
+                                                            sets.FastenerItem("din-7991", "M6", 20.0)), seat=1)
+            count = int(top.Parts.Count)
+            comps = place.place_set(self.k, self.ctx.session, self.catalog.standards, doc, self.parts, std_set,
+                                    cone, topf)
+            self.assertEqual(int(top.Parts.Count), count + 2)
+            screw = comps[1]
+            o = _origin(screw)
+            print("винт:", o, _axes(screw)[1])
+            self.assertAlmostEqual(o[0], 20.15, places=4)
+            self.assertAlmostEqual(o[1], 0.0, places=4)          # верхняя грань плиты: два поворота дают +Y
+            self.assertAlmostEqual(o[2], -1.9, places=4)
+            self.assertAlmostEqual(_axes(screw)[1][1], 1.0, places=6)
         finally:
             doc.Close(0)
 

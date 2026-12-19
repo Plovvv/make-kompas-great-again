@@ -361,6 +361,45 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(last.ConstraintType, _mate_constant(self.kompas, "mc_Distance"))
         self.assertEqual(last.ParamValue, 0.0)
 
+    def test_nyloc_nut_under_the_wall_is_flipped(self):
+        # замечание владельца 18.12.2026: самоконтрящаяся гайка под стенкой стояла буртиком к стенке
+        from mkga_components import place, sets
+        std_set = sets.FastenerSet("гайка снизу", (sets.FastenerItem("din-985", "M6", None, 10.0),
+                                                    sets.FastenerItem("din-912", "M6", 25.0)), seat=1)
+        self.assertEqual(sets.flips(self.c.standards, std_set), [True, False])
+        dims = self.c.standards["din-985"].dims("M6")
+        offsets = sets.offsets(self.c.standards, std_set)
+        # шестигранник опорой к стенке: верх гайки на -10, начало (середина шестигранника) на m/2 ниже
+        self.assertAlmostEqual(offsets[0], -10.0 - dims["m"] / 2.0)
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                std_set, self.hole(), self.plane())
+        nut = comps[0]
+        self.assertEqual([round(v, 6) for v in nut.placement.axes[1]], [0.0, 0.0, -1.0])
+        self.assertAlmostEqual(nut.placement.origin[2], 10.0 + offsets[0])
+        # над плоскостью (винт снизу) гайка не переворачивается
+        above = sets.FastenerSet("гайка сверху", (sets.FastenerItem("din-985", "M6"),))
+        self.assertEqual(sets.flips(self.c.standards, above), [False])
+
+    def test_failed_placement_leaves_the_assembly_as_it_was(self):
+        # 18.12.2026: деталь, вставшая не туда, оставалась в сборке; теперь убирается весь набор во всех отверстиях
+        from mkga.core import fasten
+        from mkga.core.fake import FakeSelectedFace
+        from mkga_components import place, sets
+        std_set = sets.default_sets()[0]
+        holes = [FakeSelectedFace("cylinder", point=(x, 5.0, -40.0), radius=3.3, hole=True) for x in (8.0, 20.0)]
+        real, calls = fasten._check_position, []
+
+        def flaky(raw, origin, axis_y, where, **kw):
+            calls.append(where)
+            if len(calls) == 4:                       # винт во втором отверстии
+                raise fasten.FastenError("деталь встала не туда")
+            return real(raw, origin, axis_y, where, **kw)
+
+        with mock.patch.object(fasten, "_check_position", flaky), self.assertRaises(fasten.FastenError):
+            place.place_many(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,
+                             holes, self.plane())
+        self.assertEqual(self.doc.TopPart.Parts.Count, 0)
+
     def test_place_set_reports_a_missing_folder(self):
         from mkga_components import place, sets
         std_set = sets.default_sets()[0]
