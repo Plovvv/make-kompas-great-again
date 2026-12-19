@@ -100,6 +100,37 @@ AGENTS: tuple[AgentSpec, ...] = (
 )
 
 
+#: Что добавляется к системной подсказке Claude Code в окне мода (роль и порядок работы).
+CLAUDE_APPEND_PROMPT = (
+    "Ты работаешь в окне мода «ИИ-агент» MKGA рядом с КОМПАС-3D. Человек конструктор: отвечай по-русски, "
+    "коротко и по делу, без кода и без рассказа о своих инструментах. Детали и сборки строй только в КОМПАС "
+    "инструментами MKGA (mcp__mkga__*), с деревом построения: не через FreeCAD, STEP или скрипты. "
+    "Порядок: при сомнении в формате modeling_guide или recipe_example, затем recipe_preview, затем "
+    "recipe_create (assembly_preview и assembly_create для сборок). Стандартные изделия бери из каталога "
+    "(catalog_search, part_create_from_standard). Готовую деталь меняй через part_params и part_params_set. "
+    "Не создавай файлов в рабочей папке и не запускай команды: всё нужное есть в инструментах MKGA."
+)
+
+
+def session_meta(spec: AgentSpec) -> dict | None:
+    """`_meta` для `session/new`: настройки сессии, которые понимает адаптер агента (None, если не нужно).
+
+    Claude Code (claude-agent-acp) иначе запускается со всем личным окружением человека: его MCP-серверами из
+    `~/.claude.json` (в том числе MKGA, подключённым кнопкой к старой сборке), плагинами и навыками. Это
+    лишние инструменты и тысячи токенов в каждом запросе: ответы медленнее, а агент путается в инструментах.
+    - `strictMcpConfig`: только MCP-сервер MKGA этой сессии;
+    - `skills: []`: навыки человека не показываются модели (вход, настройки и плагины не меняются);
+    - `systemPrompt.append`: роль и порядок работы в окне MKGA (CLAUDE_APPEND_PROMPT).
+    Адаптер передаёт `_meta.claudeCode.options` в Claude Agent SDK как есть; старые версии лишнее пропускают.
+    """
+    if spec.id != "claude-code":
+        return None
+    return {
+        "claudeCode": {"options": {"strictMcpConfig": True, "skills": []}},
+        "systemPrompt": {"append": CLAUDE_APPEND_PROMPT},
+    }
+
+
 def agent_spec(agent_id: str) -> AgentSpec:
     """Описание агента по id; KeyError, если такого нет."""
     for spec in AGENTS:
@@ -705,8 +736,11 @@ class AcpSession:
         """`session/new` заново (после входа). Ставит session_id, modes и config_options."""
         conn = self._require()
         try:
-            result = conn.request("session/new", {"cwd": self.cwd, "mcpServers": self.mcp_servers},
-                                  timeout=self._timeout)
+            params: dict = {"cwd": self.cwd, "mcpServers": self.mcp_servers}
+            meta = session_meta(self.spec)
+            if meta:
+                params["_meta"] = meta
+            result = conn.request("session/new", params, timeout=self._timeout)
         except AcpError as e:
             if e.code == AUTH_REQUIRED:
                 raise AcpError(str(e), kind="auth", code=e.code, data=e.data) from e
@@ -730,6 +764,13 @@ class AcpSession:
             return
         self._legacy_models = None
         self.config_options = []
+
+    def option_by_category(self, category: str) -> dict | None:
+        """Настройка агента по категории ACP (`model`, `thought_level`, ...) или None."""
+        for option in self.config_options:
+            if isinstance(option, dict) and option.get("category") == category:
+                return option
+        return None
 
     def model_option(self) -> dict | None:
         """Настройка выбора модели (`category == "model"`) или None."""
@@ -1101,5 +1142,5 @@ class AcpSession:
 __all__ = [
     "AGENTS", "AUTH_REQUIRED", "AcpError", "AcpSession", "AgentSpec", "AskPermission", "CLIENT_INFO",
     "Connection", "PROTOCOL_VERSION", "ToolInfo", "agent_spec", "flatten_config_options",
-    "history_preamble", "mkga_mcp_server", "resolve_command",
+    "CLAUDE_APPEND_PROMPT", "history_preamble", "mkga_mcp_server", "resolve_command", "session_meta",
 ]

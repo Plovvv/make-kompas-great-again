@@ -11,6 +11,8 @@ config: в session/new отдаёт configOptions с двумя моделями
 повторяет в ответе текущую модель. legacy: старый ответ models и session/set_model. В остальных сценариях
 configOptions тоже есть (кроме ответа с моделью до выбора): старые тесты не должны меняться. После
 session/set_config_option или session/set_model ответ всегда называет текущую модель.
+effort: как config, плюс настройка «усилия» (id effort, категория thought_level: low, medium, high; сейчас high).
+Ответ на «servers?» показывает и `_meta` из session/new, если клиент его прислал.
 Переменные окружения: MKGA_FAKE_ACP_LEGACY_MODELS=1 включает старый режим models, MKGA_FAKE_ACP_MODEL_REPLY=1
 добавляет текущую модель в текст ответа.
 """
@@ -32,7 +34,8 @@ SCENARIO = sys.argv[1] if len(sys.argv) > 1 else "basic"
 PROTOCOL = 2 if SCENARIO == "v2" else 1
 LEGACY_MODELS = SCENARIO in ("legacy", "legacy_models", "models_legacy", "models") \
     or os.environ.get("MKGA_FAKE_ACP_LEGACY_MODELS") == "1"
-MENTION_MODEL = SCENARIO in ("config", "config_options", "legacy", "legacy_models", "models_legacy", "models") \
+EFFORT = SCENARIO == "effort"
+MENTION_MODEL = SCENARIO in ("effort", "config", "config_options", "legacy", "legacy_models", "models_legacy", "models") \
     or os.environ.get("MKGA_FAKE_ACP_MODEL_REPLY") == "1"
 MODES = {
     "currentModeId": "default",
@@ -51,13 +54,15 @@ if SCENARIO == "auth":
 EOF = False
 GARBAGE_SENT = False
 STATE = {"auth": SCENARIO != "auth", "cwd": None, "servers": [], "prompt_id": None, "model": "sonnet",
-         "model_set": False}
+         "model_set": False, "effort": "high", "meta": None}
+EFFORT_VALUES = [{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"},
+                 {"value": "high", "name": "High"}]
 LOGOUT_CAPS = {"auth": {"logout": {}}} if SCENARIO == "logout" else {}
 
 
 def config_options() -> list[dict]:
-    """Две модели в формате ACP Session Config Options."""
-    return [{
+    """Две модели в формате ACP Session Config Options (и «усилие» в сценарии effort)."""
+    options = [{
         "id": "model",
         "name": "Модель",
         "category": "model",
@@ -65,6 +70,10 @@ def config_options() -> list[dict]:
         "currentValue": STATE["model"],
         "options": [dict(value) for value in MODEL_VALUES],
     }]
+    if EFFORT:
+        options.append({"id": "effort", "name": "Effort", "category": "thought_level", "type": "select",
+                        "currentValue": STATE["effort"], "options": [dict(v) for v in EFFORT_VALUES]})
+    return options
 
 
 def legacy_models() -> dict:
@@ -177,10 +186,15 @@ def _basic_turn(request_id, session_id: str, text: str) -> None:
     _chunk(session_id, "agent_thought_chunk", "думаю")
     _chunk(session_id, "agent_message_chunk", "При")
     if text == "servers?":
-        echo = json.dumps({"mcpServers": STATE["servers"], "cwd": STATE["cwd"]}, ensure_ascii=False)
+        shown = {"mcpServers": STATE["servers"], "cwd": STATE["cwd"]}
+        if STATE["meta"] is not None:
+            shown["meta"] = STATE["meta"]
+        echo = json.dumps(shown, ensure_ascii=False)
         _chunk(session_id, "agent_message_chunk", "вет: " + echo)
     else:
         suffix = f" [модель: {model_name()}]" if MENTION_MODEL or STATE["model_set"] else ""
+        if EFFORT:
+            suffix += f" [усилие: {STATE['effort']}]"
         _chunk(session_id, "agent_message_chunk", "вет: " + text + suffix)
     _plan_updates(session_id)
     update(session_id, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Чтение",
@@ -299,6 +313,7 @@ def handle_request(message: dict) -> None:
             return
         STATE["cwd"] = params.get("cwd")
         STATE["servers"] = params.get("mcpServers") or []
+        STATE["meta"] = params.get("_meta")
         result = {"sessionId": "s1", "modes": MODES}
         if LEGACY_MODELS:
             result["models"] = legacy_models()
@@ -325,6 +340,13 @@ def handle_request(message: dict) -> None:
     elif method == "session/set_config_option" and not LEGACY_MODELS:
         config_id = params.get("configId")
         value = params.get("value")
+        if EFFORT and config_id == "effort" and value in {item["value"] for item in EFFORT_VALUES}:
+            STATE["effort"] = value
+            options = config_options()
+            update(str(params.get("sessionId") or "s1"),
+                   {"sessionUpdate": "config_option_update", "configOptions": options})
+            send_result(request_id, {"configOptions": options})
+            return
         values = {item["value"] for item in MODEL_VALUES}
         if config_id != "model" or value not in values:
             send_error(request_id, -32602, f"Неизвестная настройка: {config_id}={value}")

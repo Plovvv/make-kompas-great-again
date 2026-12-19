@@ -26,6 +26,7 @@ from mkga.ai import permission_policy
 __all__ = [
     "AcpBridge", "LABEL_SUFFIX", "MODEL_KEY_PREFIX", "label_of", "load_saved_model",
     "model_setting_key", "model_values", "save_model", "work_dir",
+    "EFFORT_KEY_PREFIX", "EFFORT_NAMES", "effort_setting_key", "effort_values", "load_saved_effort", "save_effort",
 ]
 
 LABEL_SUFFIX = " · подписка"
@@ -63,6 +64,43 @@ def load_saved_model(ctx, agent_id: str) -> str:
 def save_model(ctx, agent_id: str, value: str) -> None:
     """Запомнить модель агента в настройках мода (применится при следующем запуске агента)."""
     ctx.settings.set(model_setting_key(agent_id), str(value or ""))
+
+
+EFFORT_KEY_PREFIX = "acp_effort."
+
+#: Русские подписи уровней «усилия» (категория ACP `thought_level`); неизвестные уровни показываются как есть.
+EFFORT_NAMES = {
+    "default": "по умолчанию", "low": "быстро", "medium": "средне", "high": "глубоко",
+    "xhigh": "очень глубоко", "max": "максимум",
+}
+
+
+def effort_setting_key(agent_id: str) -> str:
+    """Ключ настройки выбранного «усилия» (глубины размышлений) агента ACP."""
+    return EFFORT_KEY_PREFIX + str(agent_id)
+
+
+def load_saved_effort(ctx, agent_id: str) -> str:
+    """Сохранённое «усилие» агента ("" если не выбрано: агент работает на своём уровне)."""
+    try:
+        value = ctx.settings.get(effort_setting_key(agent_id), "")
+    except Exception:  # noqa: BLE001 - настройка не критична
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def save_effort(ctx, agent_id: str, value: str) -> None:
+    """Запомнить «усилие» агента (применится при следующем запуске агента)."""
+    ctx.settings.set(effort_setting_key(agent_id), str(value or ""))
+
+
+def effort_values(option: dict | None) -> list[tuple[str, str]]:
+    """Варианты «усилия»: [(value, подпись)], подписи по-русски, где уровень известен."""
+    values = []
+    for value, name in model_values(option):
+        russian = EFFORT_NAMES.get(value.lower())
+        values.append((value, f"{russian} ({name})" if russian and name.lower() != russian else name))
+    return values
 
 
 def model_values(option: dict | None) -> list[tuple[str, str]]:
@@ -113,12 +151,14 @@ class AcpBridge:
     """Процесс агента ACP для окна и ход разговора в фоновом потоке."""
 
     def __init__(self, window, *, session_factory=acp.AcpSession, mcp_server=None,
-                 launcher=subprocess.Popen, model_getter: Callable[[acp.AgentSpec], str] | None = None):
+                 launcher=subprocess.Popen, model_getter: Callable[[acp.AgentSpec], str] | None = None,
+                 effort_getter: Callable[[acp.AgentSpec], str] | None = None):
         self.window = window
         self.session_factory = session_factory
         self.mcp_server = mcp_server          # None -> acp.mkga_mcp_server()
         self.launcher = launcher
         self.model_getter = model_getter      # сохранённая модель агента: применится после session/new
+        self.effort_getter = effort_getter    # сохранённое «усилие»: применится после модели
         self._session: acp.AcpSession | None = None
         self._key: tuple[str, str] | None = None     # (id разговора, id агента)
         self._lock = threading.Lock()
@@ -153,6 +193,7 @@ class AcpBridge:
         session.start()                              # AcpError уходит наверх (missing / auth / ...)
         prefer_manual(session)
         self._apply_saved_model(session)
+        self._apply_saved_effort(session)
         try:
             self.window.post("acp_models", {"spec": spec, "options": list(session.config_options)})
         except Exception:  # noqa: BLE001 - окно могли закрыть
@@ -178,6 +219,26 @@ class AcpBridge:
             session.set_config_option(str(option.get("id") or "model"), value)
         except acp.AcpError as exc:
             self.window.post("acp_note", f"Не удалось выбрать модель: {exc}")
+
+    def _apply_saved_effort(self, session: acp.AcpSession) -> None:
+        """Поставить «усилие» (категория `thought_level`), выбранное человеком. Модель ставится раньше:
+        от неё зависит список уровней. Нет выбора или агент такого уровня не знает: остаётся уровень агента."""
+        if self.effort_getter is None:
+            return
+        try:
+            value = str(self.effort_getter(session.spec) or "")
+        except Exception:  # noqa: BLE001 - настройка не критична
+            return
+        finder = getattr(session, "option_by_category", None)
+        option = finder("thought_level") if value and callable(finder) else None
+        if option is None or value not in {item[0] for item in model_values(option)}:
+            return
+        if str(option.get("currentValue") or "") == value:
+            return
+        try:
+            session.set_config_option(str(option.get("id") or "effort"), value)
+        except acp.AcpError as exc:
+            self.window.post("acp_note", f"Не удалось выбрать глубину размышлений: {exc}")
 
     def close(self) -> None:
         with self._lock:

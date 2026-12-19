@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from mkga.ai import acp
 from mkga.ai.acp import (
     AGENTS, AcpError, AcpSession, agent_spec, history_preamble, mkga_mcp_server, resolve_command,
 )
@@ -118,6 +119,32 @@ class BasicTurnTests(AcpTestBase):
         text = "".join(e["delta"] for e in events if e["type"] == "text")
         self.assertIn(json.dumps(servers, ensure_ascii=False), text)
         self.assertIn(json.dumps(str(Path(self.cwd).resolve()), ensure_ascii=False), text)
+
+    def test_claude_code_session_meta(self):
+        """Claude Code: только MCP-сервер MKGA, без навыков человека, роль MKGA в системной подсказке."""
+        session = self.make_session()
+        session.start()
+        events, _ = self.run_prompt(session, "servers?")
+        text = "".join(e["delta"] for e in events if e["type"] == "text")
+        shown = json.loads(text.split("вет: ", 1)[1])
+        options = shown["meta"]["claudeCode"]["options"]
+        self.assertIs(options["strictMcpConfig"], True)
+        self.assertEqual(options["skills"], [])
+        append = shown["meta"]["systemPrompt"]["append"]
+        self.assertIn("MKGA", append)
+        self.assertIn("recipe_preview", append)
+
+    def test_session_meta_only_for_claude_code(self):
+        self.assertIsNone(acp.session_meta(acp.agent_spec("codex")))
+        self.assertIsNone(acp.session_meta(acp.agent_spec("antigravity")))
+        # имена инструментов в подсказке существуют на самом деле
+        from mkga.mcp.tools import all_tools
+        names = {tool.name for tool in all_tools()}
+        for name in ("modeling_guide", "recipe_example", "recipe_preview", "recipe_create", "assembly_preview",
+                     "assembly_create", "catalog_search", "part_create_from_standard", "part_params",
+                     "part_params_set"):
+            self.assertIn(name, names)
+            self.assertIn(name, acp.CLAUDE_APPEND_PROMPT)
 
     def test_modes_and_set_mode(self):
         session = self.make_session()

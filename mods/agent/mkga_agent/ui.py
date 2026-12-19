@@ -169,7 +169,8 @@ class AgentWindow(WindowBase):
         self._acp_config_options: list[dict] = []
         self._acp_model_names: dict[str, str] = {}     # подпись в списке -> value настройки
         self._acp_model_name = ""
-        self.acp = AcpBridge(self, model_getter=self._saved_acp_model)
+        self._acp_effort_names: dict[str, str] = {}    # подпись «усилия» -> value настройки
+        self.acp = AcpBridge(self, model_getter=self._saved_acp_model, effort_getter=self._saved_acp_effort)
         self._account_var = None
         self.conversation = None
         try:
@@ -318,6 +319,14 @@ class AgentWindow(WindowBase):
         self.acp_model_note.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
         self.acp_model_box.grid_remove()
         self.acp_model_note.grid_remove()
+
+        # «Усилие» агента ACP (категория thought_level): глубже думает дольше. Виден, если агент его предлагает.
+        self._acp_effort_var = tk.StringVar()
+        self.acp_effort_box = ttk.Combobox(self.model_frame, textvariable=self._acp_effort_var,
+                                           state="readonly", width=14)
+        self.acp_effort_box.grid(row=0, column=2, sticky="e", padx=(t.px(4), 0))
+        self.acp_effort_box.bind("<<ComboboxSelected>>", self._on_acp_effort_selected)
+        self.acp_effort_box.grid_remove()
 
         # Шапка, вторая строка (A38): точка связи с КОМПАС, активный документ и расход/лимиты.
         self.status_row = ttk.Frame(self.header)
@@ -646,6 +655,7 @@ class AgentWindow(WindowBase):
                 self.model_box.configure(width=30 if wide else 22)
                 self.model_frame.grid(row=0, column=2, columnspan=1, sticky="e", pady=0)
             self.acp_model_box.configure(width=14 if selector_below else (16 if wide else 12))
+            self.acp_effort_box.configure(width=12 if selector_below else (14 if wide else 10))
         except tk.TclError:
             pass
 
@@ -754,6 +764,9 @@ class AgentWindow(WindowBase):
     def _saved_acp_model(self, spec: acp.AgentSpec) -> str:
         return acp_ui.load_saved_model(self.ctx, spec.id)
 
+    def _saved_acp_effort(self, spec: acp.AgentSpec) -> str:
+        return acp_ui.load_saved_effort(self.ctx, spec.id)
+
     def _acp_model_option(self) -> dict | None:
         for option in self._acp_config_options:
             if isinstance(option, dict) and option.get("category") == "model":
@@ -783,6 +796,7 @@ class AgentWindow(WindowBase):
         box = getattr(self, "acp_model_box", None)
         if box is None:
             return
+        self._refresh_acp_effort_box()
         if self._acp_spec is None:
             box.grid_remove()
             self.acp_model_note.grid_remove()
@@ -817,6 +831,51 @@ class AgentWindow(WindowBase):
         self._acp_model_var.set(selected)
         self._acp_model_name = selected
         self._update_title()
+
+    def _refresh_acp_effort_box(self) -> None:
+        """Список «усилия» работающего агента: только если агент его дал (у Claude Code зависит от модели)."""
+        box = getattr(self, "acp_effort_box", None)
+        if box is None:
+            return
+        option = None
+        if self._acp_spec is not None:
+            for candidate in self._acp_config_options:
+                if isinstance(candidate, dict) and candidate.get("category") == "thought_level":
+                    option = candidate
+                    break
+        choices = acp_ui.effort_values(option)
+        if not choices:
+            box.grid_remove()
+            return
+        box.grid()
+        self._acp_effort_names = {}
+        labels: list[str] = []
+        for value, name in choices:
+            label = name if name not in self._acp_effort_names else f"{name} ({value})"
+            self._acp_effort_names[label] = value
+            labels.append(label)
+        box.configure(values=labels)
+        saved = acp_ui.load_saved_effort(self.ctx, self._acp_spec.id)
+        values = {value for value, _name in choices}
+        current = saved if saved in values else str(option.get("currentValue") or "")
+        selected = next((label for label, value in self._acp_effort_names.items() if value == current),
+                        labels[0])
+        self._acp_effort_var.set(selected)
+
+    def _on_acp_effort_selected(self, _event=None) -> None:
+        """Выбор «усилия» запоминается; агент получит его при следующем запуске (как и модель)."""
+        if self._acp_spec is None:
+            return
+        label = self._acp_effort_var.get()
+        value = self._acp_effort_names.get(label)
+        if value is None:
+            return
+        try:
+            acp_ui.save_effort(self.ctx, self._acp_spec.id, value)
+        except Exception as exc:  # noqa: BLE001 - настройка не критична
+            self.log(f"Глубина размышлений не сохранена: {exc}", tag="error")
+            return
+        self.set_status(f"{self._acp_spec.title} · глубина «{label}»: применится при следующем запуске агента")
 
     def _on_acp_model_selected(self, _event=None) -> None:
         """Выбор запоминается; агент получит его при следующем запуске (session/new)."""
