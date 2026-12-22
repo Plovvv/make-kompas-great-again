@@ -86,7 +86,7 @@ class LiveLinearBushingTests(unittest.TestCase):
                 self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
         r = self.create("samick-lm-bushing", "LM8UU")
         self.assertEqual(r.path.name, "Подшипник линейный SAMICK LM - LM8UU.m3d")
-        self.assertEqual(r.title, "Подшипник линейный SAMICK LM - LM8UU")
+        self.assertEqual(r.title.replace("\xa0", " "), "Подшипник линейный SAMICK LM - LM8UU")
         self.check_saved(r)
 
     def test_lm_flange_bushings(self):
@@ -96,7 +96,7 @@ class LiveLinearBushingTests(unittest.TestCase):
                 self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
         r = self.create("samick-lmf-flange", "LMF8UU")
         self.assertEqual(r.path.name, "Подшипник линейный фланцевый SAMICK LMF - LMF8UU.m3d")
-        self.assertEqual(r.title, "Подшипник линейный фланцевый SAMICK LMF - LMF8UU")
+        self.assertEqual(r.title.replace("\xa0", " "), "Подшипник линейный фланцевый SAMICK LMF - LMF8UU")
         self.check_saved(r)
 
     def test_sf_shafts(self):
@@ -106,7 +106,7 @@ class LiveLinearBushingTests(unittest.TestCase):
                 self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
         r = self.create("samick-sf-shaft", "SF8", 500)
         self.assertEqual(r.path.name, "Вал линейный SAMICK SF - SF8 x 500.m3d")
-        self.assertEqual(r.title, "Вал линейный цилиндрический SAMICK SF - SF8 x 500")
+        self.assertEqual(r.title.replace("\xa0", " "), "Вал линейный цилиндрический SAMICK SF - SF8 x 500")
         self.check_saved(r)
 
 

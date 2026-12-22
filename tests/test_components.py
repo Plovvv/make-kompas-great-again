@@ -171,7 +171,7 @@ class NameOverrideTests(unittest.TestCase):
         std = c.standards["din-912"]
         self.assertEqual((std.number, std.full_name, std.kind_name), ("ISO 4762", "Винт цилиндрический", "Винт"))
         self.assertEqual(std.defaults[0], "DIN 912")
-        self.assertEqual(std.names("M8", 25).title, "Винт цилиндрический ISO 4762 - M8 x 25")
+        self.assertEqual(std.names("M8", 25).title.replace("\xa0", " "), "Винт цилиндрический ISO 4762 - M8 x 25")
         self.assertNotIn("no-such", c.name_overrides)
         self.assertFalse(c.standards["din-934"].is_renamed)
 
@@ -233,7 +233,7 @@ class CatalogTests(unittest.TestCase):
         std = catalog().standards["din-912"]
         n = std.names("M8", 25)
         self.assertEqual(n.file_stem, "Винт DIN 912 - M8 x 25")
-        self.assertEqual(n.title, "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912 - M8 x 25")
+        self.assertEqual(n.title.replace("\xa0", " "), "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912 - M8 x 25")
         self.assertEqual(std.section_name, "Стандартные изделия")
         self.assertEqual(std.names("M2.5", 12.5, "12.9").file_stem, "Винт DIN 912 - M2,5 x 12,5 - 12.9")
         self.assertEqual(catalog().standards["din-934"].names("M8").file_stem, "Гайка DIN 934 - M8")
@@ -443,7 +443,7 @@ class BuilderTests(unittest.TestCase):
         self.assertTrue(r.path.is_file())
         doc = next(iter(self.kompas.app7.documents), None)
         self.assertIsNone(doc)                                  # скрытый документ закрыт без сохранения
-        self.assertEqual(r.title, "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912 - M8 x 60")
+        self.assertEqual(r.title.replace("\xa0", " "), "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912 - M8 x 60")
 
     def test_title_type_and_thread_are_recorded_on_the_part(self):
         from mkga.core.model3d import Part
@@ -459,7 +459,7 @@ class BuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             create_part(self.ctx, self.request(length=60))
         doc = seen["doc"]
-        self.assertEqual(doc.properties[5], "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912 - M8 x 60")
+        self.assertEqual(doc.properties[5].replace("\xa0", " "), "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912 - M8 x 60")
         self.assertEqual(doc.properties[14], "Стандартное изделие")
         self.assertEqual(doc.spec_sections, [25])                   # объект спецификации: «Стандартные изделия»
         self.assertIn('id="SPCSection" value="25"', doc.properties_xml)

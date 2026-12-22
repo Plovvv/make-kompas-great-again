@@ -181,7 +181,7 @@ class InsertKnurledTests(unittest.TestCase):
 
         self.assertTrue(result.path.is_file())
         self.assertEqual(result.path.name, "Вставка (вплавляемая) - M4 x 6,4.m3d")
-        self.assertEqual(result.title, "Вставка резьбовая латунная для вплавления в пластик (вплавляемая) - M4 x 6,4")
+        self.assertEqual(result.title.replace("\xa0", " "), "Вставка резьбовая латунная для вплавления в пластик (вплавляемая) - M4 x 6,4")
         self.assertEqual(seen["doc"].properties[5], result.title)
         self.assertEqual(seen["doc"].spec_sections, [30])          # «Прочие изделия»
         from mkga_components.shapes import internal_minor_diameter

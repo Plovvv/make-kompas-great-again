@@ -204,7 +204,7 @@ def plan(req: Request) -> Plan:
             nonstandard.append("после обрезки резьбы не останется")
     names = std.names(size, length, req.strength, variant)
     file_stem, title = names.file_stem, names.title
-    cut_shown = bool(cut_from) and cut_from in title
+    cut_shown = bool(cut_from) and cut_from in title.replace("\xa0", " ")
     if changes and req.mark_nonstandard and not cut_shown:
         file_stem, title = safe_filename(file_stem + NONSTANDARD_MARK), title + NONSTANDARD_MARK
     if req.file_stem is not None:

@@ -166,7 +166,7 @@ class BuilderTests(unittest.TestCase):
         from mkga_components.builder import create_part
         r = create_part(self.ctx, self.request())
         self.assertEqual(r.path.name, "Болт DIN 603 - M8 x 50.m3d")
-        self.assertEqual(r.title, "Болт с полукруглой головкой и квадратным подголовком DIN 603 - M8 x 50")
+        self.assertEqual(r.title.replace("\xa0", " "), "Болт с полукруглой головкой и квадратным подголовком DIN 603 - M8 x 50")
 
     def test_thread_is_conditional_and_starts_at_the_tip(self):
         from mkga.core.model3d import Part
