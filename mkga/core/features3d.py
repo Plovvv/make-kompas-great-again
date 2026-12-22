@@ -1,0 +1,209 @@
+"""Операции A25 для `mkga.core.model3d.Part`: смещённая плоскость, массивы, зеркало, оболочка, кинематическая
+операция и операция по сечениям.
+
+НЕ ПРОВЕРЕНО НА ЖИВОМ КОМПАСЕ. Имена интерфейсов и свойств взяты из библиотеки типов API7 v25
+(22.12.2026, `tools/inspect_api.py`), а смысл части значений предположен по API5 и помечен ниже «ПРЕДПОЛОЖЕНИЕ».
+Живая проверка с расчётом объёма: `tests/test_live_features.py`.
+
+Константы ksObj3dTypeEnum объявлены здесь: `mkga/core/constants.py` генерируется на машине с КОМПАСом,
+после живой проверки их нужно добавить в группы `tools/gen_constants.py`.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Sequence
+
+from . import com_iface
+from . import constants as C
+from .kompas import KompasError, com_errors
+
+O3D_PLANE_OFFSET = 14      # o3d_planeOffset
+O3D_LINEAR_PATTERN = 35    # o3d_meshCopy (массив по сетке)
+O3D_CIRCULAR_PATTERN = 36  # o3d_circularCopy
+O3D_MIRROR = 48            # o3d_mirrorOperation
+O3D_BOSS_EVOLUTION, O3D_CUT_EVOLUTION = 46, 47   # base = 45 (model3d.O3D_BASE_EVOLUTION)
+O3D_BASE_EVOLUTION_ = 45
+O3D_BASE_LOFT, O3D_BOSS_LOFT, O3D_CUT_LOFT = 30, 31, 32
+_AXIS_CODES = {"OX": C.o3d_axisOX, "OY": C.o3d_axisOY, "OZ": C.o3d_axisOZ}
+_PLANE_CODES = {"XOY": C.o3d_planeXOY, "XOZ": C.o3d_planeXOZ, "YOZ": C.o3d_planeYOZ}
+_KEEP_ANGLE = 1            # ksEvShiftKeepAngle
+
+
+def plane_point(plane: str, u: float, v: float, offset: float = 0.0) -> tuple[float, float, float]:
+    """Точка эскиза (u, v) в координатах детали (оси эскиза по замеру v25, docs/MODEL3D.md)."""
+    if plane == "XOY":
+        return (u, v, offset)
+    if plane == "XOZ":
+        return (u, offset, -v)
+    return (-offset, -v, -u)
+
+
+def _fail(message: str):
+    from .model3d import ModelError
+    raise ModelError(message)
+
+
+def _check_built(feature, what: str, built=True) -> None:
+    """`Update()` не показатель (docs/MODEL3D.md): смотрим и его, и `Valid`."""
+    try:
+        valid = bool(getattr(feature, "Valid", True))
+    except Exception:          # noqa: BLE001
+        valid = True
+    if not built or not valid:
+        _fail(f"КОМПАС не смог построить: {what}")
+
+
+class FeatureOps:
+    """Методы Part (self.top, self.kompas, self._additive приходят из model3d.Part)."""
+
+    def offset_plane(self, plane: str, offset: float):
+        """Плоскость, смещённая от XOY/XOZ/YOZ на `offset` мм вдоль нормали (знак задаёт сторону)."""
+        with com_errors("смещённая плоскость"):
+            planes = com_iface.get(self.top, "IAuxiliaryGeomContainer", "Planes3D")
+            raw = planes.Add(O3D_PLANE_OFFSET)
+            raw.BasePlane = self.top.DefaultObject(_PLANE_CODES[plane])
+            raw.Offset = abs(float(offset))
+            raw.Direction = offset > 0          # ПРЕДПОЛОЖЕНИЕ: True = по нормали базовой плоскости
+            built = raw.Update()
+        _check_built(raw, "смещённую плоскость", built)
+        return raw
+
+    # --- массивы и зеркало ----------------------------------------------------------------------------
+    def _pattern(self, what: str, kind: int, features: Sequence, **values):
+        items = list(features)
+        if not items:
+            _fail(f"{what}: не выбрано ни одной операции")
+        with com_errors(what):
+            pattern = self.top.FeaturePatterns.Add(kind)
+            pattern.InitialObjects = items[0] if len(items) == 1 else items
+            for name, value in values.items():
+                setattr(pattern, name, value)
+            built = pattern.Update()
+        _check_built(pattern, what, built)
+        return pattern
+
+    def pattern_circular(self, features: Sequence, count: int, *, axis: str = "OZ", angle: float = 360.0):
+        """`count` экземпляров (вместе с исходным) вокруг оси детали на угле `angle`.
+
+        ПРЕДПОЛОЖЕНИЕ (по API5): Count1 это радиальный ряд, Count2/Step2 угловое направление.
+        """
+        if count < 2 or not 0 < angle <= 360:
+            _fail("круговой массив: нужно не меньше двух экземпляров и угол от 0 до 360 градусов")
+        step = angle / count if angle >= 360 else angle / (count - 1)
+        return self._pattern("круговой массив", O3D_CIRCULAR_PATTERN, features,
+                             Axis=self.top.DefaultObject(_AXIS_CODES[axis]),
+                             Count1=1, Count2=int(count), Step2=float(step))
+
+    def pattern_linear(self, features: Sequence, axis: str, count: int, step: float, *,
+                       axis2: str | None = None, count2: int = 1, step2: float = 0.0):
+        """Ряд (или прямоугольная сетка при `axis2`) вдоль осей детали; отрицательный шаг это обратное направление."""
+        if count < 1 or count2 < 1 or count * count2 < 2 or not step or (count2 > 1 and not step2):
+            _fail("линейный массив: нужно не меньше двух экземпляров и ненулевой шаг")
+        values = dict(Axis1=self.top.DefaultObject(_AXIS_CODES[axis]), Count1=int(count), Step1=abs(float(step)),
+                      Direction1=step > 0)      # ПРЕДПОЛОЖЕНИЕ: True = по направлению оси
+        if axis2 is not None and count2 > 1:
+            values.update(Axis2=self.top.DefaultObject(_AXIS_CODES[axis2]), Count2=int(count2),
+                          Step2=abs(float(step2)), Direction2=step2 > 0)
+        return self._pattern("линейный массив", O3D_LINEAR_PATTERN, features, **values)
+
+    def mirror(self, features: Sequence, plane: str):
+        """Зеркальная копия операций относительно плоскости по умолчанию."""
+        return self._pattern("зеркальный массив", O3D_MIRROR, features,
+                             Plane=self.top.DefaultObject(_PLANE_CODES[plane]))
+
+    # --- оболочка ---------------------------------------------------------------------------------------
+    def shell(self, thickness: float, open_faces: Sequence):
+        """Оболочка толщиной `thickness` внутрь тела; `open_faces` удаляются (открытая сторона).
+
+        Какое значение ThinType даёт стенку внутрь, не известно: если объём вырос или не изменился, ставится
+        обратное направление (проверка по объёму тела).
+        """
+        if thickness <= 0:
+            _fail("толщина оболочки должна быть больше нуля")
+        if self._additive == 0:
+            _fail("оболочка: сначала постройте тело")
+        faces = list(open_faces)
+        if not faces:
+            _fail("оболочка: не выбрано ни одной открытой грани")
+        before = self.volume_mm3
+        with com_errors("оболочка"):
+            shell = self.top.Shells.Add()
+            shell.Thickness = float(thickness)
+            shell.ThinType = C.dtNormal
+            shell.DeletedFaces = faces[0] if len(faces) == 1 else faces
+            built = shell.Update()
+        if self.volume_mm3 >= before * (1 - 1e-9):
+            with com_errors("оболочка"):
+                shell.ThinType = C.dtReverse
+                built = shell.Update()
+        _check_built(shell, "оболочку", built)
+        if self.volume_mm3 >= before * (1 - 1e-9):
+            _fail("КОМПАС не смог построить оболочку внутрь тела (толщина больше, чем позволяет деталь?)")
+        return shell
+
+    def planar_faces_at(self, axis: int, side: str, bounds: Sequence[float], tol: float = 1e-4) -> list:
+        """Плоские грани на краю габарита: нормаль вдоль оси `axis` (0..2), координата max или min."""
+        level = bounds[axis + 3] if side == "max" else bounds[axis]
+        found = []
+        with com_errors("поиск граней"):
+            for face in self.faces():
+                if not face.IsPlanar:
+                    continue
+                surface = face.MathSurface
+                u = (float(surface.ParamUMin) + float(surface.ParamUMax)) / 2
+                v = (float(surface.ParamVMin) + float(surface.ParamVMax)) / 2
+                point, normal = com_iface.out_doubles(3), com_iface.out_doubles(3)
+                com_iface.invoke_with_outs(surface, "GetPoint", u, v, *point)
+                com_iface.invoke_with_outs(surface, "GetNormal", u, v, *normal)
+                if abs(abs(float(normal[axis].value)) - 1) <= 1e-6 and abs(float(point[axis].value) - level) <= tol:
+                    found.append(face)
+        return found
+
+    # --- кинематическая операция и по сечениям -----------------------------------------------------------
+    def sweep(self, profile, path, *, cut: bool = False):
+        """Эскиз `profile` вдоль траектории эскиза `path` (профиль перпендикулярен началу траектории)."""
+        if cut and self._additive == 0:
+            _fail("вырезать пока не из чего: сначала постройте тело")
+        kind = O3D_CUT_EVOLUTION if cut else (O3D_BASE_EVOLUTION_ if self._additive == 0 else O3D_BOSS_EVOLUTION)
+        with com_errors("кинематическая операция"):
+            sweep = self.top.Evolutions.Add(kind)
+            sweep.Sketch = profile.raw
+            sweep.Edges = path.raw
+            sweep.SketchShiftType = _KEEP_ANGLE
+            built = sweep.Update()
+        _check_built(sweep, "кинематическую операцию", built)
+        if not cut:
+            self._additive += 1
+        return sweep
+
+    def loft(self, sketches: Sequence, *, cut: bool = False):
+        """Тело по сечениям (эскизы по порядку, на разных плоскостях)."""
+        if len(sketches) < 2:
+            _fail("по сечениям нужно не меньше двух эскизов")
+        if cut and self._additive == 0:
+            _fail("вырезать пока не из чего: сначала постройте тело")
+        kind = O3D_CUT_LOFT if cut else (O3D_BASE_LOFT if self._additive == 0 else O3D_BOSS_LOFT)
+        with com_errors("операция по сечениям"):
+            loft = self.top.Lofts.Add(kind)
+            loft.Sketchs = [s.raw for s in sketches]
+            built = loft.Update()
+        _check_built(loft, "операцию по сечениям", built)
+        if not cut:
+            self._additive += 1
+        return loft
+
+    # --- отверстия (из проверенных операций) ---------------------------------------------------------
+    def circle_edges_around(self, plane: str, offset: float, centers: Sequence, radius: float,
+                            tol: float = 1e-3) -> list:
+        """Круговые рёбра радиуса `radius` с центрами в точках эскиза `centers` на плоскости эскиза."""
+        axis = {"XOY": 2, "XOZ": 1, "YOZ": 0}[plane]
+        points = [plane_point(plane, u, v, offset) for u, v in centers]
+        found = []
+        for edge in self.edges():
+            if edge.kind != "circle" or abs(edge.radius - radius) > tol:
+                continue
+            if any(abs(edge.start[axis] - p[axis]) <= tol
+                   and abs(math.dist(edge.start, p) - radius) <= tol for p in points):
+                found.append(edge)
+        return found

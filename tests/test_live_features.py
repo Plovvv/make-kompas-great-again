@@ -1,0 +1,84 @@
+"""Живая проверка операций A25 (отверстия, массивы, зеркало, оболочка, по траектории, по сечениям).
+
+Запуск: MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_features -v (нужен запущенный КОМПАС).
+Строит только скрытые документы, ничего не сохраняет. Объём каждой детали сверяется с расчётом.
+"""
+
+import math
+import os
+import unittest
+
+from mkga.core.kompas import connect
+from mkga.core.recipe_build import build
+
+PI = math.pi
+PLATE = [{"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]},
+         {"op": "extrude", "sketch": "s", "depth": 10}]
+BOX = 80 * 60 * 10
+BORE = PI * 16 * 10                     # отверстие Ø8 насквозь
+SIDE_HOLE = [{"op": "sketch", "id": "c", "plane": "XOY", "shapes": [{"circle": {"x": -20, "y": 0, "r": 4}}]},
+             {"op": "cut_extrude", "id": "h", "sketch": "c", "direction": "both"}]
+
+
+def circle(sketch_id, r, offset=0, plane="XOY"):
+    op = {"op": "sketch", "id": sketch_id, "plane": plane, "shapes": [{"circle": {"x": 0, "y": 0, "r": r}}]}
+    if offset:
+        op["offset"] = offset
+    return op
+
+
+@unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS") == "1", "нужен живой КОМПАС (MKGA_LIVE_KOMPAS=1)")
+class LiveFeatureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.kompas = connect()
+
+    def check(self, ops, volume):
+        recipe = {"schema": 1, "ops": ops, "expect": {"volume_mm3": volume, "volume_tol": 1e-6}}
+        build(recipe, self.kompas).close()      # расхождение объёма даёт RecipeError
+
+    def test_offset_plane_both_signs(self):
+        for offset, z in ((10, (10, 15)), (-10, (-10, -5))):
+            ops = [circle("a", 10, offset), {"op": "extrude", "sketch": "a", "depth": 5}]
+            with build({"schema": 1, "ops": ops}, self.kompas) as result:
+                self.assertAlmostEqual(result.bbox_mm[2], z[0], 3)
+                self.assertAlmostEqual(result.bbox_mm[5], z[1], 3)
+
+    def test_hole_through_and_counterbore(self):
+        self.check(PLATE + [{"op": "hole", "plane": "XOY", "diameter": 8, "circle": {"count": 4, "radius": 20}}],
+                   BOX - 4 * BORE)
+        self.check(PLATE + [{"op": "hole", "plane": "XOY", "offset": 10, "diameter": 8, "at": [[0, 0]], "depth": 6,
+                             "counterbore": {"diameter": 14, "depth": 3}}],
+                   BOX - PI * 16 * 6 - PI * (49 - 16) * 3)
+
+    def test_hole_countersink(self):
+        self.check(PLATE + [{"op": "hole", "plane": "XOY", "offset": 10, "diameter": 8,
+                             "grid": {"nx": 2, "ny": 1, "dx": 30, "dy": 10}, "countersink": {"diameter": 12}}],
+                   BOX - 2 * (BORE + 2 * PI * (4 + 2 / 3) * 2))
+
+    def test_pattern_circular(self):
+        self.check(PLATE + SIDE_HOLE + [{"op": "pattern_circular", "ops": ["h"], "count": 4}], BOX - 4 * BORE)
+
+    def test_pattern_linear(self):
+        self.check(PLATE + SIDE_HOLE + [{"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 3, "step": 15}],
+                   BOX - 3 * BORE)
+        self.check(PLATE + SIDE_HOLE + [{"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 2, "step": 40,
+                                         "axis2": "OY", "count2": 2, "step2": 15}], BOX - 4 * BORE)
+
+    def test_mirror(self):
+        self.check(PLATE + SIDE_HOLE + [{"op": "mirror", "ops": ["h"], "plane": "YOZ"}], BOX - 2 * BORE)
+
+    def test_shell(self):
+        self.check(PLATE + [{"op": "shell", "thickness": 2, "open": {"max": "z"}}], BOX - 76 * 56 * 8)
+
+    def test_sweep(self):
+        path = {"op": "sketch", "id": "t", "plane": "XOZ", "shapes": [{"line": {"x1": 0, "y1": 0, "x2": 0, "y2": -20}}]}
+        self.check([circle("p", 3), path, {"op": "sweep", "sketch": "p", "path": "t"}], PI * 9 * 20)
+
+    def test_loft(self):
+        self.check([circle("a", 10), circle("b", 5, 30), {"op": "loft", "sketches": ["a", "b"]}],
+                   PI * 30 / 3 * (100 + 25 + 50))
+
+
+if __name__ == "__main__":
+    unittest.main()
