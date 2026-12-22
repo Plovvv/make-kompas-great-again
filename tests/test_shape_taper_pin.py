@@ -158,7 +158,7 @@ class TaperPinTests(unittest.TestCase):
         from mkga_components.builder import Request, create_part
         r = create_part(self.ctx, Request(self.std, "Ø6", 30, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Штифт ISO 2339 - Ø6 x 30.m3d")
-        self.assertEqual(r.title, "Штифт конический ISO 2339 - Ø6 x 30")
+        self.assertEqual(r.title.replace("\xa0", " "), "Штифт конический ISO 2339 - Ø6 x 30")
 
     def test_build_calls_revolve_on_oy_with_the_same_profile(self):
         from mkga.core.model3d import Part

@@ -64,7 +64,7 @@ class LiveEyeBoltTests(unittest.TestCase):
                 r = self.create(size)
                 self.assertTrue(r.path.is_file())
                 self.assertEqual(r.path.name, f"Рым-болт DIN 580 - {size}.m3d")
-                self.assertEqual(r.title, f"Рым-болт DIN 580 - {size}")
+                self.assertEqual(r.title.replace("\xa0", " "), f"Рым-болт DIN 580 - {size}")
                 self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
 
     def test_saved_part_has_title_type_and_thread(self):

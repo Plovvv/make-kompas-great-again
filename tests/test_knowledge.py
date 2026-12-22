@@ -39,7 +39,7 @@ COPIES = {
     "angle": "06-angle.mkga.json",
 }
 
-NEW_EXAMPLES = {"flange", "bracket", "cup", "slot-plate", "rounded-plate", "spur-gear", "spring"}
+NEW_EXAMPLES = {"flange", "bracket", "cup", "slot-plate", "rounded-plate", "spur-gear", "spring", "countersunk-flange", "shell-box"}
 
 
 def load_bench():
@@ -111,7 +111,12 @@ class LibraryTests(unittest.TestCase):
         by_name = {example.name: example for example in knowledge.examples()}
         for name in COPIES:
             self.assertTrue(by_name[name].verified_live, name)       # A02: шесть образцов на v25
+        checked = ("countersunk-flange", "shell-box")             # A25: построены на v25 22.12.2026
+        for name in checked:
+            self.assertTrue(by_name[name].verified_live, name)
         for name in NEW_EXAMPLES:
+            if name in checked:
+                continue
             self.assertFalse(by_name[name].verified_live, name)
             self.assertIn("на живом КОМПАС не проверено", by_name[name].description)
 
@@ -211,7 +216,7 @@ class GuideIntegrationTests(unittest.TestCase):
     def test_chat_prompt_contains_short_guide_and_tool_names_and_stays_small(self):
         from mkga.ai.chat import SYSTEM_PROMPT, _RULES
         self.assertLess(len(_RULES), 2000)
-        self.assertLess(len(SYSTEM_PROMPT), 9000)
+        self.assertLess(len(SYSTEM_PROMPT), 11000)
         self.assertIn(knowledge.guide_short(), _RULES)
         for name in ("modeling_guide", "recipe_examples", "recipe_example"):
             self.assertIn(name, SYSTEM_PROMPT)

@@ -286,6 +286,154 @@
       },
       "description": "Селектор рёбер тела для скругления или фаски (mkga.core.edges.select_edges): выбирает по геометрии, а не щелчком. Пустой объект выбирает все рёбра тела."
     },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+      "description": "Необязательный идентификатор операции (extrude, cut_extrude, revolve, hole, sweep, loft), уникальный среди id эскизов и операций; на него ссылаются ops массивов и зеркала."
+    },
+    "instances": {
+      "description": "Число экземпляров: целое 1..200 (числовой литерал обязан быть целым точно) либо выражение с целым результатом (допуск 1e-9).",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        {
+          "$ref": "#/$defs/expression"
+        }
+      ]
+    },
+    "ring_count": {
+      "description": "Число экземпляров кругового массива вместе с исходной операцией: целое 2..200 либо выражение с целым результатом.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 200
+        },
+        {
+          "$ref": "#/$defs/expression"
+        }
+      ]
+    },
+    "pattern_axis": {
+      "type": "string",
+      "enum": ["OX", "OY", "OZ"],
+      "description": "Ось детали для массива или зеркала."
+    },
+    "operation_refs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "description": "Непустой список id ранее объявленных операций (без повторов); массив или зеркало копирует эти операции целиком."
+    },
+    "hole_direction": {
+      "type": "string",
+      "enum": ["normal", "reverse"],
+      "description": "Направление глухого отверстия относительно нормали плоскости эскиза. По умолчанию reverse при offset > 0 (сверление внутрь от верхней плоскости), иначе normal. Сквозное отверстие (без depth) режет в обе стороны."
+    },
+    "hole_circle": {
+      "type": "object",
+      "required": ["count", "radius"],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/instances"
+        },
+        "radius": {
+          "$ref": "#/$defs/positive",
+          "description": "Радиус окружности центров, мм."
+        },
+        "angle_deg": {
+          "$ref": "#/$defs/expr",
+          "default": 0,
+          "description": "Начальный угол первого центра, градусы."
+        },
+        "cx": {
+          "$ref": "#/$defs/expr",
+          "default": 0
+        },
+        "cy": {
+          "$ref": "#/$defs/expr",
+          "default": 0
+        }
+      },
+      "description": "Центры отверстий равномерно по окружности радиуса radius с центром (cx, cy) и начальным углом angle_deg."
+    },
+    "hole_grid": {
+      "type": "object",
+      "required": ["nx", "ny", "dx", "dy"],
+      "additionalProperties": false,
+      "properties": {
+        "nx": {
+          "$ref": "#/$defs/instances"
+        },
+        "ny": {
+          "$ref": "#/$defs/instances"
+        },
+        "dx": {
+          "$ref": "#/$defs/positive",
+          "description": "Шаг по x, мм."
+        },
+        "dy": {
+          "$ref": "#/$defs/positive",
+          "description": "Шаг по y, мм."
+        },
+        "cx": {
+          "$ref": "#/$defs/expr",
+          "default": 0
+        },
+        "cy": {
+          "$ref": "#/$defs/expr",
+          "default": 0
+        }
+      },
+      "description": "Сетка nx на ny по центру (cx, cy) с шагами dx и dy; всего nx*ny не больше 200."
+    },
+    "hole_counterbore": {
+      "type": "object",
+      "required": ["diameter", "depth"],
+      "additionalProperties": false,
+      "properties": {
+        "diameter": {
+          "$ref": "#/$defs/positive",
+          "description": "Диаметр цековки, мм; больше диаметра отверстия."
+        },
+        "depth": {
+          "$ref": "#/$defs/positive",
+          "description": "Глубина цековки, мм; меньше глубины отверстия, если depth задан."
+        }
+      }
+    },
+    "hole_countersink": {
+      "type": "object",
+      "required": ["diameter"],
+      "additionalProperties": false,
+      "properties": {
+        "diameter": {
+          "$ref": "#/$defs/positive",
+          "description": "Диаметр зенковки, мм; больше диаметра отверстия. Зенковка 90° выполняется фаской (diameter - диаметр отверстия)/2 на кромке отверстия."
+        }
+      }
+    },
+    "face_side": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "propertyNames": {
+        "enum": ["max", "min"]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["x", "y", "z"]
+      },
+      "description": "Открытая грань оболочки на краю габарита: {\"max\": \"z\"} это верхняя грань, {\"min\": \"x\"} это грань при минимальном X."
+    },
     "params": {
       "type": "object",
       "maxProperties": 50,
@@ -334,6 +482,27 @@
         },
         {
           "$ref": "#/$defs/op_spring"
+        },
+        {
+          "$ref": "#/$defs/op_hole"
+        },
+        {
+          "$ref": "#/$defs/op_pattern_circular"
+        },
+        {
+          "$ref": "#/$defs/op_pattern_linear"
+        },
+        {
+          "$ref": "#/$defs/op_mirror"
+        },
+        {
+          "$ref": "#/$defs/op_shell"
+        },
+        {
+          "$ref": "#/$defs/op_sweep"
+        },
+        {
+          "$ref": "#/$defs/op_loft"
         }
       ]
     },
@@ -352,6 +521,11 @@
         },
         "plane": {
           "$ref": "#/$defs/plane"
+        },
+        "offset": {
+          "$ref": "#/$defs/expr",
+          "default": 0,
+          "description": "Смещение плоскости эскиза вдоль её нормали, мм (по умолчанию 0; знак задаёт сторону). Не проверено на живом КОМПАС."
         },
         "shapes": {
           "type": "array",
@@ -676,6 +850,9 @@
         "op": {
           "const": "extrude"
         },
+        "id": {
+          "$ref": "#/$defs/operation_id"
+        },
         "sketch": {
           "type": "string",
           "description": "Идентификатор ранее объявленного эскиза."
@@ -699,6 +876,9 @@
       "properties": {
         "op": {
           "const": "cut_extrude"
+        },
+        "id": {
+          "$ref": "#/$defs/operation_id"
         },
         "sketch": {
           "type": "string",
@@ -724,6 +904,9 @@
       "properties": {
         "op": {
           "const": "revolve"
+        },
+        "id": {
+          "$ref": "#/$defs/operation_id"
         },
         "sketch": {
           "type": "string",
@@ -853,6 +1036,248 @@
         }
       },
       "description": "Витая пружина круглой проволоки вдоль +Z: цилиндрическая спираль на XOY с началом в (D/2, 0, 0) и кинематическая операция сечения на XOZ. Только первой операцией тела; торцы можно потом срезать cut_extrude. Объём pi*d^2/4*pi*D*turns, габарит X и Y ±(D+d)/2, Z от -d/2 до turns*pitch+d/2."
+    },
+    "op_hole": {
+      "type": "object",
+      "required": ["op", "plane", "diameter"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "hole"
+        },
+        "id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "plane": {
+          "$ref": "#/$defs/plane"
+        },
+        "offset": {
+          "$ref": "#/$defs/expr",
+          "default": 0,
+          "description": "Смещение плоскости эскиза отверстия вдоль её нормали, мм; например offset = толщине плиты для сверления от верхнего торца."
+        },
+        "diameter": {
+          "$ref": "#/$defs/positive",
+          "description": "Диаметр отверстия, мм."
+        },
+        "at": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/point2"
+          },
+          "description": "Список центров отверстий [x, y] в координатах эскиза."
+        },
+        "circle": {
+          "$ref": "#/$defs/hole_circle"
+        },
+        "grid": {
+          "$ref": "#/$defs/hole_grid"
+        },
+        "depth": {
+          "$ref": "#/$defs/positive",
+          "description": "Глубина отверстия, мм. Поле отсутствует: сквозное отверстие."
+        },
+        "direction": {
+          "$ref": "#/$defs/hole_direction"
+        },
+        "counterbore": {
+          "$ref": "#/$defs/hole_counterbore"
+        },
+        "countersink": {
+          "$ref": "#/$defs/hole_countersink"
+        },
+        "thread": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: условное изображение резьбы на цилиндрах радиуса diameter/2; объём не меняет."
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["at"]
+        },
+        {
+          "required": ["circle"]
+        },
+        {
+          "required": ["grid"]
+        }
+      ],
+      "not": {
+        "required": ["counterbore", "countersink"]
+      },
+      "description": "Отверстия без ручных окружностей и cut_extrude: вырез по окружностям с одним из размещений at, circle или grid; необязательные цековка или зенковка 90° и условная резьба. Центры не ближе максимального диаметра (отверстия, цековки, зенковки). Не проверено на живом КОМПАС."
+    },
+    "op_pattern_circular": {
+      "type": "object",
+      "required": ["op", "ops", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "pattern_circular"
+        },
+        "ops": {
+          "$ref": "#/$defs/operation_refs"
+        },
+        "axis": {
+          "$ref": "#/$defs/pattern_axis",
+          "default": "OZ"
+        },
+        "count": {
+          "$ref": "#/$defs/ring_count"
+        },
+        "angle": {
+          "$ref": "#/$defs/angle",
+          "default": 360,
+          "description": "Угол массива, градусы (0 < angle <= 360). Шаг angle/count на полном круге и angle/(count-1) на частичном."
+        }
+      },
+      "description": "Круговой массив операций вокруг оси детали. count включает исходную операцию. Требует построенное тело. Не проверено на живом КОМПАС."
+    },
+    "op_pattern_linear": {
+      "type": "object",
+      "required": ["op", "ops", "axis", "count", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "pattern_linear"
+        },
+        "ops": {
+          "$ref": "#/$defs/operation_refs"
+        },
+        "axis": {
+          "$ref": "#/$defs/pattern_axis"
+        },
+        "count": {
+          "$ref": "#/$defs/instances"
+        },
+        "step": {
+          "$ref": "#/$defs/expr",
+          "description": "Шаг вдоль axis, мм; не 0, знак задаёт направление."
+        },
+        "axis2": {
+          "$ref": "#/$defs/pattern_axis"
+        },
+        "count2": {
+          "$ref": "#/$defs/instances"
+        },
+        "step2": {
+          "$ref": "#/$defs/expr",
+          "description": "Шаг вдоль axis2, мм; не 0. Задаётся только вместе с axis2 и count2."
+        }
+      },
+      "dependentRequired": {
+        "axis2": ["count2", "step2"],
+        "count2": ["axis2", "step2"],
+        "step2": ["axis2", "count2"]
+      },
+      "description": "Линейный массив или прямоугольная сетка операций вдоль осей детали. axis2 не совпадает с axis; всего экземпляров count*count2 от 2 до 200. Требует построенное тело. Не проверено на живом КОМПАС."
+    },
+    "op_mirror": {
+      "type": "object",
+      "required": ["op", "ops", "plane"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "mirror"
+        },
+        "ops": {
+          "$ref": "#/$defs/operation_refs"
+        },
+        "plane": {
+          "$ref": "#/$defs/plane"
+        }
+      },
+      "description": "Зеркальная копия операций относительно плоскости по умолчанию. Требует построенное тело. Не проверено на живом КОМПАС."
+    },
+    "op_shell": {
+      "type": "object",
+      "required": ["op", "thickness", "open"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "shell"
+        },
+        "thickness": {
+          "$ref": "#/$defs/positive",
+          "description": "Толщина стенки оболочки внутрь тела, мм."
+        },
+        "open": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/face_side"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "$ref": "#/$defs/face_side"
+              }
+            }
+          ],
+          "description": "Открытая грань или список от 1 до 6 граней на краю габарита; они удаляются."
+        }
+      },
+      "description": "Оболочка толщиной внутрь тела с удалением открытых граней. Требует построенное тело. Не проверено на живом КОМПАС."
+    },
+    "op_sweep": {
+      "type": "object",
+      "required": ["op", "sketch", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "sweep"
+        },
+        "id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "sketch": {
+          "type": "string",
+          "description": "Идентификатор ранее объявленного эскиза сечения."
+        },
+        "path": {
+          "type": "string",
+          "description": "Идентификатор ранее объявленного эскиза траектории; отличается от sketch."
+        },
+        "cut": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: вырезать кинематической операцией, false: добавить тело."
+        }
+      },
+      "description": "Кинематическая операция: сечение по траектории. При cut=true нужно построенное тело. Не проверено на живом КОМПАС."
+    },
+    "op_loft": {
+      "type": "object",
+      "required": ["op", "sketches"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "loft"
+        },
+        "id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "sketches": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "От 2 до 20 разных id ранее объявленных эскизов-сечений по порядку."
+        },
+        "cut": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: вырезать по сечениям, false: добавить тело."
+        }
+      },
+      "description": "Тело или вырез по сечениям. При cut=true нужно построенное тело. Не проверено на живом КОМПАС."
     },
     "props": {
       "type": "object",

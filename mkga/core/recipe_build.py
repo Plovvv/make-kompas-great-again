@@ -95,9 +95,15 @@ def build(recipe: dict, kompas) -> BuildResult:
 def _execute(part: Part, data: Mapping) -> None:
     """Выполнить операции по порядку, затем свойства (поля уже проверены и вычислены `evaluate`)."""
     sketches: dict[str, Any] = {}      # id эскиза -> построенный эскиз (выдавливание ссылается на него)
+    features: dict[str, list] = {}     # id операции -> элементы дерева (для массивов и зеркала)
     for index, op in enumerate(data["ops"], 1):
         try:
-            _OPERATIONS[op["op"]](part, op, sketches)
+            if op["op"] in _FEATURE_OPERATIONS:
+                made = _FEATURE_OPERATIONS[op["op"]](part, op, sketches, features)
+            else:
+                made = _OPERATIONS[op["op"]](part, op, sketches)
+            if op["op"] != "sketch" and "id" in op:
+                features[op["id"]] = made if isinstance(made, list) else [made]
         except Exception as exc:            # отказ КОМПАСа или ошибка фигуры — всё с номером операции
             raise RecipeError(f"операция {index} ({op['op']}): {_text_of(exc)}") from exc
     if "props" in data:
@@ -109,7 +115,7 @@ def _execute(part: Part, data: Mapping) -> None:
 
 def _op_sketch(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
     """Эскиз: создаётся здесь и живёт до конца рецепта (`sketch` следующих операций ссылается на `id`)."""
-    with part.sketch(op["plane"]) as sketch:
+    with part.sketch(op["plane"], op.get("offset", 0.0)) as sketch:
         for number, shape in enumerate(op["shapes"], 1):
             (kind, args), = shape.items()      # у фигуры ровно один ключ (вид фигуры)
             try:
@@ -123,18 +129,18 @@ def _op_extrude(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
     """Выдавливание; при `middle` глубина это общая толщина, поэтому `depth2` не передаётся."""
     direction = op["direction"]
     depth2 = None if direction == "middle" else op.get("depth2")
-    part.extrude(sketches[op["sketch"]], op["depth"], direction=direction, depth2=depth2)
+    return part.extrude(sketches[op["sketch"]], op["depth"], direction=direction, depth2=depth2)
 
 
 def _op_cut_extrude(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
     """Вырез выдавливанием: без `depth` это «через всё»."""
-    part.cut_extrude(sketches[op["sketch"]], op.get("depth"), direction=op["direction"],
-                     depth2=op.get("depth2"))
+    return part.cut_extrude(sketches[op["sketch"]], op.get("depth"), direction=op["direction"],
+                            depth2=op.get("depth2"))
 
 
 def _op_revolve(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
     """Вращение профиля вокруг оси детали."""
-    part.revolve(sketches[op["sketch"]], axis=op["axis"], angle=op["angle"], cut=op["cut"])
+    return part.revolve(sketches[op["sketch"]], axis=op["axis"], angle=op["angle"], cut=op["cut"])
 
 
 def _op_thread(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
@@ -166,6 +172,82 @@ def _op_chamfer(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
 def _op_spring(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
     """Витая пружина вдоль +Z (спираль и кинематическая операция, mkga.core.model3d.Part.spring)."""
     part.spring(op["diameter"], op["wire"], op["pitch"], op["turns"], right=op["hand"] == "right")
+
+
+def _op_hole(part: Part, op: Mapping, _sketches, _features) -> list:
+    """Отверстия из проверенных операций: вырез по окружностям, цековка вторым вырезом, зенковка фаской."""
+    plane, offset, centers, direction = op["plane"], op["offset"], op["at"], op["direction"]
+    radius = op["diameter"] / 2
+
+    def cut(r: float, depth, way: str):
+        with part.sketch(plane, offset) as sketch:
+            for u, v in centers:
+                sketch.circle(u, v, r)
+        return part.cut_extrude(sketch, depth, direction=way)
+
+    depth = op.get("depth")
+    made = [cut(radius, depth, "both" if depth is None else direction)]
+    if "counterbore" in op:
+        made.append(cut(op["counterbore"]["diameter"] / 2, op["counterbore"]["depth"], direction))
+    if "countersink" in op:
+        edges = part.circle_edges_around(plane, offset, centers, radius)
+        if len(edges) != len(centers):
+            raise ModelError(f"зенковка: найдено {len(edges)} кромок отверстий из {len(centers)}; "
+                             "плоскость отверстия должна совпадать с гранью детали (plane, offset)")
+        made.append(part.chamfer(edges, (op["countersink"]["diameter"] - op["diameter"]) / 2))
+    if op["thread"]:
+        part.thread_all(radius)
+    return made
+
+
+def _op_pattern_circular(part: Part, op: Mapping, _sketches, features) -> Any:
+    return part.pattern_circular(_initial(op, features), op["count"], axis=op["axis"], angle=op["angle"])
+
+
+def _op_pattern_linear(part: Part, op: Mapping, _sketches, features) -> Any:
+    return part.pattern_linear(_initial(op, features), op["axis"], op["count"], op["step"],
+                               axis2=op.get("axis2"), count2=op.get("count2", 1), step2=op.get("step2", 0.0))
+
+
+def _op_mirror(part: Part, op: Mapping, _sketches, features) -> Any:
+    return part.mirror(_initial(op, features), op["plane"])
+
+
+def _initial(op: Mapping, features: Mapping[str, list]) -> list:
+    return [item for name in op["ops"] for item in features[name]]
+
+
+def _op_shell(part: Part, op: Mapping, _sketches, _features) -> Any:
+    bounds = _measure_bounds(part)
+    if bounds is None:
+        raise ModelError("оболочка: не прочитан габарит детали")
+    faces = []
+    for selector in op["open"]:
+        (side, axis), = selector.items()
+        found = part.planar_faces_at("xyz".index(axis), side, bounds)
+        if not found:
+            raise ModelError(f"оболочка: нет плоской грани на краю {side} по оси {axis}")
+        faces.extend(found)
+    return part.shell(op["thickness"], faces)
+
+
+def _op_sweep(part: Part, op: Mapping, sketches, _features) -> Any:
+    return part.sweep(sketches[op["sketch"]], sketches[op["path"]], cut=op["cut"])
+
+
+def _op_loft(part: Part, op: Mapping, sketches, _features) -> Any:
+    return part.loft([sketches[name] for name in op["sketches"]], cut=op["cut"])
+
+
+_FEATURE_OPERATIONS = {
+    "hole": _op_hole,
+    "pattern_circular": _op_pattern_circular,
+    "pattern_linear": _op_pattern_linear,
+    "mirror": _op_mirror,
+    "shell": _op_shell,
+    "sweep": _op_sweep,
+    "loft": _op_loft,
+}
 
 
 _OPERATIONS = {
