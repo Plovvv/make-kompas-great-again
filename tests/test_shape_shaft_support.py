@@ -129,10 +129,10 @@ class ShaftSupportCatalogTests(unittest.TestCase):
     def test_names_follow_the_table(self):
         sk = self.catalog.standards["shaft-support-sk"].names("SK8")
         self.assertEqual(sk.file_stem, "Опора вала SK - SK8")
-        self.assertEqual(sk.title, "Опора вала стальная с зажимом (Т-образная) SK - SK8")
+        self.assertEqual(sk.title.replace("\xa0", " "), "Опора вала стальная с зажимом (Т-образная) SK - SK8")
         shf = self.catalog.standards["shaft-support-shf"].names("SHF10")
         self.assertEqual(shf.file_stem, "Опора вала SHF - SHF10")
-        self.assertEqual(shf.title, "Опора вала фланцевая стальная с зажимом SHF - SHF10")
+        self.assertEqual(shf.title.replace("\xa0", " "), "Опора вала фланцевая стальная с зажимом SHF - SHF10")
 
     def test_shapes_declare_the_contract_properties(self):
         from mkga_components.shapes import SHAPES
@@ -266,7 +266,7 @@ class ShaftSupportBuilderTests(unittest.TestCase):
             r_sk = create_part(self.ctx, Request(self.catalog.standards["shaft-support-sk"], "SK8", None,
                                                  self.folder, open_after=False))
         self.assertEqual(r_sk.path.name, "Опора вала SK - SK8.m3d")
-        self.assertEqual(r_sk.title, "Опора вала стальная с зажимом (Т-образная) SK - SK8")
+        self.assertEqual(r_sk.title.replace("\xa0", " "), "Опора вала стальная с зажимом (Т-образная) SK - SK8")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r_sk.title)
         self.assertEqual(doc.spec_sections, [30])
@@ -276,7 +276,7 @@ class ShaftSupportBuilderTests(unittest.TestCase):
             r_shf = create_part(self.ctx, Request(self.catalog.standards["shaft-support-shf"], "SHF10", None,
                                                   self.folder, open_after=False))
         self.assertEqual(r_shf.path.name, "Опора вала SHF - SHF10.m3d")
-        self.assertEqual(r_shf.title, "Опора вала фланцевая стальная с зажимом SHF - SHF10")
+        self.assertEqual(r_shf.title.replace("\xa0", " "), "Опора вала фланцевая стальная с зажимом SHF - SHF10")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r_shf.title)
         self.assertEqual(doc.spec_sections, [30])

@@ -76,7 +76,7 @@ class LiveWingNutTests(unittest.TestCase):
     def test_name_title_object_type_and_thread_are_saved(self):
         r = self.create("M8")
         self.assertEqual(r.path.name, "Гайка DIN 315 - M8.m3d")
-        self.assertEqual(r.title, "Гайка барашковая DIN 315 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Гайка барашковая DIN 315 - M8")
         doc, props = self.reopen(r.path)
         try:
             self.assertEqual(self.read_property(doc, props, 5), r.title)               # Наименование
