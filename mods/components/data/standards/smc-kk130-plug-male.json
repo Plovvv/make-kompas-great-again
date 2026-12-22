@@ -1,0 +1,66 @@
+{
+  "id": "smc-kk130-plug-male",
+  "category": "pneumatics",
+  "subcategory": "coupler",
+  "number": "SMC KK130P",
+  "vendor": "SMC",
+  "aliases": [],
+  "kind_name": "Штекер",
+  "full_name": "Быстроразъём, штекер с наружной резьбой",
+  "section": "other",
+  "shape": "coupler_plug_male",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "никелированный",
+        "color": "#B9BEC3",
+        "specularity": 0.6,
+        "shininess": 0.6
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "classes": [],
+  "source": "SMC catalogue 'S Couplers Series KK130', https://static.smc.eu/pdf/KK130-B_EU.pdf, PDF page 6 (printed page 3), table Dimensions",
+  "verified": false,
+  "notes": "Упрощённая модель: тела вращения и шестигранник по таблице 'Dimensions' SMC KK130 (s = H, L1, L2, A, ø13 носика, ø26 муфты). Носик в розетке ln = 18.9 выведен из каталога (L1 − L2 у внутренней резьбы, L1 − L2 − (L1 − A) у наружной — одинаково во всех строках). Канавка под шарики, фаска носика, канавка муфты условные; клапан, пружина, шарики и уплотнения не моделируются; цвет условный. c — минимальное отверстие каталога. Строки NPT, под шланг и варианты с рычагом (L) не вводились. tl = L1 − A; hk = L1 − tl − ln (совпадает с L2).",
+  "sizes": {
+    "R1/8": {
+      "th": 9.728,
+      "tl": 4,
+      "s": 14,
+      "hk": 11.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 6
+    },
+    "R1/4": {
+      "th": 13.157,
+      "tl": 6,
+      "s": 14,
+      "hk": 13.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    },
+    "R3/8": {
+      "th": 16.662,
+      "tl": 6.5,
+      "s": 19,
+      "hk": 13.6,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    },
+    "R1/2": {
+      "th": 20.955,
+      "tl": 8,
+      "s": 22,
+      "hk": 16.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    }
+  }
+}
