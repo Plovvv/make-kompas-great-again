@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "name": "Фланец D80x30, t10, 6 отверстий D6 с зенковкой D10",
+  "params": {
+    "D": 80,
+    "d": 30,
+    "t": 10,
+    "dh": 6,
+    "db": 60,
+    "dc": 10
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "outer",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "circle": {
+            "x": 0,
+            "y": 0,
+            "r": "D/2"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "outer",
+      "depth": "t"
+    },
+    {
+      "op": "hole",
+      "id": "bore",
+      "plane": "XOY",
+      "offset": "t",
+      "diameter": "d",
+      "at": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "op": "hole",
+      "id": "bolt_holes",
+      "plane": "XOY",
+      "offset": "t",
+      "diameter": "dh",
+      "circle": {
+        "count": 6,
+        "radius": "db/2"
+      },
+      "countersink": {
+        "diameter": "dc"
+      }
+    }
+  ],
+  "props": {
+    "title": "Фланец D80x30, t10, 6 отверстий D6 с зенковкой D10",
+    "material": {
+      "name": "Сталь 45",
+      "density_g_cm3": 7.85
+    }
+  },
+  "expect": {
+    "volume_mm3": "pi/4*(D**2 - d**2 - 6*dh**2)*t - 6*pi*(dh/2 + (dc-dh)/6)*((dc-dh)/2)**2",
+    "volume_tol": 1e-06,
+    "bbox_mm": ["-D/2", "-D/2", 0, "D/2", "D/2", "t"],
+    "bbox_tol_mm": 0.001
+  }
+}

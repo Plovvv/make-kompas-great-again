@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import acp_images
+from . import acp_images, cad_guard
 
 PROTOCOL_VERSION = 1
 AUTH_REQUIRED = -32000          # код ошибки ACP «нужен вход»
@@ -103,8 +103,8 @@ AGENTS: tuple[AgentSpec, ...] = (
 #: Что добавляется к системной подсказке Claude Code в окне мода (роль и порядок работы).
 CLAUDE_APPEND_PROMPT = (
     "Ты работаешь в окне мода «ИИ-агент» MKGA рядом с КОМПАС-3D. Человек конструктор: отвечай по-русски, "
-    "коротко и по делу, без кода и без рассказа о своих инструментах. Детали и сборки строй только в КОМПАС "
-    "инструментами MKGA (mcp__mkga__*), с деревом построения: не через FreeCAD, STEP или скрипты. "
+    "коротко и по делу, без кода и без рассказа о своих инструментах. " + cad_guard.KOMPAS_ONLY_RULE +
+    " Инструменты MKGA называются mcp__mkga__*. "
     "Порядок: при сомнении в формате modeling_guide или recipe_example, затем recipe_preview, затем "
     "recipe_create (assembly_preview и assembly_create для сборок). Стандартные изделия бери из каталога "
     "(catalog_search, part_create_from_standard). Готовую деталь меняй через part_params и part_params_set. "
@@ -119,6 +119,7 @@ def session_meta(spec: AgentSpec) -> dict | None:
     `~/.claude.json` (в том числе MKGA, подключённым кнопкой к старой сборке), плагинами и навыками. Это
     лишние инструменты и тысячи токенов в каждом запросе: ответы медленнее, а агент путается в инструментах.
     - `strictMcpConfig`: только MCP-сервер MKGA этой сессии;
+    - `disallowedTools`: сторонние CAD и файлы STEP/IGES/STL/OBJ запрещены (T17, `cad_guard`);
     - `skills: []`: навыки человека не показываются модели (вход, настройки и плагины не меняются);
     - `systemPrompt.append`: роль и порядок работы в окне MKGA (CLAUDE_APPEND_PROMPT).
     Адаптер передаёт `_meta.claudeCode.options` в Claude Agent SDK как есть; старые версии лишнее пропускают.
@@ -126,7 +127,8 @@ def session_meta(spec: AgentSpec) -> dict | None:
     if spec.id != "claude-code":
         return None
     return {
-        "claudeCode": {"options": {"strictMcpConfig": True, "skills": []}},
+        "claudeCode": {"options": {"strictMcpConfig": True, "skills": [],
+                                   "disallowedTools": cad_guard.claude_deny_rules()}},
         "systemPrompt": {"append": CLAUDE_APPEND_PROMPT},
     }
 
@@ -625,6 +627,7 @@ class AcpSession:
                                                         в конце хода, если был текст
       {"type": "limit", "message"}                      stopReason max_tokens / max_turn_requests
       {"type": "refusal", "message"}                    stopReason refusal
+      {"type": "blocked", "message"}                    запрос разрешения отклонён без карточки (сторонняя CAD, T17)
       {"type": "cancelled"}                             stopReason cancelled или отмена человеком
       {"type": "error", "message", "kind"}              AcpError во время хода (kind из AcpError)
       {"type": "done"}                                  всегда последним
@@ -1106,6 +1109,21 @@ class AcpSession:
         ask = self._ask
         cancelled = {"outcome": {"outcome": "cancelled"}}
         if ask is None or self._cancel_signal.is_set():
+            return cancelled
+
+        # T17: сторонние CAD и STEP отклоняются без карточки, даже если человек раньше «разрешал всегда».
+        # Поля, которых нет в запросе разрешения, агент присылал раньше в tool_call.
+        seen = {**self._tool_args.get(tool_id, {}), **arguments}
+        locations = [item for key in ("locations", "content") for item in (data.get(key) or [])
+                     if isinstance(item, dict) and item.get("path")]
+        if locations:
+            seen["locations"] = locations
+        reason = cad_guard.forbidden_reason(ToolInfo(tool_id, str(title), str(kind), seen))
+        if reason:
+            self._emit({"type": "blocked", "message": reason})
+            for option in options:
+                if option.get("kind") == "reject_once" and option.get("optionId"):
+                    return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
             return cancelled
 
         if self._external_cancel is None:
