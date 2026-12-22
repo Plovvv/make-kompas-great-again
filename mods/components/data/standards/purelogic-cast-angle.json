@@ -9,6 +9,8 @@
   "verified": false,
   "id": "purelogic-cast-angle",
   "number": "PURELOGIC LA/LAT",
+  "vendor": "PURELOGIC",
+  "tree_name": "Уголок литой · PURELOGIC",
   "source": "PURELOGIC, каталог «Угловые соединители», листы 2 (20LA-6), 3 (30LAT-8), 5 (40LA-10), 6 (45LAT-10): https://spb.purelogic.ru/docs/mekhanika/uglovye_soediniteli_la_lat_e20_e30_e40_e45_e50_dke_manual.pdf",
   "notes": "Проверены проекции и монтажные схемы. 45LAT-10 предназначен для серий 45, 50, 60 с пазом 10. У 20LA-6 положение паза выведено из симметрии вида: (20 − 5,5)/2. Центры дополнительных отверстий получены суммой цепочек размеров. Рёбра спрямлены, установочные выступы, литейные уклоны, фаски и съёмный крепёж опущены.",
   "sizes": {

@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "linear",
   "number": "SAMICK LM",
+  "vendor": "SAMICK",
+  "tree_name": "Линейный подшипник LM",
   "aliases": [
     "LM..UU",
     "LM..LUU"

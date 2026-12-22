@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "nuts",
   "number": "HIWIN FSCDIN/FSIDIN",
+  "vendor": "HIWIN",
+  "tree_name": "Гайка ШВП DIN 69051 · HIWIN",
   "aliases": [
     "DIN 69051"
   ],

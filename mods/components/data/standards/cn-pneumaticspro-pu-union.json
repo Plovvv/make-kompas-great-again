@@ -3,11 +3,12 @@
   "category": "pneumatics",
   "subcategory": "union",
   "number": "Pneumatics-Pro PU",
+  "vendor": "Pneumatics-Pro",
   "aliases": [
     "PG"
   ],
   "kind_name": "Соединитель",
-  "full_name": "Фитинг цанговый прямой соединитель",
+  "full_name": "Фитинг цанговый прямой соединитель трубка-трубка",
   "section": "other",
   "shape": "fit_union_straight",
   "classes": [],

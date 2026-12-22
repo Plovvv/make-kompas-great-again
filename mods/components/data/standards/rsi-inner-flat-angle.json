@@ -6,6 +6,8 @@
   "kind_name": "Соединитель",
   "full_name": "Внутренний угловой соединитель профиля",
   "number": "Р.С.И. 325.1200A.01",
+  "vendor": "Р.С.И.",
+  "tree_name": "Уголок плоский, паз 8 · РСИ",
   "section": "other",
   "shape": "angle_rsi_flat",
   "verified": false,

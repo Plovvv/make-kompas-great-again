@@ -1292,6 +1292,14 @@ def _plate_build(part, dims, length):
 
 # Крепёжный уголок из листа: две полки a (по X) и b (по Y) шириной w, толщина t, внутренний радиус изгиба ri, отверстия hd
 # сеткой с шагом hp (первое на расстоянии h0 от наружного угла): nx по ширине, na на полке a, nb на полке b.
+def _corner(sketch, x: float, y: float, radius: float, sx: int, sy: int) -> None:
+    """Обрезок угла (x, y) под скругление: угол смотрит в сторону (sx, sy)."""
+    cx, cy = x - sx * radius, y - sy * radius
+    sketch.polyline([(x, cy), (x, y), (cx, y)], closed=False)
+    start = {(1, 1): 0.0, (-1, 1): 90.0, (-1, -1): 180.0, (1, -1): 270.0}[(sx, sy)]
+    sketch.arc(cx, cy, radius, start, (start + 90.0) % 360.0)
+
+
 def _bracket_section(dims):
     a, b, t, ri = dims["a"], dims["b"], dims["t"], dims.get("ri", 0.0)
     return _ps.Section(_ps.round_polygon([(0, 0), (a, 0), (a, t), (t, t), (t, b), (0, b)], [ri + t, 0, 0, ri, 0, 0]), ())
@@ -1308,6 +1316,9 @@ def _bracket_check(dims, length):
     _need(dims, ("w", "a", "b", "t", "hd", "hp", "h0", "nx", "na", "nb"), "крепёжный уголок")
     _positive(dims, ("w", "a", "b", "t", "hd", "hp", "h0"))
     ri = dims.get("ri", 0.0)
+    rc = dims.get("rc", 0.0)
+    if rc < 0 or rc > dims["w"] / 2.0 or rc >= min(dims["a"], dims["b"]) - dims["t"] - ri:
+        raise ShapeError("скругление углов полок rc не помещается")
     if ri < 0 or dims["t"] >= min(dims["a"], dims["b"]):
         raise ShapeError("толщина должна быть меньше полки, радиус изгиба неотрицателен")
     for key in ("nx", "na", "nb"):
@@ -1329,13 +1340,25 @@ def _bracket_check(dims, length):
 
 def _bracket_volume(dims, length):
     holes = int(dims["nx"]) * (int(dims["na"]) + int(dims["nb"]))
-    return _bracket_section(dims).area() * dims["w"] - holes * math.pi * (dims["hd"] / 2.0) ** 2 * dims["t"]
+    corners = 4 * (1.0 - math.pi / 4.0) * dims.get("rc", 0.0) ** 2 * dims["t"]
+    return _bracket_section(dims).area() * dims["w"] - corners - holes * math.pi * (dims["hd"] / 2.0) ** 2 * dims["t"]
 
 
 def _bracket_build(part, dims, length):
     with part.sketch("XOY") as sk:
         _ps.draw(sk, _bracket_section(dims))
     part.extrude(sk, dims["w"], direction="middle")
+    rc = dims.get("rc", 0.0)
+    if rc:                                                    # скруглённые углы на свободных концах полок
+        half = dims["w"] / 2.0
+        with part.sketch("XOZ") as cut:                       # на XOZ эскиз это (x, −z)
+            for side in (1, -1):
+                _corner(cut, dims["a"], side * half, rc, 1, side)
+        part.cut_extrude(cut, direction="both")
+        with part.sketch("YOZ") as cut:                       # на YOZ эскиз это (z, −y)
+            for side in (1, -1):
+                _corner(cut, side * half, -dims["b"], rc, side, -1)
+        part.cut_extrude(cut, direction="both")
     xs, ya, yb = _bracket_holes(dims)
     r = dims["hd"] / 2.0
     if ya:                                                    # отверстия на полке a (ось Y): эскиз на плоскости XOZ
@@ -1550,10 +1573,11 @@ SHAPES: dict[str, Shape] = {
 
 
 # --- формы в отдельных модулях (C04): каждый модуль даёт SHAPES, DRAWERS, LEGENDS (mkga_components/shape_contract.md) ----
-EXTRA_MODULES = ("shape_angle_cast", "shape_stud", "shape_taper_pin", "shape_spring_pin", "shape_flange", "shape_tab_washer", "shape_carriage", "shape_wing_nut", "shape_eye_bolt", "shape_pneumatic_plug", "shape_plug_shoulder", "shape_fit_speed_elbow", "shape_fit_straight",
-                 "shape_fit_branch", "shape_fit_cap", "shape_fit_extra", "shape_fit_female", "shape_bearing_kp", "shape_bearing_kfl", "shape_bearing", "shape_coupling_disc", "shape_coupling_slit",
-                 "shape_coupling", "shape_shaft_support", "shape_lead_nut", "shape_linear_bushing", "shape_ballscrew", "shape_linear_guide",
-                 "shape_angle_inner", "shape_pulley_gt2")
+EXTRA_MODULES = ("shape_angle_cast", "shape_stud", "shape_taper_pin", "shape_spring_pin", "shape_flange", "shape_tab_washer", "shape_carriage", "shape_wing_nut",
+                 "shape_eye_bolt", "shape_pneumatic_plug", "shape_plug_shoulder", "shape_fit_speed_elbow", "shape_fit_straight", "shape_fit_branch", "shape_fit_cap",
+                 "shape_fit_extra", "shape_fit_female", "shape_bearing_kp", "shape_bearing_kfl", "shape_bearing", "shape_coupling_disc", "shape_coupling_slit",
+                 "shape_coupling", "shape_shaft_support", "shape_lead_nut", "shape_linear_bushing", "shape_ballscrew", "shape_screw_support", "shape_t_nut_swivel", "shape_linear_guide", "shape_angle_inner",
+                 "shape_pulley_gt2", "shape_washer_tooth", "shape_circlip", "shape_fit_valve", "shape_fit_manifold", "shape_coupler")
 
 
 def _load_extra() -> None:

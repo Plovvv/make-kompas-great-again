@@ -3,11 +3,12 @@
   "category": "pneumatics",
   "subcategory": "y",
   "number": "Pneumatics-Pro PY",
+  "vendor": "Pneumatics-Pro",
   "aliases": [
     "PW"
   ],
-  "kind_name": "Соединитель",
-  "full_name": "Фитинг цанговый Y-образный соединитель",
+  "kind_name": "Тройник",
+  "full_name": "Фитинг цанговый Y-образный трубка-трубка",
   "section": "other",
   "shape": "fit_y_union",
   "classes": [],

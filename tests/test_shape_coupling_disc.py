@@ -65,6 +65,23 @@ class DiscCouplingTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(ShapeError, "[а-яА-Я]"):
                 std.shape_obj.check({**dims, **change}, None)
 
+    def test_discs_are_separated_by_gaps(self):
+        """Между ступицами тонкие диски полного диаметра с зазорами: у CPDT один, у CPDW два и проставка."""
+        from tests.csg_eval import record
+        from mkga_components.shape_coupling_disc import _layout
+        for std_id, shape, plates in (("misumi-cpdt-disc", "coupling_disc", 1), ("misumi-cpdw-disc", "coupling_disc2", 3)):
+            std = self.catalog.standards[std_id]
+            self.assertEqual(std.shape, shape)
+            d = std.dims("19 x 4-8")
+            layout = _layout(d, shape == "coupling_disc2")
+            self.assertEqual(len(layout), plates)
+            body = record(std.shape_obj, d)
+            x = -0.48 * d["D"]                       # сторона без зажимной прорези
+            for top, bottom in layout:
+                self.assertTrue(body.inside(x, (top + bottom) / 2.0, 0), "диск полного диаметра")
+            self.assertFalse(body.inside(x, (-d["hub"] + layout[0][0]) / 2.0, 0), "зазор у ступицы")
+            self.assertFalse(body.inside((d["d1"] + d["D"]) / 4.0, -d["hub"] / 2.0, 0), "зажимная прорезь ступицы")
+
     def test_volume_matches_monte_carlo_of_the_recorded_build(self):
         from tests.csg_eval import record
         for std in self.standards():
