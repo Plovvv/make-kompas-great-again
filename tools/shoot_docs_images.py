@@ -30,7 +30,7 @@ def grab(w, name):
     x, y = w.winfo_rootx(), w.winfo_rooty()
     ImageGrab.grab(bbox=(x, y, x+w.winfo_width(), y+w.winfo_height())).save(OUT/f"{name}.png"); print("shot", name)
 def find(cls): return next(o for o in gc.get_objects() if type(o).__name__ == cls)
-pump(); grab(root, "hub")
+pump(); find("HomePage").select("components"); grab(root, "hub")
 win.open_mod("components"); pump(40)
 cw = find("ComponentsWindow")
 cw.search_var.set("DIN 912"); cw._fill_tree(); pump()
