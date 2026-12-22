@@ -211,6 +211,20 @@ class Part(FeatureOps):
             kompas.close_document(doc)
             raise
 
+    @classmethod
+    def existing(cls, kompas: Kompas, doc) -> "Part":
+        """Уже открытый документ-деталь с построением (правка A26): не наш, не закрывается.
+
+        Следующее выдавливание приклеивается к телу, а не начинает основание.
+        """
+        part = cls(kompas, doc, owned=False)
+        try:
+            has_body = part.volume_mm3 > 0
+        except Exception:      # noqa: BLE001 - пустая деталь: объём не читается
+            has_body = False
+        part._additive = 1 if has_body else 0
+        return part
+
     def __enter__(self) -> "Part":
         return self
 

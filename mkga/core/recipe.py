@@ -396,20 +396,20 @@ def _numbers(body: Mapping[str, Any], where: str, rules: Mapping[str, _NumberRul
 
 # --- проверка структуры (без вычисления выражений) -----------------------------------------------
 
-def validate(recipe: Recipe) -> Recipe:
+def validate(recipe: Recipe, *, bodies: int = 0) -> Recipe:
     """Проверить структуру рецепта: схема, ключи, типы, лимиты, имена и ссылки.
 
     Выражения не вычисляются (для этого `evaluate`): проверяется только их форма и длина. Возвращает
     тот же рецепт, чтобы вызов можно было писать в одну строку.
     """
     try:
-        _validate(recipe)
+        _validate(recipe, bodies)
     except RecursionError:
         raise RecipeError("рецепт слишком глубоко вложен") from None
     return recipe
 
 
-def _validate(recipe: Recipe) -> None:
+def _validate(recipe: Recipe, existing: int = 0) -> None:
     if not isinstance(recipe, dict):
         raise RecipeError(f"рецепт должен быть объектом JSON, получено {_type_name(recipe)}")
     unknown = [key for key in recipe if key not in _TOP_ORDER]
@@ -432,14 +432,14 @@ def _validate(recipe: Recipe) -> None:
         raise RecipeError("нет поля ops (список операций)")
     if not isinstance(ops, list):
         raise RecipeError(f"ops: ожидается список операций, получено {_type_name(ops)}")
-    if not ops:
+    if not ops and not existing:
         raise RecipeError("рецепт пуст: в ops нет ни одной операции")
     if len(ops) > MAX_OPS:
         raise RecipeError(f"операций {len(ops)}, допустимо не больше {MAX_OPS}")
 
     declared: set[str] = set()
     features: set[str] = set()      # id операций, на которые ссылаются массивы
-    bodies = 0  # сколько операций уже добавили материал (основание, приклеивание, вращение)
+    bodies = existing  # сколько операций уже добавили материал (основание, приклеивание, вращение)
     for index, op in enumerate(ops, 1):
         bodies += _validate_op(op, index, declared, features, bodies)
 
@@ -758,16 +758,20 @@ def resolve_params(params: Mapping[str, Any]) -> dict[str, float]:
     return resolved
 
 
-def evaluate(recipe: Recipe) -> Recipe:
+def evaluate_appended(recipe: Recipe) -> Recipe:
+    """`evaluate` для операций, добавляемых в конец готовой детали (A26): тело уже есть, список может быть пуст."""
+    return evaluate(recipe, bodies=1)
+
+
+def evaluate(recipe: Recipe, *, bodies: int = 0) -> Recipe:
     """Вычислить рецепт: все выражения заменены числами, подставлены умолчания формата.
 
     Проверка (`validate`), вычисление параметров и полей идёт ДО КОМПАСа. Возвращается новый словарь,
     исходный рецепт не меняется.
     """
-    validate(recipe)
+    validate(recipe, bodies=bodies)
     params = resolve_params(recipe.get("params", {}))
     ops: list[dict[str, Any]] = []
-    bodies = 0
     for index, op in enumerate(recipe["ops"], 1):
         evaluated, bodies = _evaluate_op(op, index, params, bodies)
         ops.append(evaluated)
