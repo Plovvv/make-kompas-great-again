@@ -1,9 +1,9 @@
 """Проверки новых форм C04 «гайка ШВП» и «опора ШВП BK/BF» без КОМПАС.
 
-Формы `ballscrew_nut` и `screw_support_bk` лежат в `shape_ballscrew.py`. Пока оркестратор не добавил модуль в
+Форма `ballscrew_nut` лежит в `shape_ballscrew.py`, опоры `screw_support_bk` и `screw_support_bf` в `shape_screw_support.py`. Пока оркестратор не добавил модуль в
 `shapes.EXTRA_MODULES`, тест регистрирует его сам (как это делает `shapes._load_extra`), затем загружает каталог.
 Объём сверяется независимым расчётом: у гайки площадь фланца с лысками интегрируется по x, у опоры объём
-считается как два бруска минус цилиндры.
+интегрируется по высоте сечениями.
 """
 
 import json
@@ -19,9 +19,9 @@ from unittest import mock
 MOD_DIR = Path(__file__).resolve().parent.parent / "mods" / "components"
 DATA_DIR = MOD_DIR / "data" / "standards"
 DATA_FILES = ("hiwin-fsi-ballscrew-nut.json", "hiwin-din69051-ballscrew-nut.json",
-              "tbi-bk-support-unit.json", "thk-bf-support-unit.json")
+              "tbi-bk-support-unit.json", "tbi-bf-support-unit.json")
 STANDARD_IDS = ("hiwin-fsi-ballscrew-nut", "hiwin-din69051-ballscrew-nut",
-                "tbi-bk-support-unit", "thk-bf-support-unit")
+                "tbi-bk-support-unit", "tbi-bf-support-unit")
 CATEGORIES = [{"id": "transmission", "name": "Подшипники и передачи",
                "subcategories": [{"id": "nuts", "name": "Гайки ходовые"},
                                  {"id": "supports", "name": "Опоры валов"}]}]
@@ -41,12 +41,13 @@ def register_extra():
     """Подключить формы модуля так же, как shapes._load_extra (пока его нет в EXTRA_MODULES)."""
     import importlib
     from mkga_components import drawing, shapes
-    module = importlib.import_module("mkga_components.shape_ballscrew")
-    for shape_id, shape in module.SHAPES.items():
-        if shape_id not in shapes.SHAPES:
-            shapes.SHAPES[shape_id] = shape
-    drawing.DRAWERS.update(module.DRAWERS)
-    drawing.LEGENDS.update(module.LEGENDS)
+    for name in ("shape_ballscrew", "shape_screw_support"):
+        module = importlib.import_module(f"mkga_components.{name}")
+        for shape_id, shape in module.SHAPES.items():
+            if shape_id not in shapes.SHAPES:
+                shapes.SHAPES[shape_id] = shape
+        drawing.DRAWERS.update(module.DRAWERS)
+        drawing.LEGENDS.update(module.LEGENDS)
 
 
 def make_catalog(tmp: Path):
@@ -92,18 +93,51 @@ def _flange_area(dims) -> float:
     return math.pi * radius * radius
 
 
+def _support_volume(shape_id: str, dims) -> float:
+    """Опора сечениями по высоте z: ширина корпуса, вертикальные отверстия, отверстия вдоль оси и их пересечения."""
+    B, H, H1, B1, L, h, d, P, E, d2, X, Y, Z = (dims[k] for k in
+                                                "B H H1 B1 L h d P E d2 X Y Z".split())
+    cham = min(0.12 * B1, 0.6 * (H - H1))
+    count = 4 if shape_id == "screw_support_bk" else 2
+
+    def chord(z: float, centre: float, radius: float) -> float:
+        return math.sqrt(max(radius * radius - (z - centre) ** 2, 0.0))
+
+    def area(z: float) -> float:
+        width = B if z < H1 else B1 - 2.0 * max(0.0, z - (H - cham))
+        hole = (Y if H1 - Z < z else X) / 2.0 if z < H1 else 0.0
+        value = width * L - count * math.pi * hole ** 2 - 2.0 * chord(z, h, d / 2.0) * L
+        for centre in (h, h - E):
+            half = chord(z, centre, d2 / 2.0)
+            value -= 2 * 2.0 * half * L
+            if half and hole:                       # полоса отверстия вдоль оси внутри вертикального круга
+                value += count * 2.0 * (half * math.sqrt(hole ** 2 - half ** 2) + hole ** 2 * math.asin(half / hole))
+        return value
+
+    breaks = sorted({0.0, H1 - Z, H1, H - cham, H, h - d / 2.0, h + d / 2.0,
+                     h - d2 / 2.0, h + d2 / 2.0, h - E - d2 / 2.0, h - E + d2 / 2.0})
+    body = sum(_simpson(lambda z, a=a, b=b: area(min(max(z, a + 1e-9), b - 1e-9)), a, b, 20000)
+               for a, b in zip(breaks, breaks[1:]))
+    bore = math.pi * d * d / 4.0
+    if shape_id == "screw_support_bk":
+        pockets = 4 * math.pi * (0.07 * B1) ** 2 * min(3.0, L / 8.0)
+        collar = (math.pi * (0.28 * B1) ** 2 - bore) * dims["L1"]
+        flats = 0.5 * B1
+        nut = 8 * (flats / 2.0) ** 2 * math.tan(math.pi / 8.0) - bore
+        return body - pockets + collar + nut * dims["T"]
+    outer = 0.62 * B1
+    rings = math.pi * ((0.44 * outer) ** 2 - (0.36 * outer) ** 2 + (outer / 2) ** 2 - (outer / 2 - 0.6) ** 2)
+    return body - rings * min(1.5, L / 10.0)
+
+
 def independent_volume(shape_id: str, dims) -> float:
     if shape_id == "ballscrew_nut":
         r = dims["d"] / 2.0
         body = math.pi * ((dims["D"] / 2.0) ** 2 - r * r) * (dims["L"] - dims["T"])
         flange = (_flange_area(dims) - math.pi * r * r) * dims["T"]
         return body + flange
-    if shape_id == "screw_support_bk":
-        base = dims["B"] * (dims["H"] - dims["H1"]) * dims["L"]
-        upper = dims["B1"] * dims["H1"] * dims["L"]
-        bore = math.pi * (dims["d"] / 2.0) ** 2 * dims["L"]
-        mounts = 2.0 * math.pi * (dims["s"] / 2.0) ** 2 * (dims["H"] - dims["H1"])
-        return base + upper - bore - mounts
+    if shape_id in ("screw_support_bk", "screw_support_bf"):
+        return _support_volume(shape_id, dims)
     raise KeyError(shape_id)
 
 
@@ -114,8 +148,8 @@ CASES = (
     ("hiwin-din69051-ballscrew-nut", "R25-10K4-FSCDIN"),
     ("tbi-bk-support-unit", "BK10"),
     ("tbi-bk-support-unit", "BK40"),
-    ("thk-bf-support-unit", "BF12"),
-    ("thk-bf-support-unit", "BF40"),
+    ("tbi-bf-support-unit", "BF12"),
+    ("tbi-bf-support-unit", "BF40"),
 )
 
 
@@ -133,7 +167,7 @@ class BallscrewCatalogTests(unittest.TestCase):
     def test_all_tables_load_without_problems(self):
         self.assertEqual(self.catalog.problems, [])
         expected = {"hiwin-fsi-ballscrew-nut": 10, "hiwin-din69051-ballscrew-nut": 7,
-                    "tbi-bk-support-unit": 9, "thk-bf-support-unit": 9}
+                    "tbi-bk-support-unit": 9, "tbi-bf-support-unit": 9}
         for std_id, count in expected.items():
             self.assertIn(std_id, self.catalog.standards)
             self.assertEqual(len(self.catalog.standards[std_id].sizes), count)
@@ -156,10 +190,10 @@ class BallscrewCatalogTests(unittest.TestCase):
         self.assertTrue(all("B" in row for row in din.sizes.values()))
         self.assertFalse(din.verified)
 
-        for std_id in ("tbi-bk-support-unit", "thk-bf-support-unit"):
+        for std_id in ("tbi-bk-support-unit", "tbi-bf-support-unit"):
             std = self.catalog.standards[std_id]
             self.assertEqual((std.category, std.subcategory, std.section, std.shape),
-                             ("transmission", "supports", "other", "screw_support_bk"), std_id)
+                             ("transmission", "supports", "other", "screw_support_" + std_id.split("-")[1]), std_id)
             self.assertFalse(std.verified)
             self.assertFalse(std.has_length)
 
@@ -168,9 +202,11 @@ class BallscrewCatalogTests(unittest.TestCase):
         self.assertFalse(SHAPES["ballscrew_nut"].has_length)
         self.assertEqual(SHAPES["ballscrew_nut"].threaded, "")
         self.assertEqual(SHAPES["ballscrew_nut"].required, ("d", "D", "D1", "T", "L"))
-        self.assertFalse(SHAPES["screw_support_bk"].has_length)
-        self.assertEqual(SHAPES["screw_support_bk"].threaded, "")
-        self.assertEqual(SHAPES["screw_support_bk"].required, ("B", "H", "L", "B1", "H1", "d", "h", "b", "s"))
+        for shape_id in ("screw_support_bk", "screw_support_bf"):
+            self.assertFalse(SHAPES[shape_id].has_length)
+            self.assertEqual(SHAPES[shape_id].threaded, "")
+        self.assertEqual(SHAPES["screw_support_bk"].required,
+                         SHAPES["screw_support_bf"].required + ("C1", "C2", "L1", "T"))
 
     def test_checks_accept_every_row(self):
         for std_id in STANDARD_IDS:
@@ -183,7 +219,7 @@ class BallscrewCatalogTests(unittest.TestCase):
         from mkga_components.shapes import SHAPES, ShapeError
         nut = dict(d=16, D=30, D1=54, T=12, L=46)
         nut_flat = dict(d=20, D=36, D1=58, T=10, L=40, B=44)
-        support = dict(B=60, H=39, L=25, B1=34, H1=32.5, d=10, h=22, b=30, s=5.5)
+        support = dict(B=60, H=39, H1=32.5, B1=34, L=20, h=22, d=8, P=46, E=15, d2=5.5, X=6.6, Y=10.8, Z=5)
         bad = [
             ("ballscrew_nut", dict(nut, D=16)),
             ("ballscrew_nut", dict(nut, D1=30)),
@@ -192,16 +228,17 @@ class BallscrewCatalogTests(unittest.TestCase):
             ("ballscrew_nut", dict(nut_flat, B=35)),
             ("ballscrew_nut", dict(nut_flat, B=0)),
             ("ballscrew_nut", {"d": 16, "D": 30, "D1": 54, "T": 12}),
-            ("screw_support_bk", dict(support, B1=61)),
-            ("screw_support_bk", dict(support, H1=39)),
-            ("screw_support_bk", dict(support, d=34)),
-            ("screw_support_bk", dict(support, h=3)),
-            ("screw_support_bk", dict(support, h=35)),
-            ("screw_support_bk", dict(support, b=5, s=6)),
-            ("screw_support_bk", dict(support, s=25)),
-            ("screw_support_bk", dict(support, b=55, s=6)),
-            ("screw_support_bk", dict(support, s=0)),
-            ("screw_support_bk", {"B": 60, "H": 39, "L": 25}),
+            ("screw_support_bf", dict(support, B1=61)),
+            ("screw_support_bf", dict(support, H1=39)),
+            ("screw_support_bf", dict(support, d=34)),
+            ("screw_support_bf", dict(support, h=3)),
+            ("screw_support_bf", dict(support, h=35)),
+            ("screw_support_bf", dict(support, Y=13)),
+            ("screw_support_bf", dict(support, P=50)),
+            ("screw_support_bf", dict(support, E=30)),
+            ("screw_support_bf", dict(support, d2=0)),
+            ("screw_support_bf", {"B": 60, "H": 39, "L": 25}),
+            ("screw_support_bk", support),
         ]
         for shape_id, dims in bad:
             with self.subTest(shape=shape_id, dims=dims), self.assertRaises(ShapeError) as ctx:
@@ -216,7 +253,7 @@ class BallscrewCatalogTests(unittest.TestCase):
             got = independent_volume(std.shape, dims)
             with self.subTest(standard=std_id, size=size):
                 self.assertGreater(expected, 0.0)
-                self.assertAlmostEqual(got, expected, delta=expected * 1e-9)
+                self.assertAlmostEqual(got, expected, delta=expected * 1e-7)
 
     def test_drawings_and_legends_work_for_every_row(self):
         from mkga_components import drawing
@@ -234,7 +271,7 @@ class BallscrewCatalogTests(unittest.TestCase):
                     self.assertTrue(all(_value for _letter, _meaning, _value in rows))
                     self.assertTrue(all(len(meaning) <= 28 for _letter, meaning, _value in rows))
                     letters = {letter for letter, _meaning, _value in rows}
-                    for key in std.shape_obj.required:
+                    for key in set(std.shape_obj.required) - {"C2", "L1", "T"}:   # не помещаются в таблицу
                         self.assertIn(key, letters)
 
 

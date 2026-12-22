@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "linear",
   "number": "HIWIN MGN",
+  "vendor": "HIWIN",
+  "tree_name": "Рельс MGN мини · HIWIN",
   "aliases": ["HIWIN MGNR"],
   "kind_name": "Рельс",
   "full_name": "Рельс миниатюрной линейной направляющей",

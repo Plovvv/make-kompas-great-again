@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "linear",
   "number": "SAMICK LMF",
+  "vendor": "SAMICK",
+  "tree_name": "Фланцевый LMF (линейный)",
   "aliases": [
     "LMF..UU",
     "LMF..LUU"
