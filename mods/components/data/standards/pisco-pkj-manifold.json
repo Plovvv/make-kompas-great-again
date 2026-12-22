@@ -1,0 +1,90 @@
+{
+  "id": "pisco-pkj-manifold",
+  "category": "pneumatics",
+  "subcategory": "manifold",
+  "number": "PISCO PKJ",
+  "vendor": "PISCO",
+  "aliases": [],
+  "kind_name": "Гребёнка",
+  "full_name": "Фитинг цанговый гребёнка на три отвода со штекером",
+  "section": "other",
+  "shape": "fit_manifold_plug",
+  "classes": [],
+  "source": "PISCO Standard Series Push In Fittings, https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf, PDF page 48 (printed page 85), table and drawing 'PKJ Plug-in Triple Tee'",
+  "verified": false,
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "чёрный",
+        "color": "#2B2B2B",
+        "specularity": 0.3,
+        "shininess": 0.4
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "notes": "По чертежу PISCO: t = øD1, t2 = øD2, D3 = øD3 (штекер, равен t), D = øP1, D2 = øP2, h = E4, p = J, w = F1, ins2 = C2, E1, E2, E3, c = Orifice bore. B в модели получается как E2 + E3 (расхождение с таблицей до 0,3 мм). Канал прогона принят диаметром трубки, гнездо C1 отдельно не строится. Канавка и фаска штекера, уши с отверстиями ø3,3 и скругления не строятся.",
+  "sizes": {
+    "6-4": {
+      "t": 6,
+      "t2": 4,
+      "D": 13.0,
+      "D2": 10.0,
+      "D3": 6,
+      "h": 18.4,
+      "p": 10.0,
+      "w": 34.0,
+      "ins2": 14.9,
+      "c": 3.0,
+      "E1": 25.3,
+      "E2": 55.4,
+      "E3": 22.0
+    },
+    "8-4": {
+      "t": 8,
+      "t2": 4,
+      "D": 15.0,
+      "D2": 10.0,
+      "D3": 8,
+      "h": 19.2,
+      "p": 10.0,
+      "w": 34.0,
+      "ins2": 14.9,
+      "c": 3.0,
+      "E1": 26.5,
+      "E2": 57.7,
+      "E3": 23.2
+    },
+    "8-6": {
+      "t": 8,
+      "t2": 6,
+      "D": 15.0,
+      "D2": 13.0,
+      "D3": 8,
+      "h": 21.3,
+      "p": 12.0,
+      "w": 40.2,
+      "ins2": 17.0,
+      "c": 4.6,
+      "E1": 30.0,
+      "E2": 64.7,
+      "E3": 23.2
+    },
+    "10-8": {
+      "t": 10,
+      "t2": 8,
+      "D": 17.5,
+      "D2": 15.0,
+      "D3": 10,
+      "h": 23.7,
+      "p": 14.0,
+      "w": 46.2,
+      "ins2": 18.1,
+      "c": 7.0,
+      "E1": 35.0,
+      "E2": 75.0,
+      "E3": 25.0
+    }
+  }
+}

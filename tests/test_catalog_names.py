@@ -19,7 +19,7 @@ class CatalogNamesTests(unittest.TestCase):
         self.assertEqual([d["id"] for d in self.items if len(d.get("tree_name", "")) > 32], [])
 
     def test_fittings_have_vendor_and_common_names(self):
-        prefixes = ("Фитинг цанговый", "Заглушка-штекер", "Колпачок цанговый", "Дроссель")
+        prefixes = ("Фитинг цанговый", "Заглушка-штекер", "Колпачок цанговый", "Дроссель", "Кран цанговый")
         bad = [d["id"] for d in self.items if d["category"] == "pneumatics"
                and not (d.get("vendor") and d["full_name"].startswith(prefixes))]
         self.assertEqual(bad, [])
