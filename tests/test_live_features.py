@@ -65,11 +65,40 @@ class LiveFeatureTests(unittest.TestCase):
         self.check(PLATE + SIDE_HOLE + [{"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 2, "step": 40,
                                          "axis2": "OY", "count2": 2, "step2": 15}], BOX - 4 * BORE)
 
+    def test_pattern_directions(self):
+        # неверное направление вывело бы копию за край пластины, и объём не сошёлся бы
+        def hole(x, y):
+            return [{"op": "sketch", "id": "c", "plane": "XOY", "shapes": [{"circle": {"x": x, "y": y, "r": 4}}]},
+                    {"op": "cut_extrude", "id": "h", "sketch": "c", "direction": "both"}]
+
+        self.check(PLATE + hole(30, 20) + [{"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 2,
+                                            "step": -15, "axis2": "OY", "count2": 2, "step2": -40}], BOX - 4 * BORE)
+        low = [{"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -10, "w": 80, "h": 40}}]},
+               {"op": "extrude", "sketch": "s", "depth": 10}]
+        self.check(low + hole(20, 0) + [{"op": "pattern_circular", "ops": ["h"], "count": 2, "angle": 90}],
+                   80 * 40 * 10 - 2 * BORE)
+
     def test_mirror(self):
         self.check(PLATE + SIDE_HOLE + [{"op": "mirror", "ops": ["h"], "plane": "YOZ"}], BOX - 2 * BORE)
 
     def test_shell(self):
         self.check(PLATE + [{"op": "shell", "thickness": 2, "open": {"max": "z"}}], BOX - 76 * 56 * 8)
+
+    def test_sweep_and_loft_on_body(self):
+        frustum = PI * 10 / 3 * (100 + 25 + 50)
+        self.check(PLATE + [circle("a", 10), circle("b", 5, 10), {"op": "loft", "sketches": ["a", "b"], "cut": True}],
+                   BOX - frustum)
+        self.check(PLATE + [circle("a", 10, 10), circle("b", 5, 30), {"op": "loft", "sketches": ["a", "b"]}],
+                   BOX + 2 * frustum)
+
+        def path(y1, y2):
+            return {"op": "sketch", "id": "t", "plane": "XOZ",
+                    "shapes": [{"line": {"x1": 0, "y1": y1, "x2": 0, "y2": y2}}]}
+
+        self.check(PLATE + [circle("p", 3), path(0, -10), {"op": "sweep", "sketch": "p", "path": "t", "cut": True}],
+                   BOX - PI * 9 * 10)
+        self.check(PLATE + [circle("p", 3, 10), path(-10, -30), {"op": "sweep", "sketch": "p", "path": "t"}],
+                   BOX + PI * 9 * 20)
 
     def test_sweep(self):
         path = {"op": "sketch", "id": "t", "plane": "XOZ", "shapes": [{"line": {"x1": 0, "y1": 0, "x2": 0, "y2": -20}}]}

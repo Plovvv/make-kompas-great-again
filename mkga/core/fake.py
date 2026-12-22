@@ -1258,7 +1258,7 @@ class FakePart7:
                     closed = 2 - sum(1 for f in faces if abs(f.normal[axis]) > 0.5)
                     sizes[axis] -= closed * float(item.Thickness)
                 inner = math.prod(max(0.0, v) for v in sizes)
-                volume = volume - inner if item.ThinType == C.dtNormal else volume + inner
+                volume = volume - inner if item.ThinType == C.dtReverse else volume + inner
             deltas[id(item)] = volume - before
             # резьба объём не меняет: как и на живом КОМПАСе
         return max(0.0, volume), bbox

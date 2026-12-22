@@ -30,7 +30,7 @@
   - `fillet`: `edges` (селектор рёбер, ниже), `radius`. `chamfer`: `edges`, `distance`, необязательный `distance2`.
   - `spring`: витая пружина вдоль +Z, `diameter` (средний D), `wire` (d), `pitch`, `turns`, `hand` (`right`|`left`); только первым телом;
     объём `pi*d**2/4*pi*D*turns`, габарит ±(D+d)/2, Z от −d/2 до turns·pitch+d/2.
-  - **Новые операции ниже: не проверено на живом КОМПАС.** `id` (уникальный среди эскизов и операций) необязателен у `extrude`,
+  - **Операции ниже проверены только на КОМПАС v25.** `id` (уникальный среди эскизов и операций) необязателен у `extrude`,
     `cut_extrude`, `revolve`, `hole`, `sweep`, `loft`; на него ссылаются `ops` массивов и зеркала.
   - `hole`: `plane`, необязательный `offset` (как у `sketch`), `diameter`, необязательные `depth` (нет = сквозной), `direction`
     (`normal`|`reverse`; по умолчанию `reverse` при `offset > 0`, иначе `normal`; сквозной режет в обе стороны), `thread` (булево:

@@ -111,7 +111,12 @@ class LibraryTests(unittest.TestCase):
         by_name = {example.name: example for example in knowledge.examples()}
         for name in COPIES:
             self.assertTrue(by_name[name].verified_live, name)       # A02: шесть образцов на v25
+        checked = ("countersunk-flange", "shell-box")             # A25: построены на v25 22.12.2026
+        for name in checked:
+            self.assertTrue(by_name[name].verified_live, name)
         for name in NEW_EXAMPLES:
+            if name in checked:
+                continue
             self.assertFalse(by_name[name].verified_live, name)
             self.assertIn("на живом КОМПАС не проверено", by_name[name].description)
 

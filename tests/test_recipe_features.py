@@ -398,7 +398,7 @@ class BuildTests(RecipeCase):
         shell, = result.part.top.Shells.items
         self.assertEqual(shell.kind, "shell")
         self.assertEqual(shell.Thickness, 2.0)
-        self.assertEqual(shell.ThinType, C.dtNormal)
+        self.assertEqual(shell.ThinType, C.dtReverse)
         self.assertEqual(shell.DeletedFaces.normal, (0.0, 0.0, 1.0))
         self.assertEqual(shell.DeletedFaces.point[2], 10.0)
         self.assertIn("Update", shell.calls)

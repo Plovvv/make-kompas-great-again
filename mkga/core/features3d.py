@@ -1,12 +1,11 @@
 """Операции A25 для `mkga.core.model3d.Part`: смещённая плоскость, массивы, зеркало, оболочка, кинематическая
 операция и операция по сечениям.
 
-НЕ ПРОВЕРЕНО НА ЖИВОМ КОМПАСЕ. Имена интерфейсов и свойств взяты из библиотеки типов API7 v25
-(22.12.2026, `tools/inspect_api.py`), а смысл части значений предположен по API5 и помечен ниже «ПРЕДПОЛОЖЕНИЕ».
-Живая проверка с расчётом объёма: `tests/test_live_features.py`.
+Проверено на живом КОМПАСе v25 (22.12.2026) с расчётом объёма: `tests/test_live_features.py`. Имена
+интерфейсов и свойств взяты из библиотеки типов API7 v25 (`tools/inspect_api.py`). На других версиях не проверено.
 
 Константы ksObj3dTypeEnum объявлены здесь: `mkga/core/constants.py` генерируется на машине с КОМПАСом,
-после живой проверки их нужно добавить в группы `tools/gen_constants.py`.
+их ещё нужно добавить в группы `tools/gen_constants.py`.
 """
 
 from __future__ import annotations
@@ -64,7 +63,7 @@ class FeatureOps:
             raw = planes.Add(O3D_PLANE_OFFSET)
             raw.BasePlane = self.top.DefaultObject(_PLANE_CODES[plane])
             raw.Offset = abs(float(offset))
-            raw.Direction = offset > 0          # ПРЕДПОЛОЖЕНИЕ: True = по нормали базовой плоскости
+            raw.Direction = offset > 0          # True = по нормали базовой плоскости (v25)
             built = raw.Update()
         _check_built(raw, "смещённую плоскость", built)
         return raw
@@ -86,7 +85,7 @@ class FeatureOps:
     def pattern_circular(self, features: Sequence, count: int, *, axis: str = "OZ", angle: float = 360.0):
         """`count` экземпляров (вместе с исходным) вокруг оси детали на угле `angle`.
 
-        ПРЕДПОЛОЖЕНИЕ (по API5): Count1 это радиальный ряд, Count2/Step2 угловое направление.
+        Count1 это радиальный ряд, Count2/Step2 угловое направление; угол идёт против часовой стрелки (v25).
         """
         if count < 2 or not 0 < angle <= 360:
             _fail("круговой массив: нужно не меньше двух экземпляров и угол от 0 до 360 градусов")
@@ -101,7 +100,7 @@ class FeatureOps:
         if count < 1 or count2 < 1 or count * count2 < 2 or not step or (count2 > 1 and not step2):
             _fail("линейный массив: нужно не меньше двух экземпляров и ненулевой шаг")
         values = dict(Axis1=self.top.DefaultObject(_AXIS_CODES[axis]), Count1=int(count), Step1=abs(float(step)),
-                      Direction1=step > 0)      # ПРЕДПОЛОЖЕНИЕ: True = по направлению оси
+                      Direction1=step > 0)      # True = по направлению оси (v25)
         if axis2 is not None and count2 > 1:
             values.update(Axis2=self.top.DefaultObject(_AXIS_CODES[axis2]), Count2=int(count2),
                           Step2=abs(float(step2)), Direction2=step2 > 0)
@@ -116,8 +115,8 @@ class FeatureOps:
     def shell(self, thickness: float, open_faces: Sequence):
         """Оболочка толщиной `thickness` внутрь тела; `open_faces` удаляются (открытая сторона).
 
-        Какое значение ThinType даёт стенку внутрь, не известно: если объём вырос или не изменился, ставится
-        обратное направление (проверка по объёму тела).
+        Живой КОМПАС v25 (22.12.2026): dtReverse строит стенку внутрь, dtNormal наружу. Наружная стенка тоже
+        может уменьшить объём (тело становится полым), поэтому результат проверяется ещё и по габариту.
         """
         if thickness <= 0:
             _fail("толщина оболочки должна быть больше нуля")
@@ -126,19 +125,20 @@ class FeatureOps:
         faces = list(open_faces)
         if not faces:
             _fail("оболочка: не выбрано ни одной открытой грани")
+        from . import inspect3d      # позже: inspect3d сам импортирует model3d, а тот этот модуль
         before = self.volume_mm3
+        bounds = inspect3d.read_bounds(self.top)
         with com_errors("оболочка"):
             shell = self.top.Shells.Add()
             shell.Thickness = float(thickness)
-            shell.ThinType = C.dtNormal
+            shell.ThinType = C.dtReverse
             shell.DeletedFaces = faces[0] if len(faces) == 1 else faces
             built = shell.Update()
-        if self.volume_mm3 >= before * (1 - 1e-9):
-            with com_errors("оболочка"):
-                shell.ThinType = C.dtReverse
-                built = shell.Update()
         _check_built(shell, "оболочку", built)
-        if self.volume_mm3 >= before * (1 - 1e-9):
+        after = inspect3d.read_bounds(self.top)
+        grown = bounds is not None and after is not None and any(
+            abs(float(a) - float(b)) > 1e-3 for a, b in zip(after, bounds))
+        if grown or self.volume_mm3 >= before * (1 - 1e-9):
             _fail("КОМПАС не смог построить оболочку внутрь тела (толщина больше, чем позволяет деталь?)")
         return shell
 
