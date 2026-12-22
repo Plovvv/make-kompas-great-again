@@ -346,6 +346,8 @@ def _summary_text(summary: dict) -> str:
         f"материал: {props.get('material') or '—'}, плотность {_num(props.get('density_g_cm3'))} г/см³.",
         f"Раздел спецификации: {spec if spec is not None else 'не задан'}.",
     ]
+    if summary.get("warning"):
+        lines.append(summary["warning"])
     variables = summary.get("variables") or []
     if variables:
         lines.append(f"Переменные ({len(variables)}):")
