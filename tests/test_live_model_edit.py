@@ -56,8 +56,12 @@ class LiveModelEditTests(unittest.TestCase):
         doc = self.kompas.open_document(self.path, visible=visible)
 
         def close():
-            doc.Close(0)                      # свой тестовый документ, без сохранения
+            try:
+                doc.Close(0)                  # свой тестовый документ, без сохранения
+            except Exception:
+                pass                          # уже закрыт
         self.addCleanup(close)
+        self.close_doc = close
         return doc
 
     def edit(self, info):
@@ -65,8 +69,8 @@ class LiveModelEditTests(unittest.TestCase):
         return {"path": str(self.path),
                 "changes": [{"param": thickness, "value": 8}],
                 "circles": [{"sketch": "Эскиз:1", "index": 0, "r": 4}],
-                "ops": [{"op": "chamfer", "id": "c", "distance": 1, "edges": {"kind": "line", "max": "z"}}],
-                "rename": [{"feature": "c", "name": "Фаска по контуру"}],
+                "ops": [{"op": "chamfer", "distance": 1, "edges": {"kind": "line", "max": "z"}}],
+                "rename": [{"feature": "Элемент выдавливания:1", "name": "Фаска по контуру"}],
                 "expect": {"volume_mm3": EXPECTED}}
 
     def info(self):
@@ -111,6 +115,7 @@ class LiveModelEditTests(unittest.TestCase):
         self.assertAlmostEqual(Part(self.kompas, doc, owned=False).volume_mm3, EXPECTED, delta=EXPECTED * 1e-6)
         self.assertFalse(bool(doc.Changed))
         self.assertNotEqual(self.path.read_bytes(), self.original)
+        self.close_doc()                      # откат пишет в файл: пока он открыт в КОМПАС, Windows не даёт
         sessions = [s for s in self.store.sessions() if s.title.startswith("Изменить деталь")]
         self.assertTrue(self.store.undo(sessions[0].id).ok)
         self.assertEqual(self.path.read_bytes(), self.original)
