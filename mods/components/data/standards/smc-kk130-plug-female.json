@@ -1,0 +1,66 @@
+{
+  "id": "smc-kk130-plug-female",
+  "category": "pneumatics",
+  "subcategory": "coupler",
+  "number": "SMC KK130P",
+  "vendor": "SMC",
+  "aliases": [],
+  "kind_name": "Штекер",
+  "full_name": "Быстроразъём, штекер с внутренней резьбой",
+  "section": "other",
+  "shape": "coupler_plug_female",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "никелированный",
+        "color": "#B9BEC3",
+        "specularity": 0.6,
+        "shininess": 0.6
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "classes": [],
+  "source": "SMC catalogue 'S Couplers Series KK130', https://static.smc.eu/pdf/KK130-B_EU.pdf, PDF page 6 (printed page 3), table Dimensions",
+  "verified": false,
+  "notes": "Упрощённая модель: тела вращения и шестигранник по таблице 'Dimensions' SMC KK130 (s = H, L1, L2, A, ø13 носика, ø26 муфты). Носик в розетке ln = 18.9 выведен из каталога (L1 − L2 у внутренней резьбы, L1 − L2 − (L1 − A) у наружной — одинаково во всех строках). Канавка под шарики, фаска носика, канавка муфты условные; клапан, пружина, шарики и уплотнения не моделируются; цвет условный. c — минимальное отверстие каталога. Строки NPT, под шланг и варианты с рычагом (L) не вводились. hk = L2; dh — внутренний диаметр резьбы Rc (ISO 7-1: 8.566, 11.445, 14.950, 18.631); fl = L2 − 1.5 — условно.",
+  "sizes": {
+    "Rc1/8": {
+      "dh": 8.566,
+      "fl": 9.6,
+      "s": 14,
+      "hk": 11.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    },
+    "Rc1/4": {
+      "dh": 11.445,
+      "fl": 15.6,
+      "s": 17,
+      "hk": 17.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    },
+    "Rc3/8": {
+      "dh": 14.95,
+      "fl": 16.6,
+      "s": 21,
+      "hk": 18.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    },
+    "Rc1/2": {
+      "dh": 18.631,
+      "fl": 21.6,
+      "s": 27,
+      "hk": 23.1,
+      "dn": 13,
+      "ln": 18.9,
+      "c": 8
+    }
+  }
+}

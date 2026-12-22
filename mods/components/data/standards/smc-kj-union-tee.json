@@ -1,0 +1,72 @@
+{
+  "id": "smc-kj-union-tee",
+  "category": "pneumatics",
+  "subcategory": "tee",
+  "number": "SMC KJT",
+  "vendor": "SMC",
+  "aliases": [],
+  "kind_name": "Тройник",
+  "full_name": "Фитинг цанговый тройник трубка-трубка",
+  "section": "other",
+  "shape": "fit_tee_union",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "белый",
+        "color": "#E8E8E8",
+        "specularity": 0.35,
+        "shininess": 0.4
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "classes": [],
+  "source": "SMC catalogue 'Miniature One-touch Fittings Series KJ', https://static.smc.eu/pdf/KJ.pdf, PDF pages 5 and 19, tables Union Tee and Different Diameter Tee: KJT",
+  "verified": false,
+  "notes": "Упрощённая модель по контракту C07: корпус из цилиндров D, гнездо под трубку t, шестигранник s/hk, резьба только условным изображением. Нажимное кольцо цанги и фаска корпуса строятся по общему правилу от t и D (fittings_contract.md, условно); уплотнения, лепестки цанги, проушины крепления и скругления не моделируются. Цвет варианта условный. L — половина прогона, ins = M; D — наибольший øD строки. Переходные «<прогон>-<отвод>»: L = L2, L2 = L1 каталога, ins = M2, ins2 = M1. Глубина гнезда в модели e = min(ins, L − t, L2 − t).",
+  "sizes": {
+    "2": {
+      "t": 2,
+      "D": 6,
+      "ins": 8.8,
+      "L": 10
+    },
+    "3.2": {
+      "t": 3.2,
+      "D": 8.4,
+      "ins": 12.7,
+      "L": 15
+    },
+    "4": {
+      "t": 4,
+      "D": 9.3,
+      "ins": 12.7,
+      "L": 15.8
+    },
+    "6": {
+      "t": 6,
+      "D": 11.6,
+      "ins": 13.5,
+      "L": 17.1
+    },
+    "3.2-4": {
+      "t": 3.2,
+      "D": 9.3,
+      "ins": 12.7,
+      "L": 15.8,
+      "L2": 15.3,
+      "t2": 4,
+      "ins2": 12.7
+    },
+    "4-6": {
+      "t": 4,
+      "D": 11.6,
+      "ins": 12.7,
+      "L": 16.8,
+      "L2": 16.6,
+      "t2": 6,
+      "ins2": 13.5
+    }
+  }
+}
