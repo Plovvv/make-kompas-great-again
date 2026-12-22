@@ -79,7 +79,9 @@ def view_info(kompas, view, label):
             break
     try:
         ref = view.Reference
-        rect = kompas.api5.GetParamStruct(C.ko_RectParam) if hasattr(C, "ko_RectParam") else None
+        code = next((m["ko_RectParam"] for m in typelib.read_enums("{75C9F5D0-B5B8-4526-8681-9903C567D2ED}").values()
+                     if "ko_RectParam" in m), None)
+        rect = kompas.api5.GetParamStruct(code) if code is not None else None
         d5 = kompas.api5.ActiveDocument2D()
         if rect is not None and d5 is not None:
             ok = d5.ksGetObjGabaritRect(ref, rect)
@@ -111,7 +113,7 @@ def main(out: Path) -> int:
             with part.sketch("XOY", 10) as hole:
                 hole.circle(-20, 0, 6)
             part.cut_extrude(hole, None, direction="reverse")
-            part.set_title("Плита пробная") if hasattr(part, "set_title") else None
+            part.set_title("Плита пробная")
             part.save_as(session, source)
         return source
 
