@@ -1,0 +1,112 @@
+"""Таблица ревизии каталога (C09): docs/catalog_audit.md по файлам стандартов и истории git.
+
+    python tools/catalog_audit.py                        # перегенерировать таблицу, решения сохраняются
+    python tools/catalog_audit.py --previews КАТАЛОГ     # ещё собрать листы-галереи из КАТАЛОГ/<id>.png
+
+Колонки «Решение» и «Замечание» вписываются руками и при перегенерации не теряются. Снимки берутся из КОМПАС;
+пока их нет, годятся картинки `tools/csg_preview.py` (для галереи нужен Pillow).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "mods" / "components" / "data" / "standards"
+OUT = ROOT / "docs" / "catalog_audit.md"
+GALLERY = ROOT / "docs" / "catalog_audit"
+
+
+def added_in() -> dict[str, str]:
+    """id -> номер PR (или короткий хеш) коммита, добавившего файл."""
+    log = subprocess.run(["git", "log", "--reverse", "--diff-filter=A", "--name-only", "--format=@%h %s",
+                          "--", str(DATA.relative_to(ROOT))], cwd=ROOT, capture_output=True, text=True,
+                         encoding="utf-8", check=True).stdout
+    out, ref = {}, ""
+    for line in log.splitlines():
+        if line.startswith("@"):
+            number = re.search(r"\(#(\d+)\)\s*$", line)
+            ref = f"#{number[1]}" if number else line[1:].split()[0]
+        elif line.endswith(".json"):
+            out.setdefault(Path(line).stem, ref)
+    return out
+
+
+def kept_columns() -> dict[str, tuple[str, str]]:
+    if not OUT.exists():
+        return {}
+    rows = {}
+    for line in OUT.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 9 and cells[0].startswith("`"):
+            rows[cells[0].strip("`")] = (cells[7], cells[8])
+    return rows
+
+
+def source_link(source: str) -> str:
+    url = re.search(r"https?://[^\s;,)]+", source)
+    if url:
+        return f"[ссылка]({url[0].rstrip('.')})"
+    return source.split(":")[0].split("(")[0].strip().rstrip(".")[:40].replace("|", "/")
+
+
+def gallery(items: list[dict], previews: Path) -> None:
+    from PIL import Image, ImageDraw, ImageFont
+
+    cell, label = 220, 16
+    font = ImageFont.load_default()
+    GALLERY.mkdir(parents=True, exist_ok=True)
+    for category in sorted({d["category"] for d in items}):
+        group = [d for d in items if d["category"] == category]
+        sheet = Image.new("RGB", (cell * 7, (cell + label) * ((len(group) + 6) // 7)), "white")
+        draw = ImageDraw.Draw(sheet)
+        for i, data in enumerate(group):
+            x, y = i % 7 * cell, i // 7 * (cell + label)
+            picture = previews / f"{data['id']}.png"
+            if picture.exists():
+                thumb = Image.open(picture).convert("RGB")
+                thumb.thumbnail((cell - 2, cell - 2))
+                sheet.paste(thumb, (x + 1, y + label))
+            else:
+                draw.text((x + 60, y + cell // 2), "no preview", fill=(120, 120, 120), font=font)
+            draw.text((x + 3, y + 3), data["id"][:35], fill=(0, 0, 0), font=font)
+            draw.rectangle((x, y, x + cell - 1, y + cell + label - 1), outline=(190, 190, 190))
+        sheet.save(GALLERY / f"{category}.png")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--previews", type=Path)
+    args = ap.parse_args(argv)
+    items = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(DATA.glob("*.json"))]
+    items.sort(key=lambda d: (d["category"], d.get("subcategory", ""), d["id"]))
+    added, kept = added_in(), kept_columns()
+    if args.previews:
+        gallery(items, args.previews)
+    lines = ["# Ревизия каталога (C09)", "",
+             "Создано `python tools/catalog_audit.py`. Колонки «Решение» и «Замечание» правятся руками.",
+             "Решения: оставить, переименовано, форма исправлена, исправить форму, спорно (решает владелец).", ""]
+    category = None
+    for data in items:
+        if data["category"] != category:
+            category = data["category"]
+            lines += ["", f"## {category}", ""]
+            if (GALLERY / f"{category}.png").exists():
+                lines += [f"Галерея: [{category}.png](catalog_audit/{category}.png)", ""]
+            lines += ["| id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |",
+                      "|---|---|---|---|---|---|---|---|---|"]
+        tree = data.get("tree_name") or f"{data['number']} · {data['kind_name']}"
+        decision, note = kept.get(data["id"], ("оставить", ""))
+        lines.append(f"| `{data['id']}` | {data['shape']} | {tree} | {data.get('vendor', '')} | {source_link(data['source'])} "
+                     f"| {added.get(data['id'], '')} | {'да' if data.get('verified') else 'нет'} | {decision} | {note} |")
+    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print(f"{OUT.relative_to(ROOT)}: {len(items)} файлов")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

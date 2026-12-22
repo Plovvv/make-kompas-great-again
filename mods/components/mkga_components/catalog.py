@@ -153,6 +153,8 @@ class Standard:
     material: tuple[str, float] | None = None
     hide_default_variant: bool = False        # первый вариант (например «цинк») в имя детали не пишется
     subcategory: str = ""                      # подгруппа внутри папки (data/categories.json), пусто: сразу в папке
+    vendor: str = ""                           # производитель (или СОБЕРИЗАВОД), пусто у стандартов DIN/ISO
+    tree_name: str = ""                        # понятная подпись в дереве вместо «обозначение · тип»
 
     @property
     def is_renamed(self) -> bool:
@@ -165,6 +167,13 @@ class Standard:
     @property
     def has_length(self) -> bool:
         return self.shape_obj.has_length
+
+    @property
+    def tree_label(self) -> str:
+        """Подпись в дереве. Свои имена пользователя важнее готовой подписи."""
+        if self.tree_name and not self.is_renamed:
+            return self.tree_name
+        return f"{self.number}  ·  {self.kind_name}"
 
     @property
     def section_name(self) -> str:
@@ -414,7 +423,8 @@ class Catalog:
         return out
 
     def in_category(self, category: str) -> list[Standard]:
-        return sorted((s for s in self.standards.values() if s.category == category), key=lambda s: s.number)
+        return sorted((s for s in self.standards.values() if s.category == category),
+                      key=lambda s: (s.vendor != "СОБЕРИЗАВОД", s.tree_label))
 
     def search(self, text: str) -> list[Standard]:
         """Поиск по обозначению, аналогам и названию (без учёта регистра)."""
@@ -422,7 +432,7 @@ class Catalog:
         if not q:
             return list(self.standards.values())
         return [s for s in self.standards.values()
-                if q in " ".join((s.number, s.full_name, s.kind_name, *s.aliases)).lower()]
+                if q in " ".join((s.number, s.full_name, s.kind_name, s.tree_name, s.vendor, *s.aliases)).lower()]
 
 
 # --- проверка и загрузка --------------------------------------------------------------------------------
@@ -559,6 +569,7 @@ def _from_data(data: dict, origin: str, path: Path | None) -> Standard:
     return Standard(
         id=data["id"], category=data["category"], number=data["number"], kind_name=data["kind_name"],
         full_name=data["full_name"], section=data["section"], shape=data["shape"],
+        vendor=data.get("vendor", ""), tree_name=data.get("tree_name", ""),
         sizes={k: dict(v) for k, v in data["sizes"].items()},
         lengths=tuple(data.get("lengths") or (free.get("presets", ()) if free else ())), classes=tuple(data.get("classes", ())),
         aliases=tuple(data.get("aliases", ())), source=data["source"], verified=bool(data.get("verified", False)),

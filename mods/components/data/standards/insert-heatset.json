@@ -2,6 +2,7 @@
   "id": "insert-heatset",
   "category": "inserts",
   "number": "(вплавляемая)",
+  "tree_name": "Вставка резьбовая под вплавление",
   "aliases": [
     "Heat-set insert",
     "резьбовая вставка в пластик"

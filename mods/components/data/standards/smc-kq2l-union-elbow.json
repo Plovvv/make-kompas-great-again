@@ -3,9 +3,10 @@
   "category": "pneumatics",
   "subcategory": "elbow",
   "number": "SMC KQ2L",
+  "vendor": "SMC",
   "aliases": [],
   "kind_name": "Угольник",
-  "full_name": "Угольник трубка-труба (цанговый)",
+  "full_name": "Фитинг цанговый угольник трубка-трубка",
   "section": "other",
   "shape": "fit_elbow_union",
   "variants": {

@@ -1332,7 +1332,7 @@ class ComponentsWindow(WindowBase):
 
         def add_standard(parent: str, s) -> None:
             mark = "  ★" if s.origin == "user" else ""
-            iid = self.tree.insert(parent, "end", text=f"{s.number}  ·  {s.kind_name}{mark}")
+            iid = self.tree.insert(parent, "end", text=f"{s.tree_label}{mark}")
             self._tree_ids[iid] = s.id
 
         def is_open(key: str) -> bool:

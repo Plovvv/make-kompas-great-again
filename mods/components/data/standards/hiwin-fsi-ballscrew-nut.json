@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "nuts",
   "number": "HIWIN FSI",
+  "vendor": "HIWIN",
+  "tree_name": "Гайка ШВП FSI · HIWIN",
   "aliases": [
     "SFU1605",
     "SFU2005",

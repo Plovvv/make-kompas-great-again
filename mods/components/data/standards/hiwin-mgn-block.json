@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "linear",
   "number": "HIWIN MGN",
+  "vendor": "HIWIN",
+  "tree_name": "Каретка миниатюрная MGN · HIWIN",
   "aliases": ["HIWIN MGN-C", "HIWIN MGN-H"],
   "kind_name": "Каретка",
   "full_name": "Каретка миниатюрной линейной направляющей",

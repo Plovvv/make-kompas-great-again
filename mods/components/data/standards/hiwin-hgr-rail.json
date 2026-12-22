@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "linear",
   "number": "HIWIN HGR",
+  "vendor": "HIWIN",
+  "tree_name": "Рельс HGR · HIWIN",
   "aliases": ["HIWIN HGR15-35"],
   "kind_name": "Рельс",
   "full_name": "Рельс профильной линейной направляющей",
