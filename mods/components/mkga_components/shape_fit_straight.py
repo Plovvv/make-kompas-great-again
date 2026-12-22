@@ -451,7 +451,8 @@ SHAPES = {
     "fit_y_union": Shape(
         "fit_y_union", "Y-образный соединитель push-in",
         ("t", "D", "ins", "L", "p", "h"), False, "",
-        _y_check, _y_volume, _y_build),
+        _y_check, _y_volume, _y_build,
+        volume_tol=2e-3),  # расчёт массы КОМПАС на пересечении конуса с цилиндрами: живые расхождения до 8e-4
 }
 
 DRAWERS = {
