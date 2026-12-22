@@ -179,9 +179,58 @@ def _bulkhead_build(part, dims: Mapping[str, float], length: float | None) -> No
 
 
 # --- Y-соединитель ---------------------------------------------------------------------------------------
+_Y_BLEND_STEPS = 12      # наибольшее число слоёв плавного перехода (слой не тоньше 0,4 мм)
+_Y_BLEND_MIN_C = 0.25    # слои, где половина смещения центров меньше (мм), заменяются кругом входа
+
+
+def _y_blend(dims: Mapping[str, float]):
+    """Зона плавного перехода выходов во вход: (y0, y1, число слоёв) или None, если места нет.
+
+    Выходы идут от y = 0 до y1 (ровно под дном гнёзд), ниже до y0 корпус плавно сужается от «капсулы»
+    (два круга D с центрами ±p/2 и перемычкой) к кругу входа. Каждый слой это капсула с центрами ±c(s),
+    c растёт к верху по параболе: вход касается без излома, у выходов угол наклона около 45°.
+    """
+    _, ins2 = _y_outlets(dims)
+    y1 = -ins2 - 0.3
+    y0 = max(-dims["L"] + dims["ins"] + 0.5, y1 - dims["p"])
+    if y1 - y0 < 1.0 or -y1 > dims["L"]:
+        return None
+    return y0, y1, max(3, min(_Y_BLEND_STEPS, int((y1 - y0) / 0.4)))
+
+
+def _y_blend_centers(dims: Mapping[str, float]) -> list[tuple[float, float, float]]:
+    """Слои перехода снизу вверх: (низ слоя y, толщина, c); круг входа (c = 0) в список не входит."""
+    blend = _y_blend(dims)
+    if blend is None:
+        return []
+    y0, y1, n = blend
+    dy = (y1 - y0) / n
+    layers = [(y0 + s * dy, dy, dims["p"] / 2.0 * ((s + 1) / n) ** 2) for s in range(n)]
+    return [layer for layer in layers if layer[2] >= _Y_BLEND_MIN_C]
+
+
+def _y_outlet_height(dims: Mapping[str, float]) -> float:
+    """Высота выходных цилиндров: до зоны перехода или до условной высоты h, если перехода нет."""
+    blend = _y_blend(dims)
+    return -blend[1] if blend else dims["h"]
+
+
+def _y_inlet_top(dims: Mapping[str, float]) -> float:
+    """Верх цилиндра входа: низ первого слоя перехода (или -h без перехода)."""
+    layers = _y_blend_centers(dims)
+    if layers:
+        return layers[0][0]
+    return -dims["h"]
+
+
 def _y_inlet_body(dims: Mapping[str, float]) -> list:
     g = ring(dims["D"], dims["t"])
-    return cylinder(-dims["L"] + g.hr, -dims["h"], g.r, g.c, 0.0)
+    return cylinder(-dims["L"] + g.hr, _y_inlet_top(dims), g.r, g.c, 0.0)
+
+
+def _capsule_area(r: float, c: float) -> float:
+    """Площадь капсулы: два круга радиуса r с центрами ±c и перемычка между ними."""
+    return math.pi * r * r + 4.0 * r * c
 
 
 def _y_check(dims: Mapping[str, float], length: float | None) -> None:
@@ -206,10 +255,11 @@ def _y_check(dims: Mapping[str, float], length: float | None) -> None:
 
 def _y_volume(dims: Mapping[str, float], length: float | None) -> float:
     t2, ins2 = _y_outlets(dims)
-    g, go, p, h = ring(dims["D"], dims["t"]), ring(dims["D"], t2), dims["p"], dims["h"]
+    g, go, p, h = ring(dims["D"], dims["t"]), ring(dims["D"], t2), dims["p"], _y_outlet_height(dims)
     outlets = (pair_area(go.r, p) * (h - go.hr) + pair_area(go.rn, p) * (go.hr - go.hl)
                + pair_area(go.rl, p) * go.hl)
-    return (outlets - 2.0 * math.pi * go.a ** 2 * ins2
+    blend = sum(_capsule_area(go.r, c) * dy for _, dy, c in _y_blend_centers(dims))
+    return (outlets + blend - 2.0 * math.pi * go.a ** 2 * ins2
             + profile_volume(_y_inlet_body(dims)) + ring_volume(g) - math.pi * g.a ** 2 * dims["ins"])
 
 
@@ -225,9 +275,21 @@ def _y_outlet_layer(part, centers, radius: float, depth: float, cut: bool = Fals
 
 def _y_build(part, dims: Mapping[str, float], length: float | None) -> None:
     t2, ins2 = _y_outlets(dims)
-    g, go, h = ring(dims["D"], dims["t"]), ring(dims["D"], t2), dims["h"]
+    g, go, h = ring(dims["D"], dims["t"]), ring(dims["D"], t2), _y_outlet_height(dims)
     centers = (-dims["p"] / 2.0, dims["p"] / 2.0)
     paint(part, "body")
+    layers = _y_blend_centers(dims)
+    for bottom, _, c in layers:                                    # переход: капсулы от y = 0 до низа слоя
+        with part.sketch("XOZ") as sk:
+            sk.line(-c, go.r, c, go.r)
+            sk.line(-c, -go.r, c, -go.r)
+            sk.arc(c, 0.0, go.r, 270.0, 90.0)
+            sk.arc(-c, 0.0, go.r, 90.0, 270.0)
+        part.extrude(sk, -bottom, direction="reverse")
+    if layers:                                                     # перемычка между выходами выше перехода лишняя
+        with part.sketch("XOZ") as sk:
+            sk.rect(-dims["p"] / 2.0, -go.r, dims["p"], 2.0 * go.r)
+        part.cut_extrude(sk, h, direction="reverse")
     _y_outlet_layer(part, centers, go.r, h)                        # выходы y от 0 до -h
     _y_outlet_layer(part, centers, go.r + 0.5, go.hr, cut=True)    # верхний слой под кольца (круг шире корпуса)
     paint(part, "ring")
@@ -235,7 +297,7 @@ def _y_build(part, dims: Mapping[str, float], length: float | None) -> None:
     _y_outlet_layer(part, centers, go.rl, go.hl)                   # буртики колец
     _y_outlet_layer(part, centers, go.a, ins2, cut=True)           # гнёзда выходов сверху
     paint(part, "body")
-    revolve(part, _y_inlet_body(dims), "OY")                       # вход y от -h до -L + hr
+    revolve(part, _y_inlet_body(dims), "OY")                       # вход от низа перехода до -L + hr
     build_port(part, g, "OY", -dims["L"], -1.0, dims["ins"])       # кольцо и гнездо входа снизу
 
 
@@ -348,12 +410,18 @@ def draw_fit_y_union(dims: Mapping[str, float], length: float | None = None):
     reducer = "t2" in dims or "ins2" in dims
     gap, text = 0.09 * max(big_l, p + D), 0.018 * max(big_l, p + D) + 0.4
     prims: list = []
+    h_out = _y_outlet_height(dims)
     for cx in (-p / 2.0, p / 2.0):                                   # два выхода
-        prims += _poly([(cx - r, -go.hr), (cx + r, -go.hr), (cx + r, -h), (cx - r, -h)])
+        prims += _poly([(cx - r, -go.hr), (cx + r, -go.hr), (cx + r, -h_out), (cx - r, -h_out)])
         draw_ring(prims, go, 0.0, 1.0, offset=cx)
         _socket_lines(prims, go.a, 0.0, ins2, 1.0, Line, HIDDEN, offset=cx)
         _center_v(prims, cx, gap * 0.6, -h - gap * 0.6)
-    prims += _poly(body_outline(g, -big_l + g.hr, -h, True, False))  # вход
+    prims += _poly(body_outline(g, -big_l + g.hr, _y_inlet_top(dims), True, False))  # вход
+    layers = _y_blend_centers(dims)
+    if layers:                                                       # силуэт плавного перехода по обе стороны
+        edge = [(r + c, y) for y, dy, c in layers for y in (y, y + dy)]
+        prims += _poly([(r, layers[0][0])] + edge, close=False)
+        prims += _poly([(-x, y) for x, y in [(r, layers[0][0])] + edge], close=False)
     draw_ring(prims, g, -big_l, -1.0)
     _socket_lines(prims, g.a, -big_l, ins, -1.0, Line, HIDDEN)
     _center_v(prims, 0.0, -h + gap * 0.6, -big_l - gap * 0.6)
