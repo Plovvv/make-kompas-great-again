@@ -202,9 +202,9 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
     return count
 
 
-def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, warnings: list) -> None:
+def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: str, warnings: list) -> None:
     cells = {6: dl.scale_label(scale),         # сам КОМПАС пишет 2:1 как «1:0,5»
-             1: stamp.get("name") or model.title, 2: stamp.get("designation") or model.marking,
+             1: stamp.get("name") or (model.title if model.title != "Деталь" else "") or source_name, 2: stamp.get("designation") or model.marking,
              3: stamp.get("material") or model.material,
              5: f"{model.mass_g / 1000:.3g}".replace(".", ",") if model.mass_g > 0 else ""}
     with com_errors("основная надпись"):
@@ -252,7 +252,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
         count = 0
         if planned:
             count = _add_dimensions(items, plan, planned, warnings)
-        _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, warnings)
+        _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         yield doc, Report(sheet_format, plan.scale, list(names), count, warnings)
     finally:
         kompas.close_document(doc)
