@@ -115,13 +115,19 @@ def _axis_of(basis, component: int) -> str:
 def dimension_view(item: _View, model: ModelData) -> dd.View:
     """Вид в терминах расстановки размеров: видны в лицо только окружности, ось которых смотрит на нас."""
     circles: dict[tuple, dd.Circle] = {}
+    levels: set[tuple[bool, float]] = set()
     for center, axis, radius in model.circles:
         ax, ay = item.project(axis)
-        if abs(ax) > _EPS or abs(ay) > _EPS:
-            continue
         x, y = item.project(center)
+        if abs(ax) > _EPS or abs(ay) > _EPS:
+            if abs(ax) <= _EPS:                    # ось идёт по вертикали вида: это уступ на своей высоте
+                levels.add((False, round(y, 3)))
+            elif abs(ay) <= _EPS:
+                levels.add((True, round(x, 3)))
+            continue
         circles[(round(x, 3), round(y, 3), round(radius, 3))] = dd.Circle(x, y, radius, hole=False)
-    return dd.View(item.name, item.box, _axis_of(item.basis, 0), _axis_of(item.basis, 1), tuple(circles.values()))
+    return dd.View(item.name, item.box, _axis_of(item.basis, 0), _axis_of(item.basis, 1), tuple(circles.values()),
+                   tuple(sorted(levels)))
 
 
 def _add_views(kompas: Kompas, doc, source: Path, names: Sequence[str], model: ModelData) -> list[_View]:
@@ -196,8 +202,9 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
     return count
 
 
-def _fill_stamp(doc, model: ModelData, stamp: dict, warnings: list) -> None:
-    cells = {1: stamp.get("name") or model.title, 2: stamp.get("designation") or model.marking,
+def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, warnings: list) -> None:
+    cells = {6: dl.scale_label(scale),         # сам КОМПАС пишет 2:1 как «1:0,5»
+             1: stamp.get("name") or model.title, 2: stamp.get("designation") or model.marking,
              3: stamp.get("material") or model.material,
              5: f"{model.mass_g / 1000:.3g}".replace(".", ",") if model.mass_g > 0 else ""}
     with com_errors("основная надпись"):
@@ -236,13 +243,16 @@ def build(kompas: Kompas, source: Path, spec: dict):
                 raise KompasError("КОМПАС не сменил формат листа")
         items = _add_views(kompas, doc, source, names, model)
         sizes = {i.name: (i.box[2] - i.box[0], i.box[3] - i.box[1]) for i in items}
-        plan = dl.layout(sizes, sheet_format, scale)
-        _move_views(items, plan)
-        count = 0
+        planned = []
         if spec.get("dimensions", True):
             planned = dd.plan([dimension_view(i, model) for i in items if i.name != "iso"])
+        ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
+        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0)
+        _move_views(items, plan)
+        count = 0
+        if planned:
             count = _add_dimensions(items, plan, planned, warnings)
-        _fill_stamp(doc, model, spec.get("stamp") or {}, warnings)
+        _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, warnings)
         yield doc, Report(sheet_format, plan.scale, list(names), count, warnings)
     finally:
         kompas.close_document(doc)

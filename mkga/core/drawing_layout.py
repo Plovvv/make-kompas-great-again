@@ -87,7 +87,9 @@ def _overlap(a: Box, b: Box, gap: float) -> bool:
     return a.x < b.x + b.w + gap and b.x < a.x + a.w + gap and a.y < b.y + b.h + gap and b.y < a.y + a.h + gap
 
 
-def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float) -> dict[str, Box] | None:
+def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float, gap: float,
+           shift: float) -> dict[str, Box] | None:
+    """`gap`: поле под размеры, мм; `shift`: доля свободного места, на которую главные виды отодвинуты от угла."""
     x0, y0, x1, y1 = frame(sheet_format)
     x0, y0, x1, y1 = x0 + FRAME_GAP, y0 + FRAME_GAP, x1 - FRAME_GAP, y1 - FRAME_GAP
     size = {name: (w * scale, h * scale) for name, (w, h) in sizes.items()}
@@ -98,17 +100,21 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
     left_w, left_h = size.get("left", (0.0, 0.0))
     column_w = max(front_w, top_w)
     row_h = max(front_h, left_h)
-    front_x = x0 + DIM_GAP + (column_w - front_w) / 2
-    front_y = y1 - DIM_GAP - row_h + (row_h - front_h) / 2
+    used_w = gap + column_w + (2 * gap + left_w if "left" in size else 0.0) + gap
+    used_h = gap + row_h + (2 * gap + top_h if "top" in size else 0.0) + gap
+    dx = max(0.0, (x1 - x0 - used_w) * shift)
+    dy = max(0.0, (y1 - y0 - used_h) * shift)
+    front_x = x0 + dx + gap + (column_w - front_w) / 2
+    front_y = y1 - dy - gap - row_h + (row_h - front_h) / 2
     boxes["front"] = Box(front_x, front_y, front_w, front_h)
     if "top" in size:
-        boxes["top"] = Box(front_x + (front_w - top_w) / 2, y1 - DIM_GAP - row_h - 2 * DIM_GAP - top_h, top_w, top_h)
+        boxes["top"] = Box(front_x + (front_w - top_w) / 2, y1 - dy - gap - row_h - 2 * gap - top_h, top_w, top_h)
     if "left" in size:
-        boxes["left"] = Box(x0 + DIM_GAP + column_w + 2 * DIM_GAP, front_y + (front_h - left_h) / 2, left_w, left_h)
+        boxes["left"] = Box(x0 + dx + gap + column_w + 2 * gap, front_y + (front_h - left_h) / 2, left_w, left_h)
 
     title = title_block(sheet_format)
     for box in boxes.values():
-        if box.x < x0 or box.y < y0 or box.x + box.w > x1 or box.y + box.h > y1 or _overlap(box, title, FRAME_GAP):
+        if box.x - gap < x0 - FRAME_GAP or box.y - gap < y0 - FRAME_GAP or box.x + box.w > x1 or box.y + box.h > y1 or _overlap(box, title, FRAME_GAP):
             return None
 
     if "iso" in size:
@@ -121,7 +127,7 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
             x = x1 - w
             while x >= x0:
                 candidate = Box(x, y, w, h)
-                if not any(_overlap(candidate, other, DIM_GAP) for other in boxes.values()):
+                if not any(_overlap(candidate, other, gap) for other in boxes.values()):
                     spot = candidate
                     break
                 x -= step
@@ -132,7 +138,8 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
     return boxes
 
 
-def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", scale: float | None = None) -> Layout:
+def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", scale: float | None = None,
+           gap: float = DIM_GAP) -> Layout:
     """Расставить виды. `sizes`: имя вида (см. VIEW_NAMES) -> (ширина, высота) при 1:1; «front» обязателен.
 
     Без `scale` берётся самый крупный масштаб ГОСТ, при котором всё помещается без наложений.
@@ -144,7 +151,12 @@ def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", s
     if any(w <= 0 or h <= 0 for w, h in sizes.values()):
         raise LayoutError("у вида нулевой размер: деталь пустая или вид не построился")
     for candidate in ((scale,) if scale else SCALES):
-        boxes = _place(sheet_format, sizes, candidate)
+        gap = max(gap, DIM_GAP)
+        boxes = None
+        for shift in (0.4, 0.2, 0.0):          # ближе к середине листа, если помещается
+            boxes = _place(sheet_format, sizes, candidate, gap, shift)
+            if boxes is not None:
+                break
         if boxes is not None:
             return Layout(sheet_format, candidate, boxes)
     what = f"в масштабе {scale_label(scale)}" if scale else "ни в одном масштабе"

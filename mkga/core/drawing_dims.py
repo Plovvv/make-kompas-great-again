@@ -35,6 +35,7 @@ class View:
     h_axis: str                                  # ось модели по горизонтали вида: "x", "y" или "z"
     v_axis: str
     circles: tuple[Circle, ...] = ()
+    levels: tuple = ()                           # (horizontal, координата): уступы, окружности видны с ребра
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ def plan(views: Sequence[View]) -> list:
         for horizontal, axis, low, high in ((True, view.h_axis, x0, x1), (False, view.v_axis, y0, y1)):
             offset = FIRST_OFFSET
             centers = [c.x if horizontal else c.y for c in view.circles]
+            centers += [value for is_h, value in view.levels if is_h == horizontal]
             for value in _ordered(centers):
                 distance = round(value - low, _ROUND)
                 if distance <= 0 or distance >= round(high - low, _ROUND) or (axis, distance) in positions_done:

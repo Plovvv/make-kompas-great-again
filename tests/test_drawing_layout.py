@@ -41,6 +41,14 @@ class DrawingLayoutTest(unittest.TestCase):
         self.assertLess(boxes["top"].y, boxes["front"].y)
         self.assertGreater(boxes["left"].x, boxes["front"].x)
 
+    def test_dimension_gap_stays_inside_frame_and_views_move_from_corner(self):
+        result = dl.layout({"front": (80, 40), "top": (80, 35), "left": (40, 35)}, "A3", 1.0, gap=34.0)
+        x0, _y0, _x1, y1 = dl.frame("A3")
+        front = result.boxes["front"]
+        self.assertGreaterEqual(front.x - 34.0, x0)
+        self.assertGreater(front.x - x0, 40.0)
+        self.assertGreater(y1 - (front.y + front.h), 40.0)
+
     def test_errors(self):
         with self.assertRaises(dl.LayoutError):
             dl.layout({"top": (1, 1)})

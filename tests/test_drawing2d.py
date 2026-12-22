@@ -28,7 +28,7 @@ class DimensionViewTest(unittest.TestCase):
         self.assertEqual(view.circles, ())
         self.assertEqual(view.bbox, (-40, -35, 40, 0))
         sizes = [d.value for d in dd.plan([view]) if isinstance(d, dd.Linear)]
-        self.assertEqual(sizes, [80, 35])
+        self.assertEqual(sorted(sizes), [10, 35, 80])
 
 
 if __name__ == "__main__":
