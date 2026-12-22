@@ -54,10 +54,47 @@ class HomePageTests(unittest.TestCase):
         self.assertIn("0.3.3", self.page.updates_label.cget("text"))
         self.assertEqual(set(self.page.links), {"Каталог модов", "История изменений", "Журнал", "Настройки"})
 
-    def test_click_tile_opens_mod(self):
+    def _tile(self, mod_id):
+        return next(c for c in self.page._tile_cards if c.tile.mod_id == mod_id)
+
+    def test_click_selects_and_double_click_opens(self):
         self.page.refresh(self.tiles, None)
-        self.page._open_mod("alpha")
+        self.update()
+        self.assertTrue(self.page.panel_hint.winfo_manager())
+        card = self._tile("alpha")
+        card.event_generate("<Button-1>", x=5, y=5, time=1000)
+        self.update()
+        self.assertEqual(self.calls["mods"], [])
+        self.assertEqual(self.page.selected, "alpha")
+        self.assertEqual(self.page.panel_name.cget("text"), "Альфа")
+        self.assertEqual(self.page.panel_desc.cget("text"), "Винты и гайки")
+        self.assertIs(self._tile("alpha"), card)          # плитка не пересоздана: второй щелчок попадёт в неё
+        self.assertEqual(str(card.cget("style")), "Selected.Card.TFrame")
+        card.event_generate("<ButtonRelease-1>", x=5, y=5, time=1010)
+        card.event_generate("<Button-1>", x=5, y=5, time=1050)
+        self.update()
         self.assertEqual(self.calls["mods"], ["alpha"])
+
+    def test_panel_buttons_and_selection_survives_refresh(self):
+        from mkga.home_model import HomeDetails
+        updated, removed = [], []
+        self.page.on_update_mod = updated.append
+        self.page.on_uninstall_mod = removed.append
+        self.page.on_details = lambda mod_id: HomeDetails(mod_id, "Бета", "Что делает", "1.0.0",
+                                                          "Автор", "v25", "1.1.0")
+        self.page.refresh(self.tiles, None)
+        self.page.select("beta")
+        self.page.refresh(self.tiles, None)
+        self.assertEqual(self.page.selected, "beta")
+        self.assertIn("1.1.0", self.page.panel_version.cget("text"))
+        self.assertEqual(self.page.panel_pin.cget("text"), "Открепить")
+        self.page.panel_open.invoke()
+        self.page.panel_update.invoke()
+        self.page.panel_remove.invoke()
+        self.assertEqual((self.calls["mods"], updated, removed), (["beta"], ["beta"], ["beta"]))
+        self.page.refresh([t for t in self.tiles if t.mod_id != "beta"], None)
+        self.assertIsNone(self.page.selected)
+        self.assertTrue(self.page.panel_hint.winfo_manager())
 
     def test_search_filters_by_name_description_and_id(self):
         self.page.refresh(self.tiles, None)

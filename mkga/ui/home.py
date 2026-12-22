@@ -5,7 +5,13 @@
     page = HomePage(parent, theme, on_open_mod=..., on_open_service=..., on_update=...)
     page.refresh(build_tiles(installed, pinned, recent), updates_line(...))
 
-Плитка открывается щелчком. Правая кнопка мыши открывает меню «Закрепить»/«Открепить»:
+Щелчок по плитке выбирает мод: справа в панели появляются описание и кнопки «Открыть», «Обновить»,
+«Закрепить», «Удалить». Двойной щелчок открывает мод. Сведения для панели даёт `on_details(mod_id)`
+(`home_model.HomeDetails`), кнопки вызывают `on_update_mod(mod_id)` и `on_uninstall_mod(mod_id)`.
+Панель занимает место всегда: иначе от первого щелчка плитки переезжали бы и второй щелчок двойного
+попадал мимо.
+
+Правая кнопка мыши открывает меню «Открыть», «Закрепить»/«Открепить»:
 состояние сообщается необязательным callback `on_pin(mod_id, pinned)`, а страница сразу
 перерисовывает плитки. Поиск фильтрует уже переданные плитки и дополнительно сообщает запрос
 в `on_search(query)`: вызывающий код может пересобрать их через `home_model.build_tiles`.
@@ -20,8 +26,10 @@ from tkinter import ttk
 from typing import Callable, Iterable
 
 from .. import home_model
-from ..home_model import HomeTile
+from ..home_model import HomeDetails, HomeTile
+from ..release_stage import label as stage_label
 from . import mod_icon
+from .scroll import ScrollFrame
 from .theme import LIGHT, Theme
 
 SERVICES: tuple[tuple[str, str], ...] = (
@@ -71,6 +79,9 @@ class HomePage(ttk.Frame):
         *,
         on_pin: Callable[[str, bool], None] | None = None,
         on_search: Callable[[str], None] | None = None,
+        on_details: Callable[[str], HomeDetails | None] | None = None,
+        on_update_mod: Callable[[str], None] | None = None,
+        on_uninstall_mod: Callable[[str], None] | None = None,
         mods_dir: str | Path | None = None,
     ):
         super().__init__(parent)
@@ -80,7 +91,12 @@ class HomePage(ttk.Frame):
         self.on_update = on_update or _noop
         self.on_pin = on_pin or _noop
         self.on_search = on_search or _noop
+        self.on_details = on_details or (lambda _mod_id: None)
+        self.on_update_mod = on_update_mod or _noop
+        self.on_uninstall_mod = on_uninstall_mod or _noop
         self.mods_dir = Path(mods_dir) if mods_dir is not None else None
+        self.selected: str | None = None
+        self._panel_image: tk.PhotoImage | None = None
         self._tiles: list[HomeTile] = []
         self._updates: str | None = None
         self._tile_cards: list[ttk.Frame] = []
@@ -95,7 +111,7 @@ class HomePage(ttk.Frame):
         self.rowconfigure(2, weight=1)
 
         head = self.head = ttk.Frame(self)      # хаб добавляет сюда плашку КОМПАС (колонки 3 и 4)
-        head.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
+        head.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, t.pad_small))
         head.columnconfigure(0, weight=1)
         ttk.Label(head, text="Главная", style="Title.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(head, text="Поиск", style="Muted.TLabel").grid(row=0, column=1, sticky="e",
@@ -106,7 +122,7 @@ class HomePage(ttk.Frame):
         self.search_var.trace_add("write", lambda *_args: self._on_search())
 
         self.updates_row = ttk.Frame(self)
-        self.updates_row.grid(row=1, column=0, sticky="ew", pady=(0, t.pad))
+        self.updates_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, t.pad))
         self.updates_row.columnconfigure(0, weight=1)
         self.updates_label = ttk.Label(self.updates_row, text="", style="PillAccent.TLabel")
         self.updates_label.grid(row=0, column=0, sticky="w")
@@ -125,7 +141,7 @@ class HomePage(ttk.Frame):
         self.tiles_frame.bind("<Configure>", self._on_tiles_configure)
 
         links = ttk.Frame(self)
-        links.grid(row=3, column=0, sticky="ew", pady=(t.pad, 0))
+        links.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(t.pad, 0))
         self.links: dict[str, ttk.Button] = {}
         self.service_links: dict[str, ttk.Button] = {}
         for i, (key, title) in enumerate(SERVICES):
@@ -137,6 +153,7 @@ class HomePage(ttk.Frame):
 
         self.empty_label = ttk.Label(self.tiles_frame, text="Установленных модов пока нет",
                                      style="Muted.TLabel", anchor="center", justify="center")
+        self._build_panel()
 
     @property
     def tile_frames(self) -> list[ttk.Frame]:
@@ -150,6 +167,89 @@ class HomePage(ttk.Frame):
             return getattr(parent.winfo_toplevel(), "_mkga_theme", None)
         except (AttributeError, tk.TclError):
             return None
+
+    # --- боковая панель -----------------------------------------------------------------------
+    def _build_panel(self) -> None:
+        t = self.theme
+        width = t.px(250)          # ширина текста внутри панели
+        panel = self.panel = t.card(self)
+        panel.configure(width=t.px(300))
+        panel.grid(row=2, column=1, sticky="nsew", padx=(t.pad_small, 0), pady=t.pad_small // 2)
+        panel.grid_propagate(False)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(0, weight=1)
+        scroll = self.panel_scroll = ScrollFrame(panel, style="CardInner.TFrame")
+        scroll.grid(row=0, column=0, sticky="nsew")
+        inner = scroll.inner
+        inner.columnconfigure(0, weight=1)
+
+        self.panel_hint = ttk.Label(inner, style="Card.Muted.TLabel", wraplength=width, justify="left",
+                                    text="Щёлкните по моду, чтобы увидеть, что он делает.\n\n"
+                                         "Двойной щелчок открывает мод.")
+        self.panel_hint.grid(row=0, column=0, sticky="nw")
+
+        box = self.panel_box = ttk.Frame(inner, style="CardInner.TFrame")
+        box.grid(row=0, column=0, sticky="nsew")
+        box.columnconfigure(0, weight=1)
+        self.panel_name = ttk.Label(box, style="Card.Heading.TLabel", wraplength=width - t.px(48),
+                                    justify="left")
+        self.panel_name.grid(row=0, column=0, sticky="w")
+        self.panel_version = ttk.Label(box, style="Card.Small.Muted.TLabel", wraplength=width, justify="left")
+        self.panel_version.grid(row=1, column=0, sticky="w", pady=(t.pad_small // 2, 0))
+
+        row = ttk.Frame(box, style="CardInner.TFrame")
+        row.grid(row=2, column=0, sticky="w", pady=(t.pad_small, 0))
+        self.panel_open = ttk.Button(row, text="Открыть", style="Card.Primary.TButton",
+                                     command=lambda: self.selected and self._open_mod(self.selected))
+        self.panel_open.pack(side="left")
+        self.panel_update = ttk.Button(row, text="Обновить", style="Card.TButton",
+                                       command=lambda: self.selected and self.on_update_mod(self.selected))
+
+        self.panel_desc = ttk.Label(box, style="Card.TLabel", wraplength=width, justify="left")
+        self.panel_desc.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+        self.panel_compat = ttk.Label(box, style="Card.Muted.TLabel", wraplength=width, justify="left")
+        self.panel_compat.grid(row=4, column=0, sticky="w", pady=(t.pad_small, 0))
+
+        row = ttk.Frame(box, style="CardInner.TFrame")
+        row.grid(row=5, column=0, sticky="w", pady=(t.pad, 0))
+        self.panel_pin = ttk.Button(row, text="Закрепить", style="Card.TButton",
+                                    command=lambda: self.selected and self._toggle_pin(self.selected))
+        self.panel_pin.pack(side="left")
+        self.panel_remove = ttk.Button(row, text="Удалить", style="Card.Ghost.TButton",
+                                       command=lambda: self.selected and self.on_uninstall_mod(self.selected))
+        self.panel_remove.pack(side="left", padx=(t.pad_small, 0))
+        box.grid_remove()
+
+    def select(self, mod_id: str | None) -> None:
+        """Выбрать мод: подсветить плитку и показать его в панели (плитки не пересоздаются)."""
+        self.selected = mod_id
+        for card in self._tile_cards:
+            card.configure(style="Selected.Card.TFrame" if card.tile.mod_id == mod_id else "Card.TFrame")
+        self._show_panel()
+
+    def _show_panel(self) -> None:
+        tile = next((item for item in self._tiles if item.mod_id == self.selected), None)
+        if tile is None:
+            self.selected = None
+            self.panel_box.grid_remove()
+            self.panel_hint.grid()
+            return
+        info = self.on_details(tile.mod_id) or HomeDetails(tile.mod_id, tile.name, tile.description)
+        self.panel_hint.grid_remove()
+        self.panel_box.grid()
+        self._panel_image = self._tile_icon(tile, self.theme.px(40), keep=False)
+        self.panel_name.configure(text=info.name, image=self._panel_image or "", compound="left")
+        version = [f"Версия {stage_label(info.version)}" if info.version else "", info.author]
+        if info.update_to:
+            version.append(f"Есть новая версия {info.update_to}")
+        self.panel_version.configure(text="\n".join(part for part in version if part))
+        self.panel_desc.configure(text=info.description)
+        self.panel_compat.configure(text=info.compat)
+        self.panel_pin.configure(text="Открепить" if tile.pinned else "Закрепить")
+        if info.update_to:
+            self.panel_update.pack(side="left", padx=(self.theme.pad_small, 0))
+        else:
+            self.panel_update.pack_forget()
 
     # --- обновление содержимого ---------------------------------------------------------------
     def refresh(self, tiles: Iterable[HomeTile], updates_line: str | None = None) -> None:
@@ -219,6 +319,7 @@ class HomePage(ttk.Frame):
         for tile in tiles:
             self._tile_cards.append(self._build_tile(tile))
         self._layout_tiles()
+        self.select(self.selected)
 
     def _build_tile(self, tile: HomeTile) -> ttk.Frame:
         t = self.theme
@@ -232,9 +333,9 @@ class HomePage(ttk.Frame):
             icon.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, t.pad_small))
             card.image = photo  # type: ignore[attr-defined]
         name = ttk.Label(card, text=tile.name, style="Card.Heading.TLabel",
-                         wraplength=t.px(150), justify="left")
+                         wraplength=t.px(136), justify="left")
         name.grid(row=0, column=1, sticky="ew")
-        description = ttk.Label(card, text=self._one_line(tile.description, t.px(150)),
+        description = ttk.Label(card, text=self._one_line(tile.description, t.px(136)),
                                 style="Card.Muted.TLabel", justify="left")
         description.grid(row=1, column=1, sticky="new", pady=(t.pad_small // 2, 0))
         if tile.pinned:
@@ -246,7 +347,8 @@ class HomePage(ttk.Frame):
         if photo is not None:
             widgets.append(icon)
         for widget in widgets:
-            widget.bind("<Button-1>", lambda _event, mod_id=tile.mod_id: self._open_mod(mod_id))
+            widget.bind("<Button-1>", lambda _event, mod_id=tile.mod_id: self.select(mod_id))
+            widget.bind("<Double-Button-1>", lambda _event, mod_id=tile.mod_id: self._open_mod(mod_id))
             widget.bind("<Button-3>", lambda event, item=tile: self._show_tile_menu(event, item))
             widget.bind("<Button-2>", lambda event, item=tile: self._show_tile_menu(event, item))
         card.tile = tile  # type: ignore[attr-defined]
@@ -273,7 +375,7 @@ class HomePage(ttk.Frame):
         except tk.TclError:
             return text
 
-    def _tile_icon(self, tile: HomeTile, size: int) -> tk.PhotoImage | None:
+    def _tile_icon(self, tile: HomeTile, size: int, keep: bool = True) -> tk.PhotoImage | None:
         try:
             if isinstance(tile.icon, mod_icon.IconChoice):
                 choice = tile.icon
@@ -284,7 +386,8 @@ class HomePage(ttk.Frame):
             photo = tk.PhotoImage(master=self, data=mod_icon.base64_png(choice, size))
         except (tk.TclError, ValueError, OSError):
             return None
-        self._images.append(photo)
+        if keep:
+            self._images.append(photo)
         return photo
 
     # --- раскладка плиток ---------------------------------------------------------------------
@@ -326,7 +429,9 @@ class HomePage(ttk.Frame):
         self.on_update()
 
     def _show_tile_menu(self, event, tile: HomeTile) -> str:
+        self.select(tile.mod_id)
         menu = tk.Menu(self, tearoff=False)
+        menu.add_command(label="Открыть", command=lambda: self._open_mod(tile.mod_id))
         menu.add_command(label="Открепить" if tile.pinned else "Закрепить",
                          command=lambda: self._toggle_pin(tile.mod_id))
         self._context_menu = menu
