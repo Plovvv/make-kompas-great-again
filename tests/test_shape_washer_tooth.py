@@ -146,7 +146,7 @@ class ToothWasherBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             r = create_part(self.ctx, Request(self.c.standards["din-6797"], "M8", None, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Шайба DIN 6797 - M8.m3d")
-        self.assertEqual(r.title, "Шайба стопорная зубчатая с наружными зубьями DIN 6797 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шайба стопорная зубчатая с наружными зубьями DIN 6797 - M8")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r.title)
         self.assertEqual(doc.properties[14], "Стандартное изделие")

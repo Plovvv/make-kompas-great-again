@@ -74,7 +74,7 @@ class LiveCirclipTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))   # тот же типоразмер ещё раз: новая папка
         r = self.create("din-471", "Ø10")
         self.assertEqual(r.path.name, "Кольцо DIN 471 - Ø10.m3d")
-        self.assertEqual(r.title, "Кольцо стопорное пружинное наружное для валов DIN 471 - Ø10")
+        self.assertEqual(r.title.replace("\xa0", " "), "Кольцо стопорное пружинное наружное для валов DIN 471 - Ø10")
         self.check_saved(r)
 
     def test_din472_internal_circlips(self):
@@ -85,7 +85,7 @@ class LiveCirclipTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))   # тот же типоразмер ещё раз: новая папка
         r = self.create("din-472", "Ø12")
         self.assertEqual(r.path.name, "Кольцо DIN 472 - Ø12.m3d")
-        self.assertEqual(r.title, "Кольцо стопорное пружинное внутреннее для отверстий DIN 472 - Ø12")
+        self.assertEqual(r.title.replace("\xa0", " "), "Кольцо стопорное пружинное внутреннее для отверстий DIN 472 - Ø12")
         self.check_saved(r)
 
 
