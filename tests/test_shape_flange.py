@@ -74,10 +74,10 @@ class FlangeCatalogTests(unittest.TestCase):
     def test_names_follow_the_table(self):
         c = catalog()
         self.assertEqual(c.standards["din-6921"].names("M8", 25).file_stem, "Болт DIN 6921 - M8 x 25")
-        self.assertEqual(c.standards["din-6921"].names("M8", 25).title,
+        self.assertEqual(c.standards["din-6921"].names("M8", 25).title.replace("\xa0", " "),
                          "Болт с шестигранной головкой и фланцем DIN 6921 - M8 x 25")
         self.assertEqual(c.standards["din-6923"].names("M8").file_stem, "Гайка DIN 6923 - M8")
-        self.assertEqual(c.standards["din-6923"].names("M8").title,
+        self.assertEqual(c.standards["din-6923"].names("M8").title.replace("\xa0", " "),
                          "Гайка шестигранная с фланцем DIN 6923 - M8")
 
     def test_every_offered_size_and_length_passes_check(self):
@@ -228,7 +228,7 @@ class FlangeBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             r = create_part(self.ctx, Request(self.c.standards["din-6921"], "M8", 25, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Болт DIN 6921 - M8 x 25.m3d")
-        self.assertEqual(r.title, "Болт с шестигранной головкой и фланцем DIN 6921 - M8 x 25")
+        self.assertEqual(r.title.replace("\xa0", " "), "Болт с шестигранной головкой и фланцем DIN 6921 - M8 x 25")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r.title)
         self.assertEqual(doc.properties[14], "Стандартное изделие")
@@ -253,7 +253,7 @@ class FlangeBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             r = create_part(self.ctx, Request(self.c.standards["din-6923"], "M8", None, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Гайка DIN 6923 - M8.m3d")
-        self.assertEqual(r.title, "Гайка шестигранная с фланцем DIN 6923 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Гайка шестигранная с фланцем DIN 6923 - M8")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r.title)
         self.assertEqual(doc.properties[14], "Стандартное изделие")

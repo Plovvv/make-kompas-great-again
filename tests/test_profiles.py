@@ -119,7 +119,7 @@ class ProfileTableTests(unittest.TestCase):
         std = self.catalog.standards["profile-20"]
         n = std.names("20х40", 1000, None, "чёрный")
         self.assertEqual(n.file_stem, "Профиль 20х40 - 1000 - чёрный")
-        self.assertEqual(n.title, "Профиль алюминиевый конструкционный (паз 6) 20х40, длина 1000 мм, чёрный")
+        self.assertEqual(n.title.replace("\xa0", " "), "Профиль алюминиевый конструкционный (паз 6) 20х40, длина 1000 мм, чёрный")
         self.assertEqual(std.names("20х40", 1000).file_stem, "Профиль 20х40 - 1000")        # без варианта: без хвоста
 
     def test_template_optional_groups(self):

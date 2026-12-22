@@ -1657,7 +1657,7 @@ class ComponentsWindow(WindowBase):
             return
         file_stem, title = names.file_stem, names.title
         cut_from = std.cut_from(size, length)
-        if self._dim_changes() and self.mark_var.get() and not (cut_from and cut_from in title):
+        if self._dim_changes() and self.mark_var.get() and not (cut_from and cut_from in title.replace("\xa0", " ")):
             file_stem, title = safe_filename(file_stem + NONSTANDARD_MARK), title + NONSTANDARD_MARK
         self._file_auto, self._title_auto = file_stem, title
         if not self._manual_file:

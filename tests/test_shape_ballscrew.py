@@ -318,7 +318,7 @@ class BallscrewBuilderTests(unittest.TestCase):
         std = self.catalog.standards["hiwin-fsi-ballscrew-nut"]
         names = std.names("SFU1605 (R16-5T3)", None)
         self.assertEqual(names.file_stem, "Гайка ШВП HIWIN FSI - SFU1605 (R16-5T3)")
-        self.assertEqual(names.title, "Гайка шарико-винтовой передачи фланцевая HIWIN FSI - SFU1605 (R16-5T3)")
+        self.assertEqual(names.title.replace("\xa0", " "), "Гайка шарико-винтовой передачи фланцевая HIWIN FSI - SFU1605 (R16-5T3)")
 
 
 if __name__ == "__main__":

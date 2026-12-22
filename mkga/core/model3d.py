@@ -3,7 +3,9 @@
 Единицы: длины в мм, углы в градусах, масса в граммах, плотность в г/см3 (проверено на КОМПАС-3D v24).
 Всё здесь ПРОВЕРЕНО НА ЖИВОМ КОМПАСЕ (tests/test_live_model3d.py): построенные тела сверяются по массе с
 расчётом по формуле. Скругления и фаски (`edges`, `fillet`, `chamfer`) проверены
-на v25 (10.12.2026); рёбра выбираются по геометрии (`mkga.core.edges.select_edges`). Массивов пока нет.
+на v25 (10.12.2026); рёбра выбираются по геометрии (`mkga.core.edges.select_edges`). Смещённые плоскости,
+массивы, зеркало, оболочка, кинематическая операция и операция по сечениям (`mkga.core.features3d`) проверены
+на v25 (22.12.2026).
 
     with Part.new(kompas) as part:                     # новый скрытый документ-деталь
         with part.sketch("XOY") as sk:                 # эскиз на плоскости XOY
@@ -28,6 +30,7 @@ from typing import Sequence
 
 from . import com_iface
 from . import constants as C
+from .features3d import FeatureOps
 from .kompas import Kompas, KompasError, com_errors
 
 _PLANES = {"XOY": C.o3d_planeXOY, "XOZ": C.o3d_planeXOZ, "YOZ": C.o3d_planeYOZ}
@@ -77,13 +80,14 @@ def _valid(feature) -> bool:
 class Sketch:
     """Эскиз детали: открывается через `with part.sketch(...)`, закрывается при выходе (даже при ошибке)."""
 
-    def __init__(self, part: "Part", plane: str):
+    def __init__(self, part: "Part", plane: str, offset: float = 0.0):
         if plane not in _PLANES:
             raise ModelError(f"плоскость {plane!r}: допустимы {', '.join(_PLANES)}")
-        self.part, self.plane = part, plane
+        self.part, self.plane, self.offset = part, plane, float(offset)
+        base = part.top.DefaultObject(_PLANES[plane]) if not offset else part.offset_plane(plane, offset)
         with com_errors("создание эскиза"):
             raw = part.top.Sketchs.Add()
-            raw.Plane = part.top.DefaultObject(_PLANES[plane])
+            raw.Plane = base
             raw.Update()
         self.raw = raw
         self._view = None
@@ -188,7 +192,7 @@ class Sketch:
         self.polyline(pts)
 
 
-class Part:
+class Part(FeatureOps):
     """Деталь (документ-деталь) с простыми операциями построения."""
 
     def __init__(self, kompas: Kompas, doc, *, owned: bool = True):
@@ -207,6 +211,20 @@ class Part:
             kompas.close_document(doc)
             raise
 
+    @classmethod
+    def existing(cls, kompas: Kompas, doc) -> "Part":
+        """Уже открытый документ-деталь с построением (правка A26): не наш, не закрывается.
+
+        Следующее выдавливание приклеивается к телу, а не начинает основание.
+        """
+        part = cls(kompas, doc, owned=False)
+        try:
+            has_body = part.volume_mm3 > 0
+        except Exception:      # noqa: BLE001 - пустая деталь: объём не читается
+            has_body = False
+        part._additive = 1 if has_body else 0
+        return part
+
     def __enter__(self) -> "Part":
         return self
 
@@ -221,10 +239,11 @@ class Part:
             self.doc = None
 
     # --- построение ---------------------------------------------------------------------------------
-    def sketch(self, plane: str = "XOY") -> Sketch:
-        return Sketch(self, plane)
+    def sketch(self, plane: str = "XOY", offset: float = 0.0) -> Sketch:
+        """Эскиз на плоскости по умолчанию или на смещённой от неё на `offset` мм по её нормали."""
+        return Sketch(self, plane, offset)
 
-    def extrude(self, sketch: Sketch, depth: float, *, direction: str = "normal", depth2: float | None = None) -> None:
+    def extrude(self, sketch: Sketch, depth: float, *, direction: str = "normal", depth2: float | None = None):
         """Добавить материал выдавливанием эскиза. direction относительно нормали плоскости эскиза:
 
         normal: на depth по нормали; reverse: на depth против нормали; both: depth по нормали и depth2
@@ -233,11 +252,12 @@ class Part:
         if depth is None or depth <= 0:
             raise ModelError(f"глубина выдавливания должна быть больше нуля, получено {depth}")
         kind = C.o3d_baseExtrusion if self._additive == 0 else C.o3d_bossExtrusion
-        self._extrusion(kind, sketch, depth, direction, depth2, "выдавливание")
+        feature = self._extrusion(kind, sketch, depth, direction, depth2, "выдавливание")
         self._additive += 1
+        return feature
 
     def cut_extrude(self, sketch: Sketch, depth: float | None = None, *, direction: str = "normal",
-                    depth2: float | None = None) -> None:
+                    depth2: float | None = None):
         """Вырезать выдавливанием. Направления те же, что у extrude (normal: режет ПО нормали плоскости эскиза).
 
         depth=None: через всё; both с depth=None: через всё в обе стороны.
@@ -246,9 +266,9 @@ class Part:
             raise ModelError(f"глубина выреза должна быть больше нуля, получено {depth}")
         if self._additive == 0:
             raise ModelError("вырезать пока не из чего: сначала постройте тело")
-        self._extrusion(C.o3d_cutExtrusion, sketch, depth, direction, depth2, "вырез", cut=True)
+        return self._extrusion(C.o3d_cutExtrusion, sketch, depth, direction, depth2, "вырез", cut=True)
 
-    def _extrusion(self, kind: int, sketch: Sketch, depth, direction: str, depth2, what: str, cut: bool = False) -> None:
+    def _extrusion(self, kind: int, sketch: Sketch, depth, direction: str, depth2, what: str, cut: bool = False):
         if direction not in _DIRECTIONS:
             raise ModelError(f"направление {direction!r}: допустимы {', '.join(_DIRECTIONS)}")
         end, d = (C.etThroughAll, 0.0) if depth is None else (C.etBlind, float(depth))
@@ -275,8 +295,9 @@ class Part:
             built = ext.Update()
         if not built:
             raise ModelError(f"КОМПАС не смог построить: {what}")
+        return ext
 
-    def revolve(self, sketch: Sketch, *, axis: str = "OY", angle: float = 360.0, cut: bool = False) -> None:
+    def revolve(self, sketch: Sketch, *, axis: str = "OY", angle: float = 360.0, cut: bool = False):
         """Вращение эскиза (профиля) вокруг оси детали. Профиль должен лежать по одну сторону от оси."""
         if axis not in _AXES:
             raise ModelError(f"ось {axis!r}: допустимы {', '.join(_AXES)}")
@@ -297,6 +318,7 @@ class Part:
             raise ModelError("КОМПАС не смог построить: вращение")
         if not cut:
             self._additive += 1
+        return rot
 
     def spring(self, diameter: float, wire: float, pitch: float, turns: float, *, right: bool = True) -> None:
         """Витая пружина (проволока круглого сечения) вдоль +Z: спираль и кинематическая операция.
@@ -585,7 +607,7 @@ class Part:
         """Скругление постоянного радиуса (мм) рёбер `edges` (Edge из `edges()` или объекты КОМПАС) одной операцией."""
         if radius <= 0:
             raise ModelError(f"радиус скругления должен быть больше нуля, получено {radius}")
-        self._edge_feature("скругление", "Fillets", edges,
+        return self._edge_feature("скругление", "Fillets", edges,
                            Radius1=float(radius))
 
     def chamfer(self, edges: Sequence, distance: float, distance2: float | None = None) -> None:
@@ -593,7 +615,7 @@ class Part:
         d2 = distance if distance2 is None else distance2
         if distance <= 0 or d2 <= 0:
             raise ModelError(f"катеты фаски должны быть больше нуля, получено {distance} и {d2}")
-        self._edge_feature("фаска", "Chamfers", edges,
+        return self._edge_feature("фаска", "Chamfers", edges,
                            Distance1=float(distance), Distance2=float(d2))
 
     def _edge_feature(self, what: str, collection: str, edges: Sequence, **values) -> None:
@@ -612,6 +634,7 @@ class Part:
         # Update() не показатель (при пустом наборе рёбер вернул True, а операции нет): смотрим Valid.
         if not valid:
             raise ModelError(f"КОМПАС не смог построить: {what} (радиус или катет больше, чем позволяет геометрия?)")
+        return feature
 
     def update(self) -> None:
         """Пересчитать деталь (возвращаемое значение КОМПАСа не показатель ошибки: после успеха бывает False)."""

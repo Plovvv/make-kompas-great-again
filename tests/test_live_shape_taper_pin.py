@@ -69,7 +69,7 @@ class LiveTaperPinTests(unittest.TestCase):
         from mkga.core import com_iface
         r = self.create("Ø8", 50)
         self.assertEqual(r.path.name, "Штифт ISO 2339 - Ø8 x 50.m3d")
-        self.assertEqual(r.title, "Штифт конический ISO 2339 - Ø8 x 50")
+        self.assertEqual(r.title.replace("\xa0", " "), "Штифт конический ISO 2339 - Ø8 x 50")
         doc = self.k.app7.Documents.Open(str(r.path), False, False)
         try:
             props = {int(p.Id): p for p in com_iface.get(self.k.app7, "IPropertyMng", "GetProperties", doc)}
