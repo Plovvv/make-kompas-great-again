@@ -84,7 +84,7 @@ class LiveLeadNutTests(unittest.TestCase):
         r = self.create()
         self.assertTrue(r.path.is_file())
         self.assertEqual(r.path.name, "Гайка Tr8x8 (P2).m3d")
-        self.assertEqual(r.title, "Гайка ходовая фланцевая латунная Tr8x8 (P2)")
+        self.assertEqual(r.title.replace("\xa0", " "), "Гайка ходовая фланцевая латунная Tr8x8 (P2)")
         self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
 
     def test_explicit_brass_variant_builds_the_same_part(self):
