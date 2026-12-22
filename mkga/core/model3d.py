@@ -283,7 +283,10 @@ class Part(FeatureOps):
         if kompas_dir == "reverse":
             sides = [(False, end, d)]
         elif kompas_dir == "both":
-            sides = [(True, end, d), (False, end, 0.0 if depth is None else d2)]
+            # У выреза в обе стороны прямая сторона (Normal=True) идёт ПРОТИВ нормали эскиза (проверено на v25),
+            # поэтому глубины меняются местами. У сквозного и симметричного выреза обе стороны равны.
+            forward, backward = (d2, d) if cut else (d, d2)
+            sides = [(True, end, forward), (False, end, backward)]
         else:  # normal и middle: толщина в параметрах прямой стороны (для middle это общая толщина)
             sides = [(True, end, d)]
         with com_errors(what):
