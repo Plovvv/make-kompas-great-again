@@ -23,9 +23,9 @@
 | `din-6923` | nut_hex_flange | DIN 6923 · Гайка |  | fasten.it/Norms/Norm/DIN_6923 | fc1968b | нет | оставить |  |
 | `din-439` | nut_hex | DIN 439 · Гайка |  | boltport.com/standards/din-439 | cd64ec4 | нет | оставить |  |
 | `din-934` | nut_hex | DIN 934 · Гайка |  | boltport.com/standards/din-934 | 0cd3130 | нет | оставить |  |
-| `din-1587` | nut_nyloc | DIN 1587 · Гайка |  | boltport.com/standards/din-1587 | 9f34dd0 | нет | оставить |  |
+| `din-1587` | nut_cap | DIN 1587 · Гайка |  | boltport.com/standards/din-1587 | 9f34dd0 | нет | форма исправлена | Купол и глухое отверстие вместо цилиндра (размеры купола условные). |
 | `din-985` | nut_nyloc | DIN 985 · Гайка |  | boltport.com/standards/din-985 | cd64ec4 | нет | оставить |  |
-| `din-986` | nut_nyloc | DIN 986 · Гайка |  | boltport.com/standards/din-986 | 9f34dd0 | нет | оставить |  |
+| `din-986` | nut_cap | DIN 986 · Гайка |  | boltport.com/standards/din-986 | 9f34dd0 | нет | форма исправлена | Купол и глухое отверстие вместо цилиндра (размеры купола условные). |
 | `din-557` | nut_square | DIN 557 · Гайка |  | boltport.com/standards/din-557 | 9f34dd0 | нет | оставить |  |
 | `din-315` | wing_nut | DIN 315 · Гайка |  | fasten.it/Norms/Norm/DIN_315 | fc1968b | нет | оставить |  |
 
