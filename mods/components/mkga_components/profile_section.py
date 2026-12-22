@@ -23,6 +23,13 @@
       nt_u0, nt_u1, nt_d, nt_in   V-канавки на наружной грани рядом с пазом (у серии 15): от u0 до u1 от оси паза, глубина nt_d,
                        боковые стороны наклонены на nt_in
       gw, gh           канавки в верхних углах полости: ширина (от стенки внутрь) и высота (выше нижней стороны губы)
+    несимметричные и нестандартные сечения (40х60, 45х60, профили SL с закрытыми гранями):
+      w, h             габарит сечения, если он не равен nx*p на ny*p
+      s1n, s1u1, ...   пазы по сторонам явно (1 нижняя, 2 правая, 3 верхняя, 4 левая): число пазов на стороне (0 = гладкая
+                       грань) и положения их осей по возрастанию (X у нижней и верхней, Y у боковых, от центра сечения).
+                       Если задана хоть одна сторона, задаются все четыре; p тогда только ограничивает ширину паза
+      o_np, o_p1x, o_p1y, ...   весь наружный контур ломаной, если пазы разные или не описываются размерами выше (SL с
+                       крючками, профили с вырезанным углом, R90): размеры паза и скругления тогда не используются
     полости (необязательные):
       core_d, lobe_r, lobe_d     центральный канал в каждой ячейке: круг диаметром core_d и 4 лепестка радиусом lobe_r
                                  на расстоянии lobe_d от центра по диагоналям (лепестков нет, если lobe_r = 0)
@@ -286,6 +293,9 @@ def check(dims: Mapping[str, float]) -> None:
     if nx != int(nx) or ny != int(ny) or nx < 1 or ny < 1:
         raise SectionError("nx и ny: целое число ячеек, не меньше 1")
     p = dims["p"]
+    if "o_np" in dims:                             # контур задан целиком: размеры паза не участвуют в построении
+        _check_voids_inside(section(dims))
+        return
     if not (dims["sw"] <= dims["cw"] and dims["bw"] <= dims["cw"]):
         raise SectionError("горловина sw и дно bw не могут быть шире полости cw")
     if not (dims["lip"] <= dims["d1"] <= dims["D"]):
@@ -300,6 +310,14 @@ def check(dims: Mapping[str, float]) -> None:
         raise SectionError("канавка gh доходит до ступеньки входа")
     if dims.get("ow", 0) > dims["cw"]:
         raise SectionError("вход ow шире полости cw")
+    slots = explicit_slots(dims)
+    if slots is not None:
+        w, h = size(dims)
+        width = max(dims.get("ow", 0.0), dims["sw"])
+        for side, us in enumerate(slots):
+            half = (w if side in (0, 2) else h) / 2
+            if any(abs(u) + width / 2 > half for u in us) or any(b - a <= width for a, b in zip(us, us[1:])):
+                raise SectionError(f"пазы стороны {side + 1} выходят за грань или налезают друг на друга")
     sm = int(dims.get("sm", 15))
     if sm != 15:
         slotted = [bool(sm >> k & 1) for k in range(4)]
@@ -391,9 +409,37 @@ def slot_points(d: Mapping[str, float], notch_left: bool = True, notch_right: bo
     return pts
 
 
+def size(d: Mapping[str, float]) -> tuple[float, float]:
+    """Габарит сечения (ширина по X, высота по Y)."""
+    return d.get("w") or d["p"] * int(d["nx"]), d.get("h") or d["p"] * int(d["ny"])
+
+
+def explicit_slots(d: Mapping[str, float]) -> list[list[float]] | None:
+    """Положения пазов по сторонам (s1..s4) или None, если пазы идут с шагом p на всех сторонах."""
+    if not any(f"s{k}n" in d for k in range(1, 5)):
+        return None
+    out = []
+    for k in range(1, 5):
+        if f"s{k}n" not in d:
+            raise SectionError(f"пазы заданы явно: не хватает числа пазов s{k}n")
+        out.append([d[f"s{k}u{i}"] for i in range(1, int(d[f"s{k}n"]) + 1)])
+    return out
+
+
+def _polygon(d: Mapping[str, float], prefix: str) -> Path:
+    cnt = int(d[f"{prefix}_np"])
+    poly = [(d[f"{prefix}_p{i}x"], d[f"{prefix}_p{i}y"]) for i in range(1, cnt + 1)]
+    if _poly_moments(poly)[0] < 0:
+        poly.reverse()
+    return round_polygon(poly, [0.0] * cnt)
+
+
 def _outer_path(d: Mapping[str, float]) -> Path:
+    if "o_np" in d:
+        return _polygon(d, "o")
     p, nx, ny = d["p"], int(d["nx"]), int(d["ny"])
-    w, h = nx * p, ny * p
+    w, h = size(d)
+    slots = explicit_slots(d)
     hx, hy = w / 2, h / 2
     rc, cc = d.get("rc", 0.0), d.get("cc", 0.0)
     corners = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
@@ -417,10 +463,14 @@ def _outer_path(d: Mapping[str, float]) -> Path:
         else:
             pts.append(start)
             radii.append(rc)
-        for k in range(counts[side]):
-            s = (k + 0.5) * p
+        if slots is None:
+            along = [(k + 0.5) * p for k in range(counts[side])]
+        else:                                  # положения заданы от центра; вдоль обхода стороны считаем от её начала
+            half = (w if side in (0, 2) else h) / 2
+            along = sorted(half + (u if side in (0, 1) else -u) for u in slots[side])
+        for k, s in enumerate(along):
             cx, cy = start[0] + dv[0] * s, start[1] + dv[1] * s
-            for (u, depth, r) in slot_variants[(k == 0, k == counts[side] - 1)]:
+            for (u, depth, r) in slot_variants[(k == 0, k == len(along) - 1)]:
                 pts.append((cx + dv[0] * u + nv[0] * depth, cy + dv[1] * u + nv[1] * depth))
                 radii.append(r)
     return round_polygon(pts, radii)
@@ -465,7 +515,7 @@ def _outer_two_sides(d, sm, corners, dirs, normals, slot_variants) -> Path:
 
 def section(d: Mapping[str, float]) -> Section:
     p, nx, ny = d["p"], int(d["nx"]), int(d["ny"])
-    w, h = nx * p, ny * p
+    w, h = size(d)
     voids: list = []
     centers = [((i + 0.5) * p - w / 2, (j + 0.5) * p - h / 2) for i in range(nx) for j in range(ny)]
     for cx, cy in centers:
@@ -488,11 +538,7 @@ def section(d: Mapping[str, float]) -> Section:
     n = 1                                              # явные полости v1..vn: скруглённые прямоугольники или ромбы
     while f"v{n}_w" in d or f"v{n}_np" in d:
         if f"v{n}_np" in d:                            # полость-многоугольник: вершины v_p1x, v_p1y, v_p2x, ...
-            cnt = int(d[f"v{n}_np"])
-            poly = [(d[f"v{n}_p{i}x"], d[f"v{n}_p{i}y"]) for i in range(1, cnt + 1)]
-            if _poly_moments(poly)[0] < 0:
-                poly.reverse()
-            voids.append(round_polygon(poly, [0.0] * cnt))
+            voids.append(_polygon(d, f"v{n}"))
             n += 1
             continue
         x, y, vw, vh, vr = d[f"v{n}_x"], d[f"v{n}_y"], d[f"v{n}_w"], d.get(f"v{n}_h", d[f"v{n}_w"]), d.get(f"v{n}_r", 0.0)

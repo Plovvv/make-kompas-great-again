@@ -728,7 +728,7 @@ def draw_tslot_profile(dims: Mapping[str, float], length: float | None, fill: st
     """Сечение алюминиевого профиля с размерами (длина профиля указана в расшифровке, а не на чертеже)."""
     sec = _ps.section(dims)
     p, nx, ny = dims["p"], int(dims["nx"]), int(dims["ny"])
-    w, h = nx * p, ny * p
+    w, h = _ps.size(dims)
     gap = 0.16 * max(w, h)
     text = gap * 0.28
     prims: list = [Poly(tuple(_ps.path_points(sec.outer, 24)), fill or "#C4C7CB")]
@@ -744,9 +744,21 @@ def draw_tslot_profile(dims: Mapping[str, float], length: float | None, fill: st
     dim_v(prims, -h / 2, h / 2, w / 2, w / 2 + gap, f"{num(h)}", text)
     sw, depth = dims["sw"], dims["D"]
     sm = int(dims.get("sm", 15))                       # у профилей R и T пазы не на всех сторонах: размеры только у сторон с пазом
+    slots = _ps.explicit_slots(dims)
+    if "o_np" in dims:                                  # контур ломаной: только габарит
+        sm, slots, u0 = 0, None, 0.0
+    elif slots is not None:                             # sw ставим у паза нижней грани, D у паза левой (если они есть)
+        sm = (1 if slots[0] else 0) | (8 if slots[3] else 0)
+        u0 = min(slots[0], key=abs) if slots[0] else 0.0
+    else:
+        u0 = 0.0
     if sm & 1:
-        dim_h(prims, -sw / 2, sw / 2, -h / 2, -h / 2 - gap, f"sw {num(sw)}", text)
-    if sm == 15:
+        dim_h(prims, u0 - sw / 2, u0 + sw / 2, -h / 2, -h / 2 - gap, f"sw {num(sw)}", text)
+    if slots is not None:
+        if sm & 8:
+            v0 = max(slots[3])
+            dim_h(prims, -w / 2, -w / 2 + depth, v0, h / 2 + gap * 0.5, f"D {num(depth)}", text)
+    elif sm == 15:
         dim_v(prims, h / 2 - depth, h / 2, -w / 2, -w / 2 - gap, f"D {num(depth)}", text)
     elif sm & 1:
         dim_v(prims, -h / 2, -h / 2 + depth, -w / 2, -w / 2 - gap, f"D {num(depth)}", text)
