@@ -67,6 +67,17 @@ def ports(shape_id: str, d: dict) -> list[tuple[tuple[float, float, float], tupl
         h, big_l = d["h"], d["L"]
         return ([((big_l, -h, 0), (1, 0, 0), t, d["D"]), ((-big_l, -h, 0), (-1, 0, 0), t, d["D"])]
                 + [((cx, 0, 0), (0, 1, 0), d["t2"], d["D2"]) for cx in (-d["p"], 0, d["p"])])
+    if shape_id == "fit_speed_inline":
+        face = d["L1"] / 2
+        return [((face, 0, 0), (1, 0, 0), t, d["D"]), ((-face, 0, 0), (-1, 0, 0), t, d["D"])]
+    if shape_id == "fit_hand_valve":
+        return [((-d["L3"], 0, 0), (-1, 0, 0), t, d["D"]), ((d["L2"] - d["L3"], 0, 0), (1, 0, 0), t2, d["D2"])]
+    if shape_id in ("fit_manifold_male", "fit_manifold_plug"):
+        male = shape_id == "fit_manifold_male"
+        run = d["B"] - d["tl"] - d["hk"] if male else d["E2"]
+        xm = d["L2"] - run if male else -d["E1"]
+        return ([((-run, -d["h"], 0), (-1, 0, 0), t, d["D"])]
+                + [((cx, 0, 0), (0, 1, 0), d["t2"], d["D2"]) for cx in (xm - d["p"], xm, xm + d["p"])])
     raise KeyError(shape_id)
 
 
