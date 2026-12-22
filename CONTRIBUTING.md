@@ -31,6 +31,7 @@
 
 - Python 3.10+, без обязательных зависимостей в ядре хаба (стандартная библиотека).
 - Живая проверка на вашей версии КОМПАСа (по желанию, очень полезна): `$env:MKGA_LIVE_KOMPAS = "1"; python -m unittest tests.test_live_kompas tests.test_live_model3d -v`. Для каталога, рецептов, чтения детали и версий есть свои `tests/test_live_*.py`. Тесты создают свой пустой документ и пишут только во временную папку; пришлите версию КОМПАСа, редакцию и результат.
+- Pull request, меняющий возможности или окно мода, обновляет и документацию: README мода, корневой README, `CHANGELOG.md`, снимки в `docs/images/`.
 - Перед pull request: `python -m unittest discover -s tests -t .` и `python tools/validate_registry.py`.
 
 ## Добавление мода в реестр
