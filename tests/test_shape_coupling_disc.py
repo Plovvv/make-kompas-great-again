@@ -65,6 +65,31 @@ class DiscCouplingTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(ShapeError, "[а-яА-Я]"):
                 std.shape_obj.check({**dims, **change}, None)
 
+    def test_disc_pack_is_recognisable_and_shapes_are_split(self):
+        """Однодисковая: пакет уже корпуса; двухдисковая: два диска с проставкой; прорези и винты видны."""
+        from tests.csg_eval import record
+        single = self.catalog.standards["misumi-cpdt-disc"]
+        double = self.catalog.standards["misumi-cpdw-disc"]
+        self.assertEqual(single.shape, "coupling_disc")
+        self.assertEqual(double.shape, "coupling_disc2")
+
+        d = single.dims("19 x 4-8")
+        dp = (d["D"] + d["d3"]) / 2.0
+        body = record(single.shape_obj, d)
+        ymid = -(d["hub"] + (d["L"] - 2 * d["hub"]) / 2.0)
+        self.assertFalse(body.inside((dp + d["D"]) / 4.0, ymid, 0), "пакет уже корпуса (пусто у D)")
+        self.assertTrue(body.inside((d["d3"] + dp) / 4.0, ymid, 0), "стенка пакета на месте")
+        self.assertFalse(body.inside((d["d1"] + d["D"]) / 4.0, -d["hub"] / 2.0, 0), "зажимная прорезь ступицы")
+
+        d2 = double.dims("19 x 4-8")
+        dp2 = (d2["D"] + d2["d3"]) / 2.0
+        td = 0.25 * (d2["L"] - 2 * d2["hub"])
+        body2 = record(double.shape_obj, d2)
+        ymid2 = -(d2["hub"] + (d2["L"] - 2 * d2["hub"]) / 2.0)
+        self.assertTrue(body2.inside((d2["d3"] + d2["D"]) / 4.0, ymid2, 0), "проставка полного диаметра")
+        self.assertTrue(body2.inside((d2["d3"] + dp2) / 4.0, -d2["hub"] - td / 2.0, 0), "диск у ступицы")
+        self.assertFalse(body2.inside((dp2 + d2["D"]) / 4.0, -d2["hub"] - td / 2.0, 0), "диск уже корпуса")
+
     def test_volume_matches_monte_carlo_of_the_recorded_build(self):
         from tests.csg_eval import record
         for std in self.standards():

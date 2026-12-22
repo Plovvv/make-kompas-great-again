@@ -57,13 +57,14 @@ class TabWasherCatalogTests(unittest.TestCase):
                          ("washers", "lock", "DIN 93", "Шайба", "Шайба стопорная с лапкой", "standard", "washer_tab"))
         self.assertFalse(tab.verified)
         self.assertTrue(tab.source.strip())
-        for std_id, number, full_name in (("din-6798-a", "DIN 6798 A", "Шайба зубчатая с наружными зубьями"),
-                                           ("din-6798-j", "DIN 6798 J", "Шайба зубчатая с внутренними зубьями")):
+        for std_id, number, full_name, shape in (
+                ("din-6798-a", "DIN 6798 A", "Шайба зубчатая с наружными зубьями", "washer_tooth_ser"),
+                ("din-6798-j", "DIN 6798 J", "Шайба зубчатая с внутренними зубьями", "washer_tooth_int")):
             std = c.standards[std_id]
             with self.subTest(standard=std_id):
                 self.assertEqual((std.category, std.subcategory, std.number, std.kind_name, std.full_name, std.section,
                                   std.shape),
-                                 ("washers", "lock", number, "Шайба", full_name, "standard", "washer_flat"))
+                                 ("washers", "lock", number, "Шайба", full_name, "standard", shape))
                 self.assertFalse(std.verified)
                 self.assertTrue(std.source.strip())
 
@@ -180,8 +181,9 @@ class TabWasherBuilderTests(unittest.TestCase):
 
     def test_serrated_washer_names_use_the_existing_flat_shape(self):
         from mkga_components.builder import Request, plan
-        for std_id, number, full_name in (("din-6798-a", "DIN 6798 A", "Шайба зубчатая с наружными зубьями"),
-                                           ("din-6798-j", "DIN 6798 J", "Шайба зубчатая с внутренними зубьями")):
+        for std_id, number, full_name, shape in (
+                ("din-6798-a", "DIN 6798 A", "Шайба зубчатая с наружными зубьями", "washer_tooth_ser"),
+                ("din-6798-j", "DIN 6798 J", "Шайба зубчатая с внутренними зубьями", "washer_tooth_int")):
             with self.subTest(standard=std_id):
                 p = plan(Request(self.c.standards[std_id], "M8", None, self.folder, open_after=False))
                 self.assertEqual(p.file_stem, f"Шайба {number} - M8")

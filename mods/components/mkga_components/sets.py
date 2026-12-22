@@ -78,6 +78,9 @@ _BEARING_KEY = {
     "hex_bolt": "k",              # DIN 933
     "washer_flat": "h",           # DIN 125 A, DIN 9021
     "washer_spring": "s",         # DIN 127 B
+    "washer_tooth_ext": "h",      # DIN 6797
+    "washer_tooth_ser": "h",      # DIN 6798 A
+    "washer_tooth_int": "h",      # DIN 6798 J
     "nut_hex": "m",               # DIN 934
     "nut_nyloc": "h",             # DIN 985
     "csk_screw": "k",             # DIN 7991: опора это верх головки (см. COUNTERSUNK)
@@ -370,7 +373,7 @@ def save_sets(settings, sets: Sequence[FastenerSet]) -> None:
 #: Наружный диаметр (ширина на схеме) по форме: шайба по d2, пружинная по d1 + 2b, винт по головке,
 #: болт и гайка по размеру под ключ (на схеме сбоку виден размер «по граням»).
 def _outer_width(shape: str, dims: Mapping[str, float]) -> float:
-    if shape == "washer_flat":
+    if shape == "washer_flat" or shape.startswith("washer_tooth_"):
         return float(dims.get("d2", 2 * dims.get("d1", 5)))
     if shape == "washer_spring":
         return float(dims.get("d1", 5) + 2 * dims.get("b", 1))
