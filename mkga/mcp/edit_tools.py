@@ -52,7 +52,7 @@ def _target(env: ToolEnv, arguments: dict) -> tuple[Any, Path, Any]:
     if kompas is None:
         raise _Refused(problem)
     if path is None:
-        doc = kompas.active_document()
+        doc = kompas.active_document
         if doc is None:
             raise _Refused("В КОМПАС нет открытого документа: откройте деталь или передайте path")
         if doc.DocumentType != C.ksDocumentPart:

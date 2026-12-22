@@ -38,6 +38,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -234,6 +235,23 @@ def _union(bbox: Sequence[float] | None, other: Sequence[float] | None) -> tuple
             max(bbox[3], other[3]), max(bbox[4], other[4]), max(bbox[5], other[5]))
 
 
+def _saved_top(app: "FakeApp7", path: str | Path):
+    """Построение сохранённой детали для `Open`: точный путь это она сама, копия с тем же именем — deepcopy."""
+    if app is None:
+        return None
+    target = _key(path)
+    if target in app.saved:
+        return app.saved[target]
+    name = Path(str(path)).name.casefold()
+    for key, top in app.saved.items():
+        try:
+            if Path(str(key)).name.casefold() == name:
+                return copy.deepcopy(top)
+        except (AttributeError, TypeError):
+            continue
+    return None
+
+
 # --- документы ---------------------------------------------------------------------------------------
 class _FakeSpecObject:
     def __init__(self, doc: "FakeDocument", section: int):
@@ -286,6 +304,7 @@ class FakeDocument:
         self._top: FakePart7 | None = None
         self.Path = str(path) if path else ""
         self.saved_to: list[str] = []
+        self.Changed = False             # IKompasDocument.Changed: несохранённые изменения (A26)
         self.save_result = True  # False: имитировать отказ КОМПАСа
         self.closed_with: int | None = None
         self._owner: list | None = None  # список документов приложения (для Close)
@@ -315,6 +334,7 @@ class FakeDocument:
         target.write_bytes(self.CONTENT)
         self.saved_to.append(file_name)
         self.Path = str(target.resolve())
+        self.Changed = False
         if self._app is not None and self._top is not None:
             self._app.saved[_key(target)] = self._top
         return True
@@ -389,8 +409,9 @@ class FakeDocuments:
         doc.visible = visible
         doc.read_only = read_only
         if self.app is not None:
-            # сохранённая на фейке деталь открывается с тем же построением (сводка A03 проверяется без КОМПАСа)
-            saved = self.app.saved.get(target)
+            # сохранённая на фейке деталь открывается с тем же построением (сводка A03 проверяется без КОМПАСа),
+            # а её копия из другой папки — с независимой копией построения (A26: правка копии не меняет оригинал)
+            saved = _saved_top(self.app, path)
             if saved is not None:
                 doc._top = saved
         if isinstance(doc._top, FakeAssembly7) or Path(path).suffix.lower() == ".a3d":
@@ -505,10 +526,11 @@ class FakeAdd:
 
 class FakeView:
     def __init__(self, owner: "FakePart7", sketch: "FakeSketch | None" = None):
-        self.Circles = FakeAdd("circle", owner, record=owner.created, sketch=sketch)
-        self.LineSegments = FakeAdd("line", owner, record=owner.created, sketch=sketch)
-        self.Arcs = FakeAdd("arc", owner, record=owner.created, sketch=sketch)
-        self.PolyLines2D = FakeAdd("polyline", owner, record=owner.created, sketch=sketch)
+        existing = (lambda kind: [s for s in sketch.shapes if s.kind == kind]) if sketch is not None else (lambda _: None)
+        self.Circles = FakeAdd("circle", owner, items=existing("circle"), record=owner.created, sketch=sketch)
+        self.LineSegments = FakeAdd("line", owner, items=existing("line"), record=owner.created, sketch=sketch)
+        self.Arcs = FakeAdd("arc", owner, items=existing("arc"), record=owner.created, sketch=sketch)
+        self.PolyLines2D = FakeAdd("polyline", owner, items=existing("polyline"), record=owner.created, sketch=sketch)
 
 
 class FakeSketch(FakeShape):
@@ -996,6 +1018,9 @@ class FakeDefaultObject(tuple):
     @property
     def Reference(self) -> int:
         return 0x40000000 + self[1]
+
+    def __deepcopy__(self, memo):
+        return self                    # неизменяемый объект: копия построения ссылается на тот же
 
 
 class FakeOrigin:
@@ -1711,7 +1736,7 @@ class _FakeImageExport:
         doc._hidden = True
         if self.app is not None:
             doc._app = self.app
-            saved = self.app.saved.get(_key(path))
+            saved = _saved_top(self.app, path)
             if saved is not None:
                 doc._top = saved
             if isinstance(doc._top, FakeAssembly7) or path.suffix.lower() == ".a3d":
