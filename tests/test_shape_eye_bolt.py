@@ -58,7 +58,7 @@ class EyeBoltCatalogTests(unittest.TestCase):
     def test_names_have_size_but_no_length(self):
         std = catalog().standards["din-580"]
         self.assertEqual(std.names("M8").file_stem, "Рым-болт DIN 580 - M8")
-        self.assertEqual(std.names("M72x6").title, "Рым-болт DIN 580 - M72x6")
+        self.assertEqual(std.names("M72x6").title.replace("\xa0", " "), "Рым-болт DIN 580 - M72x6")
 
     def test_pitch_is_the_iso_261_coarse_pitch(self):
         std = catalog().standards["din-580"]
@@ -139,7 +139,7 @@ class EyeBoltBuilderTests(unittest.TestCase):
                 result = create_part(self.ctx, Request(self.std, size, None, self.folder, open_after=False))
                 self.assertTrue(result.path.is_file())
                 self.assertEqual(result.path.name, f"Рым-болт DIN 580 - {size}.m3d")
-                self.assertEqual(result.title, f"Рым-болт DIN 580 - {size}")
+                self.assertEqual(result.title.replace("\xa0", " "), f"Рым-болт DIN 580 - {size}")
                 self.assertAlmostEqual(result.volume_mm3, result.expected_mm3, delta=max(1.0, result.expected_mm3) * 1e-9)
         self.assertEqual(self.kompas.app7.Documents.Count, 0)     # скрытые документы закрыты
 
@@ -157,7 +157,7 @@ class EyeBoltBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             create_part(self.ctx, Request(self.std, "M8", None, self.folder, open_after=False))
         doc = seen["doc"]
-        self.assertEqual(doc.properties[5], "Рым-болт DIN 580 - M8")
+        self.assertEqual(doc.properties[5].replace("\xa0", " "), "Рым-болт DIN 580 - M8")
         self.assertEqual(doc.properties[14], "Стандартное изделие")
         self.assertEqual(doc.spec_sections, [25])
         (thread,) = seen["threads"]

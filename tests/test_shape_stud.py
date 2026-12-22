@@ -168,7 +168,7 @@ class StudBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             r = create_part(self.ctx, Request(self.c.standards["din-976"], "M8", 100, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Шпилька DIN 976-1 - M8 x 100.m3d")
-        self.assertEqual(r.title, "Шпилька резьбовая DIN 976-1 - M8 x 100")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шпилька резьбовая DIN 976-1 - M8 x 100")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r.title)
         self.assertEqual(doc.properties[14], "Стандартное изделие")

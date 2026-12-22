@@ -58,7 +58,7 @@ class CutFromCalculationTests(unittest.TestCase):
         for length in (12, 45, 120):
             self.assertIsNone(std.blank_length("M8", length))
             self.assertEqual(std.cut_from("M8", length), "")
-            self.assertNotIn("из M8", std.names("M8", length).title)
+            self.assertNotIn("из M8", std.names("M8", length).title.replace("\xa0", " "))
 
     def test_longer_than_the_largest_standard_length_has_no_blank(self):
         std = self.catalog.standards["din-931"]
@@ -82,23 +82,23 @@ class CutFromCalculationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = plan(request(std, "M7", 41, Path(tmp)))
         self.assertEqual(p.cut_from, "")
-        self.assertNotIn("из M7 x", p.title)
+        self.assertNotIn("из M7 x", p.title.replace("\xa0", " "))
 
     def test_names_keep_real_length_in_file_and_add_blank_to_title(self):
         std = self.catalog.standards["din-912"]
         names = std.names("M8", 41)
         self.assertEqual(names.file_stem, "Винт DIN 912 - M8 x 41")
-        self.assertTrue(names.title.endswith(" - M8 x 41 (из M8 x 45)"))
+        self.assertTrue(names.title.replace("\xa0", " ").endswith(" - M8 x 41 (из M8 x 45)"))
         self.assertNotIn("нестандартный размер", names.title)
 
     def test_old_custom_template_keeps_working_and_new_field_is_optional(self):
         std = self.catalog.standards["din-912"]
         old = replace(std, title_template="{full_name} {number}: {size} x {length}")
-        self.assertEqual(old.names("M8", 41).title,
+        self.assertEqual(old.names("M8", 41).title.replace("\xa0", " "),
                          "Винт с цилиндрической головкой и шестигранным углублением под ключ DIN 912: M8 x 41")
         new = replace(std, title_template="{full_name} {number}: {size} x {length}[ (из {cut_from})]")
-        self.assertTrue(new.names("M8", 41).title.endswith("M8 x 41 (из M8 x 45)"))
-        self.assertNotIn("из M8", new.names("M8", 45).title)
+        self.assertTrue(new.names("M8", 41).title.replace("\xa0", " ").endswith("M8 x 41 (из M8 x 45)"))
+        self.assertNotIn("из M8", new.names("M8", 45).title.replace("\xa0", " "))
 
     def test_old_template_without_cut_field_keeps_nonstandard_mark(self):
         std = replace(self.catalog.standards["din-912"],
@@ -112,7 +112,7 @@ class CutFromCalculationTests(unittest.TestCase):
                       file_template="{kind_name} {number} - {size} x {length}")
         names = std.names("M8", 41)
         self.assertEqual(names.file_stem, "Винт DIN 912 - M8 x 41")
-        self.assertTrue(names.title.endswith("(из M8 x 45)"))
+        self.assertTrue(names.title.replace("\xa0", " ").endswith("(из M8 x 45)"))
 
 
 class CutFromBuilderTests(unittest.TestCase):
@@ -137,7 +137,7 @@ class CutFromBuilderTests(unittest.TestCase):
         self.assertEqual((p.cut_from, p.cut_from_length), ("M8 x 45", 45))
         self.assertEqual(p.note, "Из M8 x 45, укоротить до 41")
         self.assertEqual(p.file_stem, "Винт DIN 912 - M8 x 41")
-        self.assertTrue(p.title.endswith("(из M8 x 45)"))
+        self.assertTrue(p.title.replace("\xa0", " ").endswith("(из M8 x 45)"))
         self.assertEqual(len(p.nonstandard), 1)                 # предупреждение о длине, отдельной пометки не добавляем
 
     def test_standard_length_has_no_cut_fields(self):
@@ -147,7 +147,7 @@ class CutFromBuilderTests(unittest.TestCase):
 
     def test_cut_replaces_nonstandard_mark_with_overrides(self):
         p = plan(self.req(overrides={"dk": 14}))
-        self.assertTrue(p.title.endswith("(из M8 x 45)"))
+        self.assertTrue(p.title.replace("\xa0", " ").endswith("(из M8 x 45)"))
         self.assertNotIn(NONSTANDARD_MARK, p.title)
         self.assertNotIn(NONSTANDARD_MARK, p.file_stem)
         self.assertIn("dk = 14", "; ".join(p.nonstandard))
@@ -254,7 +254,7 @@ class CutFromWindowTests(unittest.TestCase):
         self.assertEqual(w.length_hint_var.get(),
                          "Нестандартная длина: делается из M8 x 45, обрезать до 41 мм")
         self.assertEqual(w.file_var.get(), "Винт DIN 912 - M8 x 41")
-        self.assertTrue(w.title_var.get().endswith("(из M8 x 45)"))
+        self.assertTrue(w.title_var.get().replace("\xa0", " ").endswith("(из M8 x 45)"))
         self.assertFalse(w.title_var.get().endswith(NONSTANDARD_MARK))
 
     def test_create_confirmation_mentions_cutting(self):
@@ -277,7 +277,7 @@ class CutFromWindowTests(unittest.TestCase):
         w.length_var.set("45")
         w._params_changed()
         self.assertEqual(w.length_hint_var.get(), "")
-        self.assertNotIn("из M8", w.title_var.get())
+        self.assertNotIn("из M8", w.title_var.get().replace("\xa0", " "))
 
 
 class BomCutFromTests(unittest.TestCase):
@@ -365,7 +365,7 @@ class LiveCutFromTests(unittest.TestCase):
         self.assertEqual((p.cut_from, p.cut_from_length), ("M8 x 45", 45))
         result = create_part(self.ctx, req)
         self.assertEqual(result.path.name, "Винт DIN 912 - M8 x 41.m3d")
-        self.assertTrue(result.title.endswith("(из M8 x 45)"))
+        self.assertTrue(result.title.replace("\xa0", " ").endswith("(из M8 x 45)"))
         self.assertEqual(result.note, "Из M8 x 45, укоротить до 41")
         self.assertAlmostEqual(result.volume_mm3, result.expected_mm3, delta=result.expected_mm3 * 1e-6)
         summary = inspect3d.summarize(self.k, result.path)

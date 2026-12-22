@@ -158,11 +158,11 @@ def purchase_name(name: str | None, cut_from: str | None = None) -> str:
     match = re.match(r"^(.*?)\s*[xх]\s*(\d+(?:[.,]\d+)?)$", cut)
     if match:
         size, blank = match.group(1).strip(), match.group(2)
-        pattern = re.compile(r"(" + re.escape(size) + r")\s*[xх]\s*\d+(?:[.,]\d+)?", re.IGNORECASE)
+        pattern = re.compile(r"(" + re.escape(size).replace(r"\ ", r"\s+") + r"\s*[xх]\s*)\d+(?:[.,]\d+)?", re.IGNORECASE)
         found = list(pattern.finditer(base))
         if found:
             last = found[-1]
-            return base[:last.start()] + f"{size} x {blank}" + base[last.end():]
+            return base[:last.start()] + last.group(1) + blank + base[last.end():]   # пробелы как в наименовании
     return f"{base} (заготовка {cut})" if base else f"заготовка {cut}"
 
 

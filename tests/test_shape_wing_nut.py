@@ -94,7 +94,7 @@ class WingNutShapeTests(unittest.TestCase):
         self.assertFalse(std.has_length)
         self.assertEqual(std.lengths_for("M8"), [])
         self.assertEqual(std.names("M8").file_stem, "Гайка DIN 315 - M8")
-        self.assertEqual(std.names("M8").title, "Гайка барашковая DIN 315 - M8")
+        self.assertEqual(std.names("M8").title.replace("\xa0", " "), "Гайка барашковая DIN 315 - M8")
 
     def test_every_size_passes_check(self):
         from mkga_components.shapes import SHAPES
@@ -195,7 +195,7 @@ class WingNutBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             r = create_part(self.ctx, Request(std, "M8", None, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Гайка DIN 315 - M8.m3d")
-        self.assertEqual(r.title, "Гайка барашковая DIN 315 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Гайка барашковая DIN 315 - M8")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r.title)
         self.assertEqual(doc.properties[14], "Стандартное изделие")
