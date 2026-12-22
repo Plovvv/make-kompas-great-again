@@ -38,12 +38,10 @@ from .render import TranscriptRenderer
 __all__ = ["AgentWindow", "run_app"]
 
 PLACEHOLDER = "Опишите задачу: «сделай втулку 20×6×20»"
-HINT = ("Enter: отправить · Shift+Enter: новая строка · Ctrl+V: вставить картинку · "
-        "запись файлов только после вашего подтверждения")
+HINT = ("Enter: отправить · Shift+Enter: новая строка · Ctrl+V: картинка · "
+        "запись файлов только с вашего разрешения")
 DEFAULT_W = 1100
 DEFAULT_H = 760
-#: уже этой ширины (логические пиксели) селектор модели уезжает под заголовок
-SELECTOR_BELOW_W = 560
 
 
 def _fmt(number) -> str:
@@ -158,6 +156,8 @@ class AgentWindow(WindowBase):
         self._kompas_connected = False
         self._kompas_version = ""
         self._kompas_edition = ""
+        self._doc_name = ""
+        self._selector_state: tuple | None = None
         self._show_start = False
         self._wide: bool | None = None
         self._resize_after = None
@@ -270,14 +270,6 @@ class AgentWindow(WindowBase):
                                      command=self.place_beside)
         self.beside_btn.grid(row=2, column=0, sticky="ew")
         self._buttons.extend([self.connect_btn, self.beside_btn])
-        pill_row = ttk.Frame(bottom)
-        pill_row.grid(row=3, column=0, sticky="ew", pady=(t.pad_small, 0))
-        pill_row.columnconfigure(0, weight=1)
-        pill, check = self.build_kompas_pill(pill_row)
-        pill.grid(row=0, column=0, sticky="w")
-        if check is not None:
-            check.grid(row=1, column=0, sticky="w", pady=(t.px(4), 0))
-
         # --- центр
         self.center = ttk.Frame(self._center_pane, padding=(t.pad_small, t.pad))
         self.center.grid(row=0, column=0, sticky="nsew")
@@ -298,40 +290,11 @@ class AgentWindow(WindowBase):
                                      style="Heading.TLabel")
         self.title_label.grid(row=0, column=1, sticky="w", padx=(t.px(4), t.pad_small))
 
-        # селектор модели живёт в своём фрейме: раскладка переносит фрейм целиком
-        self.model_frame = ttk.Frame(self.header)
-        self.model_frame.grid(row=0, column=2, sticky="e")
-        self.model_frame.columnconfigure(0, weight=1)
-        self._model_var = tk.StringVar()
-        self.model_box = ttk.Combobox(self.model_frame, textvariable=self._model_var,
-                                      state="readonly", width=30)
-        self.model_box.grid(row=0, column=0, sticky="ew")
-        self.model_box.bind("<<ComboboxSelected>>", self._on_model_selected)
-
-        # Модель агента ACP: у Claude Code, Codex и Antigravity она отдельная (configOptions, категория model).
-        self._acp_model_var = tk.StringVar()
-        self.acp_model_box = ttk.Combobox(self.model_frame, textvariable=self._acp_model_var,
-                                          state="readonly", width=16)
-        self.acp_model_box.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
-        self.acp_model_box.bind("<<ComboboxSelected>>", self._on_acp_model_selected)
-        self.acp_model_note = ttk.Label(self.model_frame, text="модель выбирает агент",
-                                        style="Small.Muted.TLabel")
-        self.acp_model_note.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
-        self.acp_model_box.grid_remove()
-        self.acp_model_note.grid_remove()
-
-        # «Усилие» агента ACP (категория thought_level): глубже думает дольше. Виден, если агент его предлагает.
-        self._acp_effort_var = tk.StringVar()
-        self.acp_effort_box = ttk.Combobox(self.model_frame, textvariable=self._acp_effort_var,
-                                           state="readonly", width=14)
-        self.acp_effort_box.grid(row=0, column=2, sticky="e", padx=(t.px(4), 0))
-        self.acp_effort_box.bind("<<ComboboxSelected>>", self._on_acp_effort_selected)
-        self.acp_effort_box.grid_remove()
-
         # Шапка, вторая строка (A38): точка связи с КОМПАС, активный документ и расход/лимиты.
         self.status_row = ttk.Frame(self.header)
-        self.status_row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(t.px(4), 0))
-        self.status_row.columnconfigure(1, weight=1)
+        self.status_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.px(4), 0))
+        self.status_row.columnconfigure(3, weight=1)
+        self.status_row.bind("<Configure>", lambda _e: self._update_doc_label(), add="+")
         self.kompas_dot = tk.Label(self.status_row, text="●", font=("TkDefaultFont", 12, "bold"),
                                    foreground=p.muted, background=p.bg, cursor="hand2")
         self.kompas_dot.grid(row=0, column=0, sticky="w")
@@ -357,8 +320,9 @@ class AgentWindow(WindowBase):
         for pane in (self._transcript_pane, self._input_pane):
             pane.columnconfigure(0, weight=1)
             pane.rowconfigure(0, weight=1)
-        self.chat_split.add_pane(self._transcript_pane, min_px=t.px(160), weight=1)
-        self.chat_split.add_pane(self._input_pane, min_px=t.px(120), weight=0)
+        self.chat_split.add_pane(self._transcript_pane, min_px=t.px(100), weight=1)
+        # минимум блока ввода = его содержимое: кнопки и выбор модели не должны обрезаться
+        self.chat_split.add_pane(self._input_pane, min_px=None, weight=0)
 
         self.transcript_card = ttk.Frame(self._transcript_pane, style="Card.TFrame")
         self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
@@ -381,29 +345,24 @@ class AgentWindow(WindowBase):
         self.input_card = ttk.Frame(self._input_pane, style="Card.TFrame", padding=t.pad_small)
         # поле ввода растёт вместе с блоком ввода (границу «переписка / ввод» можно тянуть вверх)
         self.input_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
-        self.input_card.columnconfigure(0, weight=0)
         self.input_card.columnconfigure(1, weight=1)
-        self.input_card.rowconfigure(1, weight=1)
+        self.input_card.rowconfigure(2, weight=1)
+        self.input_card.bind("<Configure>", lambda e: self._place_selectors(e.width), add="+")
 
         # строка «Выделено: …» над запросом (A27): обновляется вместе с проверкой КОМПАС.
         self.selection_var = tk.StringVar(value="")
         self.selection_label = ttk.Label(self.input_card, textvariable=self.selection_var,
                                          style="Card.Small.Muted.TLabel", anchor="w")
-        self.selection_label.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, t.px(2)))
+        self.selection_label.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, t.px(2)))
         self.selection_label.grid_remove()   # видна только когда КОМПАС подключён и что-то выделено
 
-        # «+» слева от поля: контекст вложения/знания/набросок (A38). Пока только то, что уже есть: «Прикрепить файл».
-        self.plus_btn = ttk.Button(self.input_card, text="＋", style="Card.Ghost.TButton", width=3,
-                                   padding=t.px(2), command=self._show_plus_menu)
-        self.plus_btn.grid(row=1, column=0, sticky="nw", padx=(0, t.px(4)))
-
+        # поле без своей рамки: рамкой служит карточка, под полем «+», модель и «Отправить»
         self.input = tk.Text(self.input_card, height=3, width=2, wrap="word", relief="flat",
                              borderwidth=0, background=p.surface, foreground=p.text,
-                             insertbackground=p.text, highlightthickness=1,
-                             highlightbackground=p.border, highlightcolor=p.accent,
-                             padx=t.px(8), pady=t.px(6),
+                             insertbackground=p.text, highlightthickness=0,
+                             padx=t.px(4), pady=t.px(4),
                              font=tkfont.nametofont("TkTextFont"), undo=True)
-        self.input.grid(row=1, column=1, sticky="nsew")
+        self.input.grid(row=2, column=0, columnspan=3, sticky="nsew")
         self.input.bind("<Return>", self._on_return)
         self.input.bind("<Shift-Return>", self._on_shift_return)
         self.input.bind("<KeyPress>", self._on_input_keypress, add="+")
@@ -411,22 +370,55 @@ class AgentWindow(WindowBase):
         self.input.bind("<FocusIn>", self._on_input_focus_in, add="+")
         self.input.bind("<FocusOut>", self._on_input_focus_out, add="+")
 
-        # вложения (A17): миниатюры под полем ввода, Ctrl+V с картинкой, перетаскивание
+        # вложения (A17): миниатюры над полем ввода, Ctrl+V с картинкой, перетаскивание
         self.attachments = AttachmentStrip(self, self.input_card)
-        self.attachments.on_change = self._update_send_state
-        self.attachments.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
+        self.attachments.on_change = self._on_attachments_change
+        self.attachments.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(0, t.pad_small))
         self.input.bind("<Control-KeyPress>", self.attachments.on_ctrl_key, add="+")
 
-        input_buttons = ttk.Frame(self.input_card, style="CardInner.TFrame")
-        input_buttons.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
-        input_buttons.columnconfigure(0, weight=1)
-        self.hint = ttk.Label(input_buttons, text=HINT, style="Card.Small.Muted.TLabel",
-                              wraplength=t.px(420))
-        self.hint.grid(row=0, column=0, sticky="w")
-        self.send_btn = ttk.Button(input_buttons, text="Отправить",
+        # «+» слева под полем: вложения и выделенное (A38); «Знания», «Набросок», «Автоматизация» появятся с A34-A37
+        self.plus_btn = ttk.Button(self.input_card, text="＋", style="Card.TButton", width=2,
+                                   padding=t.px(4), command=self._show_plus_menu)
+        self.plus_btn.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+
+        # выбор модели рядом с «Отправить»; когда не помещается, уезжает отдельной строкой ниже (_place_selectors)
+        self.model_frame = ttk.Frame(self.input_card, style="CardInner.TFrame")
+        self.model_frame.columnconfigure(0, weight=1)
+        self._model_var = tk.StringVar()
+        self.model_box = ttk.Combobox(self.model_frame, textvariable=self._model_var,
+                                      style="Card.TCombobox", state="readonly", width=26)
+        self.model_box.grid(row=0, column=0, sticky="ew")
+        self.model_box.bind("<<ComboboxSelected>>", self._on_model_selected)
+
+        # Модель агента ACP: у Claude Code, Codex и Antigravity она отдельная (configOptions, категория model).
+        self._acp_model_var = tk.StringVar()
+        self.acp_model_box = ttk.Combobox(self.model_frame, textvariable=self._acp_model_var,
+                                          style="Card.TCombobox", state="readonly", width=16)
+        self.acp_model_box.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
+        self.acp_model_box.bind("<<ComboboxSelected>>", self._on_acp_model_selected)
+        self.acp_model_note = ttk.Label(self.model_frame, text="модель выбирает агент",
+                                        style="Card.Small.Muted.TLabel")
+        self.acp_model_note.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
+        self.acp_model_box.grid_remove()
+        self.acp_model_note.grid_remove()
+
+        # «Усилие» агента ACP (категория thought_level): глубже думает дольше. Виден, если агент его предлагает.
+        self._acp_effort_var = tk.StringVar()
+        self.acp_effort_box = ttk.Combobox(self.model_frame, textvariable=self._acp_effort_var,
+                                           style="Card.TCombobox", state="readonly", width=14)
+        self.acp_effort_box.grid(row=0, column=2, sticky="e", padx=(t.px(4), 0))
+        self.acp_effort_box.bind("<<ComboboxSelected>>", self._on_acp_effort_selected)
+        self.acp_effort_box.grid_remove()
+
+        self.send_btn = ttk.Button(self.input_card, text="Отправить",
                                    style="Card.Primary.TButton", command=self._on_send,
                                    state="disabled")
-        self.send_btn.grid(row=0, column=1, sticky="e")
+        self.send_btn.grid(row=3, column=2, sticky="e", pady=(t.pad_small, 0))
+        self.model_frame.grid(row=3, column=1, sticky="e", padx=t.pad_small, pady=(t.pad_small, 0))
+
+        self.hint = ttk.Label(self.input_card, text=HINT, style="Card.Small.Muted.TLabel",
+                              wraplength=t.px(520))
+        self.hint.grid(row=5, column=0, columnspan=3, sticky="w", pady=(t.px(4), 0))
 
         # --- правая панель: расход
         self.info = ttk.Frame(self._info_pane, style="Card.TFrame", padding=t.pad)
@@ -497,8 +489,11 @@ class AgentWindow(WindowBase):
 
         tk.Label(self.start_card, text=START_TITLE, background=p.surface, foreground=p.text,
                  font=t.font_title).grid(row=2, column=0, pady=(0, t.pad_small))
-        ttk.Label(self.start_card, text=START_HINT, style="Card.Muted.TLabel",
-                  wraplength=t.px(380), justify="center").grid(row=3, column=0, pady=(0, t.pad))
+        start_hint = ttk.Label(self.start_card, text=START_HINT, style="Card.Muted.TLabel",
+                               wraplength=t.px(380), justify="center")
+        start_hint.grid(row=3, column=0, pady=(0, t.pad))
+        self.start_scroll.bind("<Configure>", lambda e: start_hint.configure(
+            wraplength=max(t.px(200), min(t.px(380), e.width - 4 * t.pad))), add="+")
 
         self.examples_frame = ttk.Frame(self.start_card, style="CardInner.TFrame")
         self.examples_frame.grid(row=4, column=0)
@@ -644,23 +639,57 @@ class AgentWindow(WindowBase):
             self.hamburger.grid(row=0, column=0, sticky="w")
             self.hint.grid_remove()
 
-        narrow = not wide
-        selector_below = bool(narrow and width < t.px(SELECTOR_BELOW_W))
         try:
-            if selector_below:
-                self.model_box.configure(width=20)
-                self.model_frame.grid(row=2, column=0, columnspan=3, sticky="ew",
-                                      pady=(t.px(4), 0))
-            else:
-                self.model_box.configure(width=30 if wide else 22)
-                self.model_frame.grid(row=0, column=2, columnspan=1, sticky="e", pady=0)
-            self.acp_model_box.configure(width=14 if selector_below else (16 if wide else 12))
-            self.acp_effort_box.configure(width=12 if selector_below else (14 if wide else 10))
+            self.acp_model_box.configure(width=16 if wide else 12)
+            self.acp_effort_box.configure(width=14 if wide else 10)
         except tk.TclError:
             pass
+        self._selector_state = None
+        self._place_selectors()
 
         self._update_title()
         self._update_usage()
+
+    def _place_selectors(self, width: int = 0) -> None:
+        """Выбор модели стоит в строке кнопок; если ряд «+ · модель · Отправить» шире карточки, он ниже кнопок.
+
+        В совсем узком окне три списка (агент, модель, глубина) встают в две строки.
+        """
+        t = self.theme
+        try:
+            width = width or self.input_card.winfo_width()
+            if width <= 1:
+                return
+            self.hint.configure(wraplength=max(t.px(200), width - 2 * t.pad_small))
+            extra = [w for w in (self.acp_model_box, self.acp_model_note, self.acp_effort_box) if w.grid_info()]
+            self.model_box.configure(width=18 if extra else (26 if self._wide else 24))
+            one_row = self.model_box.winfo_reqwidth() + sum(w.winfo_reqwidth() + t.px(4) for w in extra)
+            below = (self.plus_btn.winfo_reqwidth() + one_row + self.send_btn.winfo_reqwidth()
+                     + 4 * t.pad_small) > width
+            stacked = bool(extra) and one_row > width - 2 * t.pad_small
+            state = (below, stacked, tuple(str(w) for w in extra))
+            if state == self._selector_state:
+                return
+            self._selector_state = state
+            if below:
+                self.model_frame.grid(row=4, column=0, columnspan=3, sticky="ew", padx=0)
+            else:
+                self.model_frame.grid(row=3, column=1, columnspan=1, sticky="e", padx=t.pad_small)
+            # растягивается список агента; в две строки — пустая колонка справа, чтобы списки не разъезжались
+            self.model_frame.columnconfigure(0, weight=0 if stacked else 1)
+            self.model_frame.columnconfigure(2, weight=1 if stacked else 0)
+            if stacked:
+                self.model_box.grid(row=0, column=0, columnspan=3, sticky="ew")
+                for column, widget in enumerate(extra):
+                    widget.grid(row=1, column=column, sticky="w", padx=(0, t.px(4)), pady=(t.px(4), 0))
+            else:
+                self.model_box.grid(row=0, column=0, columnspan=1, sticky="ew")
+                for widget in extra:
+                    column = 2 if widget is self.acp_effort_box else 1
+                    widget.grid(row=0, column=column, sticky="e", padx=(t.px(4), 0), pady=0)
+            self._refit_input()
+        except (tk.TclError, AttributeError):
+            pass
 
     def _sync_wide_panes(self, show_sidebar: bool, show_info: bool) -> None:
         """Показать/скрыть боковую панель и «Расход» без пересоздания виджетов (T16)."""
@@ -792,6 +821,12 @@ class AgentWindow(WindowBase):
         self._refresh_acp_model_box()
 
     def _refresh_acp_model_box(self) -> None:
+        self._fill_acp_model_box()
+        if getattr(self, "model_frame", None) is not None:
+            self.model_frame.update_idletasks()
+            self._place_selectors()
+
+    def _fill_acp_model_box(self) -> None:
         """Список моделей работающего агента: скрыт для провайдера, подпись, если моделей агент не дал."""
         box = getattr(self, "acp_model_box", None)
         if box is None:
@@ -1124,7 +1159,7 @@ class AgentWindow(WindowBase):
             width = self.root.winfo_width()
             if width <= 1:
                 width = self.theme.px(400)
-            chars = max(10, int((width - self.theme.px(160)) / max(1, self.theme.px(8))))
+            chars = max(10, int((width - self.theme.px(90)) / max(1, self.theme.px(8))))
             title = _shorten(base, chars)
         model = self._current_acp_model_name()
         if model:
@@ -1214,6 +1249,18 @@ class AgentWindow(WindowBase):
             if int(self.input.cget("height")) != lines:
                 self.input.configure(height=lines)
         except (tk.TclError, ValueError):
+            pass
+
+    def _on_attachments_change(self) -> None:
+        self._update_send_state()
+        self._refit_input()
+
+    def _refit_input(self) -> None:
+        """Содержимое строки запроса стало выше или ниже: пересчитать границу «переписка / ввод»."""
+        try:
+            self.input_card.update_idletasks()
+            self.chat_split.refresh_request()
+        except (tk.TclError, AttributeError):
             pass
 
     def _update_send_state(self) -> None:
@@ -1753,7 +1800,8 @@ class AgentWindow(WindowBase):
             except tk.TclError:
                 pass
         bits: list[str] = []
-        if window:
+        narrow_header = 1 < self.root.winfo_width() < self.theme.px(460)
+        if window and not narrow_header:
             bits.append(f"Контекст {percent}%")
         bits.append(f"{_fmt(usage.total)} ток.")
         if cost is not None:
@@ -1866,11 +1914,8 @@ class AgentWindow(WindowBase):
                 foreground=self.theme.palette.ok if connected else self.theme.palette.muted)
         except tk.TclError:
             pass
-        doc = str(payload.get("document") or "")
-        try:
-            self.doc_var.set(doc if doc else ("—" if connected else "КОМПАС не подключён"))
-        except tk.TclError:
-            pass
+        self._doc_name = str(payload.get("document") or "")
+        self._update_doc_label()
         selection = str(payload.get("selection") or "")
         try:
             if connected and selection:
@@ -1879,6 +1924,24 @@ class AgentWindow(WindowBase):
             else:
                 self.selection_var.set("")
                 self.selection_label.grid_remove()
+        except tk.TclError:
+            pass
+        self._refit_input()
+
+    def _update_doc_label(self) -> None:
+        """Имя активного документа в шапке, сокращённое под ширину (полное видно по клику на точку связи)."""
+        try:
+            width = self.status_row.winfo_width()
+            if width <= 1:
+                width = self.theme.px(600)
+            taken = (self.kompas_dot.winfo_reqwidth() + self.refresh_btn.winfo_reqwidth()
+                     + self.usage_label.winfo_reqwidth() + self.theme.px(30))
+            chars = max(8, int((width - taken) / max(1, self.theme.px(8))))
+            if self._doc_name:
+                text = _shorten(self._doc_name, chars)
+            else:
+                text = "—" if self._kompas_connected else "КОМПАС не подключён"
+            self.doc_var.set(text)
         except tk.TclError:
             pass
 
@@ -1898,8 +1961,8 @@ class AgentWindow(WindowBase):
                              state="disabled")
         else:
             menu.add_command(label="КОМПАС не подключён", state="disabled")
-        doc = self.doc_var.get()
-        menu.add_command(label=f"Документ: {doc}" if doc and doc != "—" else "Активного документа нет",
+        doc = self._doc_name
+        menu.add_command(label=f"Документ: {doc}" if doc else "Активного документа нет",
                          state="disabled")
         menu.add_separator()
         menu.add_command(label=self._agent_state_text(), state="disabled")
