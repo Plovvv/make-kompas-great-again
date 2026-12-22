@@ -3,11 +3,12 @@
   "category": "pneumatics",
   "subcategory": "union",
   "number": "PISCO PU",
+  "vendor": "PISCO",
   "aliases": [
     "PG"
   ],
   "kind_name": "Соединитель",
-  "full_name": "Фитинг цанговый прямой соединитель",
+  "full_name": "Фитинг цанговый прямой соединитель трубка-трубка",
   "section": "other",
   "shape": "fit_union_straight",
   "classes": [],

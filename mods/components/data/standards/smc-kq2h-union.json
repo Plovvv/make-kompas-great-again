@@ -3,9 +3,10 @@
   "category": "pneumatics",
   "subcategory": "union",
   "number": "SMC KQ2H",
+  "vendor": "SMC",
   "aliases": [],
   "kind_name": "Соединитель",
-  "full_name": "Соединитель прямой труба-труба (push-in)",
+  "full_name": "Фитинг цанговый прямой соединитель трубка-трубка",
   "section": "other",
   "shape": "fit_union_straight",
   "variants": {

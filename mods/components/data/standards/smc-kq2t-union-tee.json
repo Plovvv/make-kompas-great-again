@@ -3,9 +3,10 @@
   "category": "pneumatics",
   "subcategory": "tee",
   "number": "SMC KQ2T",
+  "vendor": "SMC",
   "aliases": [],
   "kind_name": "Тройник",
-  "full_name": "Тройник трубка-труба (цанговый)",
+  "full_name": "Фитинг цанговый тройник трубка-трубка",
   "section": "other",
   "shape": "fit_tee_union",
   "variants": {

@@ -3,11 +3,12 @@
   "category": "pneumatics",
   "subcategory": "elbow",
   "number": "Pneumatics-Pro PL",
+  "vendor": "Pneumatics-Pro",
   "aliases": [
     "PL-G"
   ],
   "kind_name": "Угольник",
-  "full_name": "Фитинг цанговый угловой с наружной резьбой",
+  "full_name": "Фитинг цанговый угольник с наружной резьбой",
   "section": "other",
   "shape": "fit_elbow_male",
   "classes": [],

@@ -3,6 +3,8 @@
   "category": "transmission",
   "subcategory": "linear",
   "number": "HIWIN HGW",
+  "vendor": "HIWIN",
+  "tree_name": "Каретка HGW фланцевая · HIWIN",
   "aliases": ["HIWIN HGW-CC", "HIWIN HGW-HC"],
   "kind_name": "Каретка",
   "full_name": "Каретка линейной направляющей фланцевая",
