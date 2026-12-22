@@ -803,7 +803,9 @@ def draw_angle_bracket(dims: Mapping[str, float], length: float | None = None) -
     # вид на полку a: ширина w по вертикали, отверстия на расстояниях ya от наружного угла
     ox = side[2] + gap * 2.0
     cy = b / 2.0
-    prims += _rect(ox, cy - w / 2.0, ox + a, cy + w / 2.0)
+    rc = dims.get("rc", 0.0)
+    prims += _poly(_ps.path_points(_ps.round_polygon([(ox, cy - w / 2.0), (ox + a, cy - w / 2.0), (ox + a, cy + w / 2.0),
+                                                      (ox, cy + w / 2.0)], [0, rc, rc, 0]), 14))
     for x in ya:
         for z in xs:
             prims.append(Circle(ox + x, cy + z, hd / 2.0))
