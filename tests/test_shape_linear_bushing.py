@@ -318,8 +318,8 @@ class LinearBuilderTests(unittest.TestCase):
         for result, (std_id, size, length, name, title, holes), (doc, created) in zip(results, cases, seen):
             with self.subTest(standard=std_id, size=size):
                 self.assertEqual(result.path.name, name)
-                self.assertEqual(result.title, title)
-                self.assertEqual(doc.properties[5], title)                 # Наименование
+                self.assertEqual(result.title.replace("\xa0", " "), title)
+                self.assertEqual(doc.properties[5].replace("\xa0", " "), title)                 # Наименование
                 self.assertEqual(doc.spec_sections, [30])                  # прочие изделия (покупное)
                 self.assertFalse(any(item.kind == "thread" for item in created))
                 self.assertEqual(sum(1 for item in created if item.kind == "circle"), holes)

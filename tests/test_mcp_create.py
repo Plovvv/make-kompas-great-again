@@ -545,7 +545,7 @@ class CreateToolsTests(unittest.TestCase):
         self.assertEqual(proposal["changes"][0]["path"], str(self.out / STANDARD_FILE))
         import base64
         self.assertEqual(base64.b64decode(proposal["image_png_base64"])[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertIn("DIN 912", proposal["note"])
+        self.assertIn("DIN 912", proposal["note"].replace("\xa0", " "))
 
     def test_part_custom_length_reports_cut_from_in_text_and_data(self):
         self.out.mkdir()

@@ -69,7 +69,7 @@ class LiveStudTests(unittest.TestCase):
         r = self.create("M8", 100)
         self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
         self.assertEqual(r.path.name, "Шпилька DIN 976-1 - M8 x 100.m3d")
-        self.assertEqual(r.title, "Шпилька резьбовая DIN 976-1 - M8 x 100")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шпилька резьбовая DIN 976-1 - M8 x 100")
         self.check_saved(r)
 
     def test_din976_m12x200_with_class(self):

@@ -107,7 +107,7 @@ def validate_proposal(data: Any) -> dict:
             raise ProposalError(f"{where}: поле 'kind' должно быть 'create' или 'replace', получено {kind!r}")
         _text(change, "path", where)
 
-    for key in ("image_png_base64", "note"):
+    for key in ("image_png_base64", "image_before_png_base64", "note"):
         value = data.get(key)
         if value is not None and not isinstance(value, str):
             raise ProposalError(f"предложение: поле '{key}' должно быть строкой")

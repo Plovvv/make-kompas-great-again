@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "name": "Коробка 80x60x20 со стенкой 2, открытая сверху (оболочка)",
+  "params": {
+    "W": 80,
+    "H": 60,
+    "T": 20,
+    "s": 2
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "box",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "rect": {
+            "x": "-W/2",
+            "y": "-H/2",
+            "w": "W",
+            "h": "H"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "box",
+      "depth": "T"
+    },
+    {
+      "op": "shell",
+      "thickness": "s",
+      "open": {
+        "max": "z"
+      }
+    }
+  ],
+  "props": {
+    "title": "Коробка 80x60x20 со стенкой 2, открытая сверху",
+    "material": {
+      "name": "Сталь 45",
+      "density_g_cm3": 7.85
+    }
+  },
+  "expect": {
+    "volume_mm3": "W*H*T - (W - 2*s)*(H - 2*s)*(T - s)",
+    "volume_tol": 1e-06,
+    "bbox_mm": ["-W/2", "-H/2", 0, "W/2", "H/2", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}

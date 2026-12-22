@@ -85,7 +85,7 @@ class LiveFlangeTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))   # тот же типоразмер ещё раз: новая папка
         r = self.create("din-6921", "M8", 40)
         self.assertEqual(r.path.name, "Болт DIN 6921 - M8 x 40.m3d")
-        self.assertEqual(r.title, "Болт с шестигранной головкой и фланцем DIN 6921 - M8 x 40")
+        self.assertEqual(r.title.replace("\xa0", " "), "Болт с шестигранной головкой и фланцем DIN 6921 - M8 x 40")
         self.check_saved(r, threads=1)
 
     def test_din6923_flange_nuts(self):
@@ -96,7 +96,7 @@ class LiveFlangeTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))   # тот же типоразмер ещё раз: новая папка
         r = self.create("din-6923", "M8")
         self.assertEqual(r.path.name, "Гайка DIN 6923 - M8.m3d")
-        self.assertEqual(r.title, "Гайка шестигранная с фланцем DIN 6923 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Гайка шестигранная с фланцем DIN 6923 - M8")
         self.check_saved(r, threads=1)
 
 

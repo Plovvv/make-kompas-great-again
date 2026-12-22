@@ -42,6 +42,7 @@ _RULES = (
     "Запись файла открывает окно подтверждения: при отказе не повторяй запись без новой просьбы.\n"
     "Стандартные изделия бери из каталога (catalog_search, catalog_describe, part_create_from_standard), "
     "размеры не выдумывай.\n"
+    "Открытую или готовую деталь меняй так: model_info, model_edit_preview, model_edit_apply.\n"
     "Сборка (раздел 4.4): recipe_validate, assembly_preview, assembly_create; файлы сборки и деталей "
     "в одной папке.\n"
     "Перед многошаговой работой вызови plan_update (шаги).\n"
