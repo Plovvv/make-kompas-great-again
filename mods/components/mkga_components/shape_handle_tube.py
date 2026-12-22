@@ -106,7 +106,10 @@ def draw_handle_tube(dims, length=None) -> Drawing:
 
 
 SHAPES: dict = {
-    "handle_tube": Shape("handle_tube", "Ручка из трубы на кронштейнах", NAMES, False, "", _check, _volume, _build),
+    # Допуск 2e-3: массу на эллиптических кромках колодцев (скос) КОМПАС считает неточно; труба и кронштейны по
+    # отдельности на живом v25 сходятся точно, расхождение до 1,4e-3 появляется только на этих кромках.
+    "handle_tube": Shape("handle_tube", "Ручка из трубы на кронштейнах", NAMES, False, "", _check, _volume, _build,
+                         volume_tol=2e-3),
 }
 DRAWERS: dict = {"handle_tube": draw_handle_tube}
 LEGENDS: dict = {"handle_tube": [("C", "между отверстиями", "C"), ("H", "высота", "H"), ("W", "ширина кронштейна", "W"),
