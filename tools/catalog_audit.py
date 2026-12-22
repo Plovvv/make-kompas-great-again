@@ -48,9 +48,12 @@ def kept_columns() -> dict[str, tuple[str, str]]:
 
 
 def source_link(source: str) -> str:
-    url = re.search(r"https?://[^\s;,)]+", source)
+    url = re.search(r"https?://[^\s;,]+", source)
     if url:
-        return f"[ссылка]({url[0].rstrip('.')})"
+        link = url[0].rstrip(".")
+        while link.endswith(")") and link.count(")") > link.count("("):
+            link = link[:-1].rstrip(".")
+        return f"[ссылка]({link})"
     return source.split(":")[0].split("(")[0].strip().rstrip(".")[:40].replace("|", "/")
 
 
@@ -89,6 +92,7 @@ def main(argv=None) -> int:
         gallery(items, args.previews)
     lines = ["# Ревизия каталога (C09)", "",
              "Создано `python tools/catalog_audit.py`. Колонки «Решение» и «Замечание» правятся руками.",
+             "Галереи сняты с деталей, построенных в КОМПАС-3D v25 (по одному типоразмеру на файл).",
              "Решения: оставить, переименовано, форма исправлена, исправить форму, спорно (решает владелец).", ""]
     category = None
     for data in items:

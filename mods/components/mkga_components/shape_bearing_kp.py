@@ -29,7 +29,7 @@ def check(d, length):
 
 
 def outline(d):
-    """Внешний контур с полукруглым верхом, аппроксимированным 24 хордами."""
+    """Ломаная внешнего контура для чертежа (полукруглый верх набран отрезками; в модели это дуга)."""
     r, h, g, a = d["w"]-d["h"], d["h"], d["g"], d["a"]/2
     arc = [(r*math.cos(i*math.pi/24), h+r*math.sin(i*math.pi/24)) for i in range(25)]
     return [(-a,0), (a,0), (a,g), (r,g), *arc, (-r,g), (-a,g)]
@@ -37,7 +37,7 @@ def outline(d):
 
 def volume(d, length):
     r, b = d["w"]-d["h"], d["b"]
-    area = d["a"]*d["g"] + 2*r*(d["h"]-d["g"]) + 12*r*r*math.sin(math.pi/24)
+    area = d["a"]*d["g"] + 2*r*(d["h"]-d["g"]) + math.pi*r*r/2
     mounts = 2*math.pi*(d["s"]/2)**2*d["g"]
     bore = math.pi*(d["d"]/2)**2
     return (area-bore)*b - mounts + (math.pi*collar_radius(d)**2-bore)*projection(d)
@@ -46,8 +46,10 @@ def volume(d, length):
 def build(part, d, length):
     """Построить подошву и корпус, затем кольцо и отверстия."""
     front = projection(d)
-    with part.sketch("XOZ") as body:
-        body.polyline([(x,-z) for x,z in outline(d)])
+    r, h, g, a = d["w"]-d["h"], d["h"], d["g"], d["a"]/2
+    with part.sketch("XOZ") as body:      # вторая координата эскиза на XOZ равна -z
+        body.polyline([(-r,-h), (-r,-g), (-a,-g), (-a,0), (a,0), (a,-g), (r,-g), (r,-h)], closed=False)
+        body.arc(0, -h, r, 180, 0)
     part.extrude(body, front+d["b"], direction="reverse")
     with part.sketch("XOY") as trim:
         trim.rect(-d["a"], -front, 2*d["a"], front+1)
