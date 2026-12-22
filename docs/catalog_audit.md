@@ -117,11 +117,11 @@
 
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
-| `angle-alu` | angle_profile | Уголок алюминиевый (L) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | спорно | это отрезок L-профиля, а не уголок-соединитель; оставить в «Уголках»? |
-| `bracket-sheet-20` | angle_bracket | Уголок из листа 20, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
-| `bracket-sheet-30` | angle_bracket | Уголок из листа 30, паз 8 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_30/ugolok_30kh30l_e13/) | fa1f404 | нет | переименовано |  |
-| `bracket-sheet-40` | angle_bracket | Уголок из листа 40, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_40/ugolok_40kh40l_e18/) | fa1f404 | нет | переименовано |  |
-| `bracket-sheet-60` | angle_bracket | Уголок из листа 60, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_60/ugolok_60kh60l_paz_10_c24/) | fa1f404 | нет | переименовано |  |
+| `angle-alu` | angle_profile | Уголок алюминиевый (L) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | оставить | владелец: оставить в «Уголках» |
+| `bracket-sheet-20` | angle_bracket | Уголок крепёжный 20, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | форма исправлена | углы полок скруглены по чертежу |
+| `bracket-sheet-30` | angle_bracket | Уголок крепёжный 30, паз 8 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_30/ugolok_30kh30l_e13/) | fa1f404 | нет | форма исправлена | углы полок скруглены по чертежу |
+| `bracket-sheet-40` | angle_bracket | Уголок крепёжный 40, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_40/ugolok_40kh40l_e18/) | fa1f404 | нет | форма исправлена | углы полок скруглены по чертежу |
+| `bracket-sheet-60` | angle_bracket | Уголок крепёжный 60, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_60/ugolok_60kh60l_paz_10_c24/) | fa1f404 | нет | форма исправлена | углы полок скруглены по чертежу |
 | `profile-inner-slot-angles` | angle_inner_slot | Уголок внутр., паз 6 и 8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/upload/iblock/736/3kkrixvlgyjidcjxq6f1ym9aqxmm67tz/A104-Vnutrenniy-uglovoy-soedinitel_-paz-6.pdf) | 6767335 | нет | форма исправлена | Р.С.И. 2029 уточнён по STEP (PR 46) |
 | `purelogic-cast-angle` | angle_cast | Уголок литой · PURELOGIC | PURELOGIC | [ссылка](https://spb.purelogic.ru/docs/mekhanika/uglovye_soediniteli_la_lat_e20_e30_e40_e45_e50_dke_manual.pdf) | 10f0f32 | нет | переименовано |  |
 | `rsi-1017-cast-angle` | angle_cast | Уголок литой, паз 8 · РСИ 1017 | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/corner/1017.pdf) | 10f0f32 | нет | переименовано |  |
@@ -149,7 +149,7 @@
 | `romb-nut` | romb_nut | Ромб-гайка, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 | `romb-sukhar` | romb_nut | Ромб-сухарь, паз 6 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 | `t-bolt` | t_bolt | Болт Т-образный, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
-| `t-nut-profile` | t_nut | Т-гайка брусок, паз 6 и 8 | McMaster-Carr | McMaster-Carr 94750A588 | 9f34dd0 | нет | спорно | прямоугольный брусок по McMaster, не СОБЕРИЗАВОД; убрать или оставить? |
+| `t-nut-profile` | t_nut_swivel | Т-гайка поворотная, паз 6-10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 9f34dd0 | нет | форма исправлена | поворотная гайка B802-B809 вместо бруска McMaster |
 | `tnut-slot` | hammer_nut | Т-гайка молоток | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 
 ## screws
@@ -209,8 +209,8 @@
 | `lead-nut-t8-flange` | lead_nut_flange | Гайка ходовая Tr8x8 фланцевая |  | [ссылка](https://handsontec.com/dataspecs/linear%20motion/T8-Copper-Nut.pdf) | fa1f404 | нет | переименовано |  |
 | `shaft-support-shf` | shaft_support_shf | Опора вала фланцевая SHF |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SHF_supports_technical_specification.pdf) | fa1f404 | нет | переименовано |  |
 | `shaft-support-sk` | shaft_support_sk | Опора вала на лапах SK |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SK_supports_technical_specification.pdf) | fa1f404 | нет | переименовано |  |
-| `tbi-bk-support-unit` | screw_support_bk | Опора ШВП BK (фикс.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011175_-_TBI_Support_Unit_BK_Series.pdf) | fa1f404 | нет | спорно | упрощён до блока с отверстием, без крышки подшипника и крепежа |
-| `thk-bf-support-unit` | screw_support_bk | Опора ШВП BF (плав.) | THK | [ссылка](https://tech.thk.com/en/products/pdfs/en_a15_318.pdf) | fa1f404 | нет | спорно | упрощён до блока с отверстием, без крышки подшипника |
+| `tbi-bk-support-unit` | screw_support_bk | Опора ШВП BK (фикс.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011175_-_TBI_Support_Unit_BK_Series.pdf) | fa1f404 | нет | форма исправлена | перерисована по чертежу TBI |
+| `tbi-bf-support-unit` | screw_support_bf | Опора ШВП BF (плав.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011178_-_TBI_Support_Unit_BF_Series.pdf) | fa1f404 | нет | форма исправлена | перерисована по чертежу TBI, таблица TBI |
 
 ## washers
 

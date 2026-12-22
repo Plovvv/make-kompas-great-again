@@ -90,9 +90,9 @@ class SetsTests(unittest.TestCase):
         self.assertEqual(pos[1][0], 0.0)                                   # шайба низом на плоскости
         self.assertAlmostEqual(pos[2][0], washer_h)                        # головка винта на шайбе
         self.assertAlmostEqual(pos[0][1], -5.0)                            # верх т-гайки на 5 мм ниже плоскости
-        self.assertAlmostEqual(pos[0][0], -5.0 - tdims["h"])
+        self.assertAlmostEqual(pos[0][0], -5.0 - (tdims["h"] - tdims["hb"]))   # шейка уходит в паз выше
         off = S.offsets(self.c.standards, fs)
-        self.assertAlmostEqual(off[0], -5.0 - tdims["h"] / 2.0)           # т-гайка выдавлена симметрично XOZ
+        self.assertAlmostEqual(off[0], pos[0][0])                          # начало координат т-гайки это её низ
         self.assertAlmostEqual(off[1], washer_h)                           # у шайбы начало на верхней грани
         self.assertAlmostEqual(off[2], washer_h + self.c.standards["din-912"].dims("M5")["k"])   # начало винта на верху головки
         round_trip = S.FastenerSet.from_dict(fs.to_dict())

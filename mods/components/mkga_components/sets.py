@@ -106,13 +106,13 @@ def _extent_special(shape: str, dims: Mapping[str, float]) -> tuple[float, float
         return -dims["m"] / 2.0, dims["h"] - dims["m"] / 2.0
     if shape in ("t_nut", "romb_nut", "plate_nut2"):
         return -dims["h"] / 2.0, dims["h"] / 2.0
-    if shape == "hammer_nut":
+    if shape in ("hammer_nut", "t_nut_swivel"):
         return 0.0, dims["h"] - dims.get("hb", 0.0)
     return None
 
 
 #: Т-гайки: ставятся под стенкой профиля (опорная сторона вверх, к стенке).
-_EXTRA_SHAPES = {"t_nut": "h", "romb_nut": "h", "plate_nut2": "h", "hammer_nut": "h"}
+_EXTRA_SHAPES = {"t_nut": "h", "romb_nut": "h", "plate_nut2": "h", "hammer_nut": "h", "t_nut_swivel": "h"}
 
 
 def extent(standard: Standard, dims: Mapping[str, float], length: float | None) -> tuple[float, float]:
