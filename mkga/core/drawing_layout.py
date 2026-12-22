@@ -100,17 +100,18 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
     left_w, left_h = size.get("left", (0.0, 0.0))
     column_w = max(front_w, top_w)
     row_h = max(front_h, left_h)
-    used_w = gap + column_w + (2 * gap + left_w if "left" in size else 0.0) + gap
-    used_h = gap + row_h + (2 * gap + top_h if "top" in size else 0.0) + gap
+    between = gap + 10.0               # размеры лежат только с одной стороны каждого вида
+    used_w = gap + column_w + (between + left_w if "left" in size else 0.0) + gap
+    used_h = gap + row_h + (between + top_h if "top" in size else 0.0) + gap
     dx = max(0.0, (x1 - x0 - used_w) * shift)
     dy = max(0.0, (y1 - y0 - used_h) * shift)
     front_x = x0 + dx + gap + (column_w - front_w) / 2
     front_y = y1 - dy - gap - row_h + (row_h - front_h) / 2
     boxes["front"] = Box(front_x, front_y, front_w, front_h)
     if "top" in size:
-        boxes["top"] = Box(front_x + (front_w - top_w) / 2, y1 - dy - gap - row_h - 2 * gap - top_h, top_w, top_h)
+        boxes["top"] = Box(front_x + (front_w - top_w) / 2, y1 - dy - gap - row_h - between - top_h, top_w, top_h)
     if "left" in size:
-        boxes["left"] = Box(x0 + dx + gap + column_w + 2 * gap, front_y + (front_h - left_h) / 2, left_w, left_h)
+        boxes["left"] = Box(x0 + dx + gap + column_w + between, front_y + (front_h - left_h) / 2, left_w, left_h)
 
     title = title_block(sheet_format)
     for box in boxes.values():

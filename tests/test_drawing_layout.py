@@ -49,6 +49,9 @@ class DrawingLayoutTest(unittest.TestCase):
         self.assertGreater(front.x - x0, 40.0)
         self.assertGreater(y1 - (front.y + front.h), 40.0)
 
+    def test_plate_front_top_fits_a3_at_2_to_1_with_dimension_ladder(self):   # случай живой проверки
+        dl.layout({"front": (80, 40), "top": (80, 35)}, "A3", 2.0, gap=34.0)
+
     def test_errors(self):
         with self.assertRaises(dl.LayoutError):
             dl.layout({"top": (1, 1)})
