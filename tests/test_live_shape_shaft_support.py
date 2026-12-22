@@ -87,7 +87,7 @@ class LiveShaftSupportTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))   # тот же типоразмер ещё раз: новая папка
         r = self.create("shaft-support-sk", "SK8")
         self.assertEqual(r.path.name, "Опора вала SK - SK8.m3d")
-        self.assertEqual(r.title, "Опора вала стальная с зажимом (Т-образная) SK - SK8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Опора вала стальная с зажимом (Т-образная) SK - SK8")
         self.check_saved(r)
 
     def test_shf_shaft_supports(self):
@@ -98,7 +98,7 @@ class LiveShaftSupportTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))   # тот же типоразмер ещё раз: новая папка
         r = self.create("shaft-support-shf", "SHF10")
         self.assertEqual(r.path.name, "Опора вала SHF - SHF10.m3d")
-        self.assertEqual(r.title, "Опора вала фланцевая стальная с зажимом SHF - SHF10")
+        self.assertEqual(r.title.replace("\xa0", " "), "Опора вала фланцевая стальная с зажимом SHF - SHF10")
         self.check_saved(r)
 
 

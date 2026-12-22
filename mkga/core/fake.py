@@ -38,6 +38,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -171,6 +172,15 @@ def _object_code(obj) -> int | None:
     return None
 
 
+def _sketch_plane(sketch) -> tuple[int | None, float]:
+    """(номер плоскости по умолчанию, смещение по нормали) для плоскости эскиза."""
+    plane = sketch.Plane
+    if isinstance(plane, FakeShape) and plane.kind == "plane":
+        offset = float(plane.Offset) * (1 if plane.Direction else -1)
+        return _object_code(plane.BasePlane), offset
+    return _object_code(plane), 0.0
+
+
 def _side_depth(shape: "FakeShape", normal_side: bool) -> float:
     """Глубина стороны выдавливания из записанных `SetSideParameters` (как её прочитает КОМПАС)."""
     for side, _end, depth in shape.sides:
@@ -225,6 +235,23 @@ def _union(bbox: Sequence[float] | None, other: Sequence[float] | None) -> tuple
             max(bbox[3], other[3]), max(bbox[4], other[4]), max(bbox[5], other[5]))
 
 
+def _saved_top(app: "FakeApp7", path: str | Path):
+    """Построение сохранённой детали для `Open`: точный путь это она сама, копия с тем же именем — deepcopy."""
+    if app is None:
+        return None
+    target = _key(path)
+    if target in app.saved:
+        return app.saved[target]
+    name = Path(str(path)).name.casefold()
+    for key, top in app.saved.items():
+        try:
+            if Path(str(key)).name.casefold() == name:
+                return copy.deepcopy(top)
+        except (AttributeError, TypeError):
+            continue
+    return None
+
+
 # --- документы ---------------------------------------------------------------------------------------
 class _FakeSpecObject:
     def __init__(self, doc: "FakeDocument", section: int):
@@ -277,6 +304,7 @@ class FakeDocument:
         self._top: FakePart7 | None = None
         self.Path = str(path) if path else ""
         self.saved_to: list[str] = []
+        self.Changed = False             # IKompasDocument.Changed: несохранённые изменения (A26)
         self.save_result = True  # False: имитировать отказ КОМПАСа
         self.closed_with: int | None = None
         self._owner: list | None = None  # список документов приложения (для Close)
@@ -306,6 +334,7 @@ class FakeDocument:
         target.write_bytes(self.CONTENT)
         self.saved_to.append(file_name)
         self.Path = str(target.resolve())
+        self.Changed = False
         if self._app is not None and self._top is not None:
             self._app.saved[_key(target)] = self._top
         return True
@@ -380,8 +409,9 @@ class FakeDocuments:
         doc.visible = visible
         doc.read_only = read_only
         if self.app is not None:
-            # сохранённая на фейке деталь открывается с тем же построением (сводка A03 проверяется без КОМПАСа)
-            saved = self.app.saved.get(target)
+            # сохранённая на фейке деталь открывается с тем же построением (сводка A03 проверяется без КОМПАСа),
+            # а её копия из другой папки — с независимой копией построения (A26: правка копии не меняет оригинал)
+            saved = _saved_top(self.app, path)
             if saved is not None:
                 doc._top = saved
         if isinstance(doc._top, FakeAssembly7) or Path(path).suffix.lower() == ".a3d":
@@ -496,10 +526,11 @@ class FakeAdd:
 
 class FakeView:
     def __init__(self, owner: "FakePart7", sketch: "FakeSketch | None" = None):
-        self.Circles = FakeAdd("circle", owner, record=owner.created, sketch=sketch)
-        self.LineSegments = FakeAdd("line", owner, record=owner.created, sketch=sketch)
-        self.Arcs = FakeAdd("arc", owner, record=owner.created, sketch=sketch)
-        self.PolyLines2D = FakeAdd("polyline", owner, record=owner.created, sketch=sketch)
+        existing = (lambda kind: [s for s in sketch.shapes if s.kind == kind]) if sketch is not None else (lambda _: None)
+        self.Circles = FakeAdd("circle", owner, items=existing("circle"), record=owner.created, sketch=sketch)
+        self.LineSegments = FakeAdd("line", owner, items=existing("line"), record=owner.created, sketch=sketch)
+        self.Arcs = FakeAdd("arc", owner, items=existing("arc"), record=owner.created, sketch=sketch)
+        self.PolyLines2D = FakeAdd("polyline", owner, items=existing("polyline"), record=owner.created, sketch=sketch)
 
 
 class FakeSketch(FakeShape):
@@ -573,6 +604,15 @@ class FakeSketch(FakeShape):
         if not xs:
             return None
         return min(xs), min(ys), max(xs), max(ys)
+
+    @property
+    def path_length(self) -> float:
+        """Длина траектории: отрезки и дуги эскиза."""
+        total = sum(math.dist((a, b), (c, d)) for a, b, c, d in self.segments())
+        for arc in self.shapes:
+            if arc.kind == "arc" and hasattr(arc, "Radius"):
+                total += float(arc.Radius) * math.radians((float(arc.Angle2) - float(arc.Angle1)) % 360.0)
+        return total
 
     def revolution_moment(self, axis_code: int | None) -> float:
         """∫ r dA по профилю (мм3 на радиан): r это расстояние точки профиля от оси вращения."""
@@ -656,6 +696,9 @@ class FakeEdgeFeature(FakeShape):
                 total += E.fillet_circle_removed(edge.radius, r) if edge.kind == "circle" else E.fillet_line_removed(r, edge.length)
             else:
                 d1, d2 = float(self.Distance1), float(self.Distance2)
+                if edge.raw == "hole":            # зенковка: фаска внутренней кромки отверстия
+                    total += E.chamfer_hole_removed(edge.radius, d1)
+                    continue
                 total += (E.chamfer_circle_removed(edge.radius, d1) if edge.kind == "circle"
                           else E.chamfer_line_removed(d1, edge.length, d2))
         if self.kind == "chamfer" and abs(float(self.Distance1) - float(self.Distance2)) < 1e-12:
@@ -681,6 +724,27 @@ class FakeFace:
 
 
 # --- выделение (задача A27): фейковые выделяемые объекты и менеджер ----------------------------------
+class FakePlanarFace:
+    """Плоская грань: точка и нормаль, как читает `features3d.planar_faces_at`."""
+
+    IsPlanar, IsCylinder = True, False
+    LimitingEdges = ()
+
+    def __init__(self, point, normal):
+        self.point, self.normal = point, normal
+        self.MathSurface = self
+        self.ParamUMin = self.ParamVMin = 0.0
+        self.ParamUMax = self.ParamVMax = 1.0
+
+    def GetArea(self, *args) -> float:
+        return 0.0
+
+    def _call_with_outs_(self, name: str, u: float, v: float, *outs):
+        for out, value in zip(outs, self.point if name == "GetPoint" else self.normal):
+            out.value = value
+        return True
+
+
 class FakeMathSurface:
     """Поверхность грани, как её читает `mkga.core.selection._face`: пределы параметров, точка и нормаль.
 
@@ -955,6 +1019,9 @@ class FakeDefaultObject(tuple):
     def Reference(self) -> int:
         return 0x40000000 + self[1]
 
+    def __deepcopy__(self, memo):
+        return self                    # неизменяемый объект: копия построения ссылается на тот же
+
 
 class FakeOrigin:
     """«Начало координат»: на живом v25 первый элемент `SubFeatures`, тип объекта o3d_pointCS (4)."""
@@ -1009,6 +1076,11 @@ class FakePart7:
         self.spirals: list[FakeShape] = []
         self.Spirals3D = FakeAdd("spiral", self, items=self.spirals, record=self.created, tree=True)
         self.Evolutions = FakeAdd("evolution", self, record=self.created, tree=True)
+        self.planes: list[FakeShape] = []             # смещённые плоскости (A25)
+        self.Planes3D = FakeAdd("plane", self, items=self.planes, record=self.created)
+        self.FeaturePatterns = FakeAdd("pattern", self, record=self.created, tree=True)
+        self.Shells = FakeAdd("shell", self, record=self.created, tree=True)
+        self.Lofts = FakeAdd("loft", self, record=self.created, tree=True)
 
     # --- имена и дерево построения ------------------------------------------------------------------
     def new_name(self, kind: str) -> str:
@@ -1016,6 +1088,21 @@ class FakePart7:
         prefix = _NAME_PREFIXES.get(kind, "Элемент")
         self._names[kind] = self._names.get(kind, 0) + 1
         return f"{prefix}:{self._names[kind]}"
+
+    def _box_faces(self) -> list:
+        """Шесть плоских граней по габариту (для выбора открытой грани оболочки)."""
+        bbox = self.bbox_mm
+        if bbox is None:
+            return []
+        faces = []
+        for axis in range(3):
+            for side in (0, 3):
+                point = [(bbox[i] + bbox[i + 3]) / 2 for i in range(3)]
+                point[axis] = bbox[axis + side]
+                normal = [0.0] * 3
+                normal[axis] = 1.0 if side else -1.0
+                faces.append(FakePlanarFace(tuple(point), tuple(normal)))
+        return faces
 
     def SubFeatures(self, *args) -> tuple[FakeShape, ...]:
         """Элементы дерева построения по порядку (`IPart7.SubFeatures(0, False, False)`)."""
@@ -1028,12 +1115,14 @@ class FakePart7:
         if (iface, member) == ("IFeature7", "ModelObjects"):
             if self.fake_cylinder_radii is not None:
                 return tuple(FakeFace(r, self.fake_cylinder_edges.get(r)) for r in self.fake_cylinder_radii)
-            return tuple(self._auto_faces())
+            return tuple(self._auto_faces()) + tuple(self._box_faces())
         if (iface, member) == ("IFeature7", "ResultBodies"):
             if self.fake_bodies_mm is not None:
                 return _FakeBodies(self.fake_bodies_mm)
             bbox = self.bbox_mm
             return None if bbox is None else FakeBody(bbox)
+        if (iface, member) == ("IAuxiliaryGeomContainer", "Planes3D"):
+            return self.Planes3D
         if (iface, member) == ("IAuxiliaryGeomContainer", "Spirals3D"):
             return self.Spirals3D
         if (iface, member) == ("IFeature7", "Variables"):
@@ -1061,7 +1150,23 @@ class FakePart7:
         if self.fake_edges is not None:
             return list(self.fake_edges)
         bbox = self._material()[1]
-        return [] if bbox is None else box_edges(*bbox)
+        return [] if bbox is None else box_edges(*bbox) + self._hole_edges()
+
+    def _hole_edges(self) -> list:
+        """Кромки отверстий на плоскости эскиза круговых вырезов (для зенковки)."""
+        from .edges import Edge
+        from .features3d import plane_point
+        out: list = []
+        for item in self.model_items:
+            if item.kind != "extrusion" or item.OperationResult != 2 or not isinstance(item.Sketch, FakeSketch):
+                continue
+            code, offset = _sketch_plane(item.Sketch)
+            name = {C.o3d_planeXOY: "XOY", C.o3d_planeXOZ: "XOZ", C.o3d_planeYOZ: "YOZ"}.get(code)
+            for u, v, r in item.Sketch.circles():
+                if name:
+                    start = plane_point(name, u + r, v, offset)
+                    out.append(Edge(100 + len(out), "circle", start, start, 2 * math.pi * r, r, "hole"))
+        return out
 
     def _auto_faces(self) -> list[FakeFace]:
         """Цилиндры, которые получились бы из эскизов: вертикальные отрезки профиля (при вращении) и окружности."""
@@ -1084,23 +1189,39 @@ class FakePart7:
         """Объём (мм3) и габарит (x1, y1, z1, x2, y2, z2) по записанным операциям; приближение."""
         volume = 0.0
         bbox: tuple[float, ...] | None = None
+        deltas: dict[int, float] = {}     # изменение объёма по элементам (для массивов и зеркала)
+        bores: dict[tuple, list] = {}     # круговые вырезы: (ось, плоскость, центр) -> (радиус, от, до)
         for item in self.model_items:
+            before = volume
             if item.kind == "extrusion":
                 sketch = item.Sketch
                 if not isinstance(sketch, FakeSketch) or sketch.bbox_2d() is None:
                     continue
-                axes = _PLANE_MAP.get(_object_code(sketch.Plane))
+                code, offset = _sketch_plane(sketch)
+                axes = _PLANE_MAP.get(code)
                 if axes is None:
                     continue
                 normal_axis, sign = axes[2]
                 area = sketch.area_mm2
-                low, high = sorted(sign * v for v in _extrusion_offsets(item))
+                offsets = _extrusion_offsets(item)
+                if item.OperationResult == 2 and item.Direction in (C.dtNormal, C.dtReverse):
+                    offsets = tuple(-v for v in offsets)   # вырез КОМПАСа «вперёд» идёт против нормали
+                low, high = sorted(sign * (v + offset) for v in offsets)
                 if item.OperationResult == 2:            # вырез: уменьшает объём, габарит не меняет
                     if _is_through(item):
                         span = _axis_span(bbox, normal_axis)
                     else:
                         span = _overlap(low, high, _axis_range(bbox, normal_axis))
                     volume -= area * span
+                    # соосные круговые вырезы (отверстие и цековка) не считаются дважды
+                    lo, hi = _axis_range(bbox, normal_axis) or (0.0, 0.0)
+                    if not _is_through(item):
+                        lo, hi = max(lo, low), min(hi, high)
+                    for x, y, r in sketch.circles():
+                        key = (normal_axis, code, round(x, 6), round(y, 6))
+                        for r2, lo2, hi2 in bores.get(key, ()):
+                            volume += math.pi * min(r, r2) ** 2 * max(0.0, min(hi, hi2) - max(lo, lo2))
+                        bores.setdefault(key, []).append((r, lo, hi))
                 else:
                     volume += area * (high - low)
                     bbox = _union(bbox, self._extrusion_bbox(sketch, axes, low, high))
@@ -1120,6 +1241,11 @@ class FakePart7:
             elif item.kind == "evolution":
                 # пружина: круглое сечение на XOZ вдоль цилиндрической спирали оси OZ (как Part.spring)
                 spiral, sketch = getattr(item, "Edges", None), getattr(item, "Sketch", None)
+                if isinstance(spiral, FakeSketch) and isinstance(sketch, FakeSketch):
+                    moved = sketch.area_mm2 * spiral.path_length
+                    volume += -moved if item.args[0] == 47 else moved
+                    bbox = _union(bbox, self._sketch_box3d(spiral))
+                    continue
                 circles = sketch.circles() if isinstance(sketch, FakeSketch) else []
                 if spiral is None or len(circles) != 1:
                     continue
@@ -1129,8 +1255,48 @@ class FakePart7:
                 bbox = _union(bbox, (-(d / 2 + r), -(d / 2 + r), -r, d / 2 + r, d / 2 + r, height + r))
             elif item.kind in ("fillet", "chamfer") and item.Valid:
                 volume -= item.removed_mm3()
+            elif item.kind == "loft":
+                sketches = item.Sketchs
+                if not all(isinstance(k, FakeSketch) for k in sketches):
+                    continue
+                for first, second in zip(sketches, sketches[1:]):
+                    h = abs(_sketch_plane(second)[1] - _sketch_plane(first)[1])
+                    a, b = first.area_mm2, second.area_mm2
+                    part_volume = h / 3 * (a + b + math.sqrt(a * b))
+                    volume += -part_volume if item.args[0] == 32 else part_volume
+                    bbox = _union(bbox, _union(self._sketch_box3d(first), self._sketch_box3d(second)))
+            elif item.kind == "pattern":
+                items = item.InitialObjects
+                items = items if isinstance(items, list) else [items]
+                if item.args[0] == 36:
+                    copies = int(item.Count2)
+                elif item.args[0] == 35:
+                    copies = int(item.Count1) * int(getattr(item, "Count2", 1))
+                else:
+                    copies = 2
+                volume += (copies - 1) * sum(deltas.get(id(i), 0.0) for i in items)
+            elif item.kind == "shell" and bbox is not None:
+                faces = item.DeletedFaces
+                faces = faces if isinstance(faces, list) else [faces]
+                sizes = [bbox[i + 3] - bbox[i] for i in range(3)]
+                for axis in range(3):     # стенка с двух сторон, кроме открытых граней
+                    closed = 2 - sum(1 for f in faces if abs(f.normal[axis]) > 0.5)
+                    sizes[axis] -= closed * float(item.Thickness)
+                inner = math.prod(max(0.0, v) for v in sizes)
+                volume = volume - inner if item.ThinType == C.dtReverse else volume + inner
+            deltas[id(item)] = volume - before
             # резьба объём не меняет: как и на живом КОМПАСе
         return max(0.0, volume), bbox
+
+    def _sketch_box3d(self, sketch: "FakeSketch") -> tuple[float, ...] | None:
+        from .features3d import plane_point
+        box = sketch.bbox_2d()
+        code, offset = _sketch_plane(sketch)
+        name = {C.o3d_planeXOY: "XOY", C.o3d_planeXOZ: "XOZ", C.o3d_planeYOZ: "YOZ"}.get(code)
+        if box is None or name is None:
+            return None
+        a, b = plane_point(name, box[0], box[1], offset), plane_point(name, box[2], box[3], offset)
+        return tuple(min(a[i], b[i]) for i in range(3)) + tuple(max(a[i], b[i]) for i in range(3))
 
     @staticmethod
     def _extrusion_bbox(sketch: FakeSketch, axes: Sequence[int], low: float, high: float) -> tuple[float, ...] | None:
@@ -1570,7 +1736,7 @@ class _FakeImageExport:
         doc._hidden = True
         if self.app is not None:
             doc._app = self.app
-            saved = self.app.saved.get(_key(path))
+            saved = _saved_top(self.app, path)
             if saved is not None:
                 doc._top = saved
             if isinstance(doc._top, FakeAssembly7) or path.suffix.lower() == ".a3d":

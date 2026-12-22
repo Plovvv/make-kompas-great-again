@@ -74,7 +74,7 @@ class LiveToothWasherTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))
         r = self.create("din-6797", "M8")
         self.assertEqual(r.path.name, "Шайба DIN 6797 - M8.m3d")
-        self.assertEqual(r.title, "Шайба стопорная зубчатая с наружными зубьями DIN 6797 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шайба стопорная зубчатая с наружными зубьями DIN 6797 - M8")
         self.check_saved(r)
 
     def test_din6798_a_washers(self):
@@ -85,7 +85,7 @@ class LiveToothWasherTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))
         r = self.create("din-6798-a", "M8")
         self.assertEqual(r.path.name, "Шайба DIN 6798 A - M8.m3d")
-        self.assertEqual(r.title, "Шайба зубчатая с наружными зубьями DIN 6798 A - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шайба зубчатая с наружными зубьями DIN 6798 A - M8")
         self.check_saved(r)
 
     def test_din6798_j_washers(self):
@@ -96,7 +96,7 @@ class LiveToothWasherTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(dir=self.__class__.folder))
         r = self.create("din-6798-j", "M12")
         self.assertEqual(r.path.name, "Шайба DIN 6798 J - M12.m3d")
-        self.assertEqual(r.title, "Шайба зубчатая с внутренними зубьями DIN 6798 J - M12")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шайба зубчатая с внутренними зубьями DIN 6798 J - M12")
         self.check_saved(r)
 
 

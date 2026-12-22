@@ -241,11 +241,16 @@ def draw_screw_support(dims: Mapping[str, float], length: float | None = None):
     return _finish(prims, [front, side], (("Вид спереди", "слева"), ("Вид сбоку (длина L)", "справа")))
 
 
+# Масса КОМПАС занижена на ~1 % объёма каждого пересечения двух перпендикулярных отверстий (проверено на простом
+# блоке с двумя отверстиями: КОМПАС -1,50 мм3 при точном 141,63 мм3 пересечения; формула сверена сеткой). Модель верна
+# (плоские грани совпадают с расчётом), поэтому допуск по объёму выше обычного: наблюдалось до 2,6e-4.
+VOLUME_TOL = 5e-4
+
 SHAPES: dict[str, Shape] = {
     "screw_support_bk": Shape("screw_support_bk", "Опора шарико-винтовой передачи фиксированная (BK)",
-                              BK_KEYS, False, "", _bk_check, _bk_volume, _bk_build),
+                              BK_KEYS, False, "", _bk_check, _bk_volume, _bk_build, volume_tol=VOLUME_TOL),
     "screw_support_bf": Shape("screw_support_bf", "Опора шарико-винтовой передачи плавающая (BF)",
-                              BF_KEYS, False, "", _bf_check, _bf_volume, _bf_build),
+                              BF_KEYS, False, "", _bf_check, _bf_volume, _bf_build, volume_tol=VOLUME_TOL),
 }
 
 DRAWERS: dict = {"screw_support_bk": draw_screw_support, "screw_support_bf": draw_screw_support}

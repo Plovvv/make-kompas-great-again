@@ -117,10 +117,32 @@ def render_template(template: str, **fields: str) -> str:
     return re.sub(r"\{(\w+)\}", lambda m: fields.get(m.group(1), ""), text)
 
 
+NBSP = "\u00a0"
+# Литералы шаблона «Наименования», внутри которых строку переносить нельзя (C06).
+_BOUND_LITERALS = tuple((text, text.replace(" ", NBSP)) for text in (
+    "{number} - {size}", " x {length}", "{length} {size_b}", "длина {length}", "{length} мм", "из {cut_from}"))
+
+
+def bind_spaces(text: str) -> str:
+    """Обычные пробелы -> неразрывные: спецификация не перенесёт строку внутри «M8 x 25»."""
+    return text.replace(" ", NBSP)
+
+
+def bind_number(number: str) -> str:
+    """Обозначение стандарта одним целым; перечень («Camozzi S6430, C6430») переносится после запятой."""
+    return ", ".join(bind_spaces(part) for part in number.split(", "))
+
+
+def bind_template(template: str) -> str:
+    for plain, bound in _BOUND_LITERALS:
+        template = template.replace(plain, bound)
+    return template
+
+
 @dataclass(frozen=True)
 class Names:
     file_stem: str   # «Винт DIN 912 - M8 x 25»
-    title: str       # «Наименование»: полное имя
+    title: str       # «Наименование»: полное имя; обозначение и типоразмер с неразрывными пробелами
     cut_from: str = ""   # «M8 x 45», если длина делается обрезкой стандартной (C08)
 
 
@@ -382,18 +404,21 @@ class Standard:
             file_t = self.file_template or "{kind_name} {number} - {size}[ x {length}][ - {variant}]"
             title_t = self.title_template or ("{full_name} {number} - {size}[ x {length}][ - {variant}]"
                                               "[ (из {cut_from})]")
-            return Names(safe_filename(render_template(file_t, **fields)), render_template(title_t, **fields),
-                         cut_from)
+            bound = {k: bind_spaces(fields[k]) for k in ("size", "size_a", "size_b", "cut_from")}
+            title = render_template(bind_template(title_t), **{**fields, **bound, "number": bind_number(self.number)})
+            return Names(safe_filename(render_template(file_t, **fields)), title, cut_from)
         if variant:
             strength = variant
         tail = f" - {size_display(size)}"
         if length is not None:
             tail += f" x {fmt_number(length)}"
+        bound_tail = bind_spaces(tail)  # вместе со стандартом; перенос разрешён только перед исполнением
         if strength:
             tail += f" - {strength}"
-        title = f"{self.full_name} {self.number}{tail}"
+            bound_tail += f" - {strength}"
+        title = f"{self.full_name} {bind_number(self.number)}{bound_tail}"
         if cut_from:
-            title += f" (из {cut_from})"
+            title += f" (из{NBSP}{bind_spaces(cut_from)})"
         return Names(safe_filename(f"{self.kind_name} {self.number}{tail}"), title, cut_from)
 
     def volume(self, size: str, length: float | None = None) -> float:

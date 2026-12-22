@@ -193,7 +193,7 @@ class LeadNutBuilderTests(unittest.TestCase):
             r = create_part(self.ctx, Request(std, SIZE, None, self.folder, open_after=False))
         self.assertTrue(r.path.is_file())
         self.assertEqual(r.path.name, "Гайка Tr8x8 (P2).m3d")
-        self.assertEqual(r.title, "Гайка ходовая фланцевая латунная Tr8x8 (P2)")
+        self.assertEqual(r.title.replace("\xa0", " "), "Гайка ходовая фланцевая латунная Tr8x8 (P2)")
         self.assertAlmostEqual(r.expected_mm3, std.shape_obj.volume(std.dims(SIZE), None))
 
         doc = seen["doc"]

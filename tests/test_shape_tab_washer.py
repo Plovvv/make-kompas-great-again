@@ -171,7 +171,7 @@ class TabWasherBuilderTests(unittest.TestCase):
         with mock.patch.object(Part, "close", spy):
             r = create_part(self.ctx, Request(self.c.standards["din-93"], "M8", None, self.folder, open_after=False))
         self.assertEqual(r.path.name, "Шайба DIN 93 - M8.m3d")
-        self.assertEqual(r.title, "Шайба стопорная с лапкой DIN 93 - M8")
+        self.assertEqual(r.title.replace("\xa0", " "), "Шайба стопорная с лапкой DIN 93 - M8")
         doc = seen["doc"]
         self.assertEqual(doc.properties[5], r.title)
         self.assertEqual(doc.properties[14], "Стандартное изделие")
@@ -187,7 +187,7 @@ class TabWasherBuilderTests(unittest.TestCase):
             with self.subTest(standard=std_id):
                 p = plan(Request(self.c.standards[std_id], "M8", None, self.folder, open_after=False))
                 self.assertEqual(p.file_stem, f"Шайба {number} - M8")
-                self.assertEqual(p.title, f"{full_name} {number} - M8")
+                self.assertEqual(p.title.replace("\xa0", " "), f"{full_name} {number} - M8")
 
 
 if __name__ == "__main__":
