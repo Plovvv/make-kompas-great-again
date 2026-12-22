@@ -11,7 +11,7 @@
 
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
-| `insert-heatset` | insert_knurled | Вставка под вплавление |  | Наружный диаметр | 3e63a3c | нет | переименовано |  |
+| `insert-heatset` | insert_knurled | Вставка под вплавление |  | Наружный диаметр | 9f34dd0 | нет | переименовано |  |
 
 ## nuts
 
@@ -20,12 +20,12 @@
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
 | `din-6923` | nut_hex_flange | DIN 6923 · Гайка |  | fasten.it/Norms/Norm/DIN_6923 | fc1968b | нет | оставить |  |
-| `din-439` | nut_hex | DIN 439 · Гайка |  | boltport.com/standards/din-439 | 3e63a3c | нет | оставить |  |
-| `din-934` | nut_hex | DIN 934 · Гайка |  | boltport.com/standards/din-934 | 3e63a3c | нет | оставить |  |
-| `din-1587` | nut_nyloc | DIN 1587 · Гайка |  | boltport.com/standards/din-1587 | 3e63a3c | нет | оставить |  |
-| `din-985` | nut_nyloc | DIN 985 · Гайка |  | boltport.com/standards/din-985 | 3e63a3c | нет | оставить |  |
-| `din-986` | nut_nyloc | DIN 986 · Гайка |  | boltport.com/standards/din-986 | 3e63a3c | нет | оставить |  |
-| `din-557` | nut_square | DIN 557 · Гайка |  | boltport.com/standards/din-557 | 3e63a3c | нет | оставить |  |
+| `din-439` | nut_hex | DIN 439 · Гайка |  | boltport.com/standards/din-439 | cd64ec4 | нет | оставить |  |
+| `din-934` | nut_hex | DIN 934 · Гайка |  | boltport.com/standards/din-934 | 0cd3130 | нет | оставить |  |
+| `din-1587` | nut_nyloc | DIN 1587 · Гайка |  | boltport.com/standards/din-1587 | 9f34dd0 | нет | оставить |  |
+| `din-985` | nut_nyloc | DIN 985 · Гайка |  | boltport.com/standards/din-985 | cd64ec4 | нет | оставить |  |
+| `din-986` | nut_nyloc | DIN 986 · Гайка |  | boltport.com/standards/din-986 | 9f34dd0 | нет | оставить |  |
+| `din-557` | nut_square | DIN 557 · Гайка |  | boltport.com/standards/din-557 | 9f34dd0 | нет | оставить |  |
 | `din-315` | wing_nut | DIN 315 · Гайка |  | fasten.it/Norms/Norm/DIN_315 | fc1968b | нет | оставить |  |
 
 ## other
@@ -34,8 +34,8 @@
 
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
-| `standoff-hex-ff` | standoff_hex | Стойка гайка-гайка |  | Würth Elektronik WA-SSTIE | 3e63a3c | нет | переименовано |  |
-| `standoff-hex-mf` | standoff_hex | Стойка болт-гайка |  | Würth Elektronik WA-SSTIE | 3e63a3c | нет | переименовано |  |
+| `standoff-hex-ff` | standoff_hex | Стойка гайка-гайка |  | Würth Elektronik WA-SSTIE | 9f34dd0 | нет | переименовано |  |
+| `standoff-hex-mf` | standoff_hex | Стойка болт-гайка |  | Würth Elektronik WA-SSTIE | 9f34dd0 | нет | переименовано |  |
 
 ## pins
 
@@ -44,11 +44,11 @@
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
 | `din-1481` | pin_spring | DIN 1481 · Штифт |  | ISO 8752 | fc1968b | нет | оставить |  |
-| `iso-2338` | pin_dowel | ISO 2338 · Штифт |  | boltport.com/standards/iso-2338 | 3e63a3c | нет | оставить |  |
+| `iso-2338` | pin_dowel | ISO 2338 · Штифт |  | boltport.com/standards/iso-2338 | 00052f2 | нет | оставить |  |
 | `iso-2339` | pin_taper | ISO 2339 · Штифт |  | ISO 2339 | fc1968b | нет | оставить |  |
-| `iso-8734` | pin_dowel | ISO 8734 · Штифт |  | boltport.com/standards/iso-8734 | 3e63a3c | нет | оставить |  |
-| `din-471` | circlip_ext | DIN 471 · Кольцо |  | boltport.com/standards/din-471 | 3e63a3c | нет | форма исправлена | добавлены проушины с отверстиями |
-| `din-472` | circlip_int | DIN 472 · Кольцо |  | boltport.com/standards/din-472 | 3e63a3c | нет | форма исправлена | добавлены проушины с отверстиями |
+| `iso-8734` | pin_dowel | ISO 8734 · Штифт |  | boltport.com/standards/iso-8734 | 9f34dd0 | нет | оставить |  |
+| `din-471` | circlip_ext | DIN 471 · Кольцо |  | boltport.com/standards/din-471 | 9f34dd0 | нет | форма исправлена | добавлены проушины с отверстиями |
+| `din-472` | circlip_int | DIN 472 · Кольцо |  | boltport.com/standards/din-472 | 9f34dd0 | нет | форма исправлена | добавлены проушины с отверстиями |
 
 ## pneumatics
 
@@ -116,8 +116,8 @@
 
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
-| `angle-alu` | angle_profile | Уголок алюминиевый (L) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | спорно | это отрезок L-профиля, а не уголок-соединитель; оставить в «Уголках»? |
-| `bracket-sheet-20` | angle_bracket | Уголок из листа 20, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
+| `angle-alu` | angle_profile | Уголок алюминиевый (L) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | спорно | это отрезок L-профиля, а не уголок-соединитель; оставить в «Уголках»? |
+| `bracket-sheet-20` | angle_bracket | Уголок из листа 20, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
 | `bracket-sheet-30` | angle_bracket | Уголок из листа 30, паз 8 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_30/ugolok_30kh30l_e13/) | fa1f404 | нет | переименовано |  |
 | `bracket-sheet-40` | angle_bracket | Уголок из листа 40, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_40/ugolok_40kh40l_e18/) | fa1f404 | нет | переименовано |  |
 | `bracket-sheet-60` | angle_bracket | Уголок из листа 60, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_60/ugolok_60kh60l_paz_10_c24/) | fa1f404 | нет | переименовано |  |
@@ -127,29 +127,29 @@
 | `rsi-2033-slot-angle` | angle_rsi_slot | Уголок внутр., паз 10 · РСИ 2033 | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/corner/2033.pdf) | fa57673 | нет | переименовано |  |
 | `rsi-inner-flat-angle` | angle_rsi_flat | Уголок плоский, паз 8 · РСИ | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/vnutrennie-uglovye-soediniteli/325.1200A.01.pdf) | 6767335 | нет | переименовано |  |
 | `ldo-gt2-toothed-idler` | pulley_gt2 | Ролик натяжной GT2 · LDO | LDO | [ссылка](https://ooznest.co.uk/wp-content/uploads/2020/02/2GT-Toothed-Idler-20-Tooth-5mm-Bore-6mm-Belt-Drawing.pdf) | 10e4c12 | нет | переименовано |  |
-| `lead-screw` | lead_screw | Винт ходовой Tr | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `pulley-gt2` | pulley_gt2 | Шкив GT2 (шаг 2 мм) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-15` | tslot_profile | Профиль серии 15 (паз 3) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-20` | tslot_profile | Профиль серии 20 (паз 6) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-20v` | tslot_profile | Профиль 20 V-паз (паз 6) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-30` | tslot_profile | Профиль серии 30 (паз 8) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-40` | tslot_profile | Профиль серии 40 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-45` | tslot_profile | Профиль серии 45 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `profile-50` | tslot_profile | Профиль серии 50 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `leveling-foot` | leveling_foot | Опора регулируемая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `plate-g` | plate_poly | Пластина Г-образная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `plate-straight` | plate_poly | Пластина прямая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `plate-t` | plate_poly | Пластина Т-образная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `plate-u` | plate_poly | Пластина под углом | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `plate-x` | plate_poly | Пластина крестовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `roller-plain` | roller_wheel | Ролик гладкий, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `roller-v` | roller_wheel | Ролик V-образный, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `plate-nut2` | plate_nut2 | Т-гайка плоская двойная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `romb-nut` | romb_nut | Ромб-гайка, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `romb-sukhar` | romb_nut | Ромб-сухарь, паз 6 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `t-bolt` | t_bolt | Болт Т-образный, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
-| `t-nut-profile` | t_nut | Т-гайка брусок, паз 6 и 8 | McMaster-Carr | McMaster-Carr 94750A588 | 3e63a3c | нет | спорно | прямоугольный брусок по McMaster, не СОБЕРИЗАВОД; убрать или оставить? |
-| `tnut-slot` | hammer_nut | Т-гайка молоток | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 3e63a3c | нет | переименовано |  |
+| `lead-screw` | lead_screw | Винт ходовой Tr | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0775060 | нет | переименовано |  |
+| `pulley-gt2` | pulley_gt2 | Шкив GT2 (шаг 2 мм) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0775060 | нет | переименовано |  |
+| `profile-15` | tslot_profile | Профиль серии 15 (паз 3) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-20` | tslot_profile | Профиль серии 20 (паз 6) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-20v` | tslot_profile | Профиль 20 V-паз (паз 6) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-30` | tslot_profile | Профиль серии 30 (паз 8) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-40` | tslot_profile | Профиль серии 40 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-45` | tslot_profile | Профиль серии 45 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-50` | tslot_profile | Профиль серии 50 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `leveling-foot` | leveling_foot | Опора регулируемая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `plate-g` | plate_poly | Пластина Г-образная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `plate-straight` | plate_poly | Пластина прямая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `plate-t` | plate_poly | Пластина Т-образная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `plate-u` | plate_poly | Пластина под углом | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `plate-x` | plate_poly | Пластина крестовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `roller-plain` | roller_wheel | Ролик гладкий, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0298ebf | нет | переименовано |  |
+| `roller-v` | roller_wheel | Ролик V-образный, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0298ebf | нет | переименовано |  |
+| `plate-nut2` | plate_nut2 | Т-гайка плоская двойная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
+| `romb-nut` | romb_nut | Ромб-гайка, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
+| `romb-sukhar` | romb_nut | Ромб-сухарь, паз 6 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
+| `t-bolt` | t_bolt | Болт Т-образный, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
+| `t-nut-profile` | t_nut | Т-гайка брусок, паз 6 и 8 | McMaster-Carr | McMaster-Carr 94750A588 | 9f34dd0 | нет | спорно | прямоугольный брусок по McMaster, не СОБЕРИЗАВОД; убрать или оставить? |
+| `tnut-slot` | hammer_nut | Т-гайка молоток | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 
 ## screws
 
@@ -158,23 +158,23 @@
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
 | `din-6921` | hex_flange_bolt | DIN 6921 · Болт |  | fasten.it/Norms/Norm/DIN_6921 | fc1968b | нет | оставить |  |
-| `din-931` | hex_bolt | DIN 931 · Болт |  | boltport.com/standards/din-931 | 3e63a3c | нет | оставить |  |
-| `din-933` | hex_bolt | DIN 933 · Болт |  | boltport.com/standards/din-933 | 3e63a3c | нет | оставить |  |
-| `din-960` | hex_bolt | DIN 960 · Болт |  | Размеры головки и длин как у DIN 931 | 3e63a3c | нет | оставить |  |
-| `din-961` | hex_bolt | DIN 961 · Болт |  | Размеры головки и длин как у DIN 933 | 3e63a3c | нет | оставить |  |
-| `din-6912` | cap_screw | DIN 6912 · Винт |  | boltport.com/standards/din-6912 | 3e63a3c | нет | оставить |  |
-| `din-7984` | cap_screw | DIN 7984 · Винт |  | boltport.com/standards/din-7984 | 3e63a3c | нет | оставить |  |
-| `din-7991` | csk_screw | DIN 7991 · Винт |  | fasteners.eu/standards/din/7991 | 3e63a3c | нет | оставить |  |
-| `din-912` | cap_screw | DIN 912 · Винт |  | Размеры dk, k, s, t, b | 3e63a3c | нет | оставить |  |
-| `iso-7380-1` | button_screw | ISO 7380-1 · Винт |  | boltport.com/standards/iso-7380 | 3e63a3c | нет | оставить |  |
-| `iso-7380-2` | flange_button_screw | ISO 7380-2 · Винт |  | fasteners.eu/standards/ISO/7380-FL | 3e63a3c | нет | оставить |  |
-| `din-913` | set_screw | DIN 913 · Винт |  | boltport.com/standards/din-913 | 3e63a3c | нет | оставить |  |
-| `din-914` | set_screw | DIN 914 · Винт |  | boltport.com/standards/din-914 | 3e63a3c | нет | оставить |  |
-| `din-916` | set_screw | DIN 916 · Винт |  | boltport.com/standards/din-916 | 3e63a3c | нет | оставить |  |
-| `din-7985` | cyl_slot_screw | DIN 7985 · Винт |  | boltport.com/standards/din-7985 | 3e63a3c | нет | оставить |  |
-| `din-84` | cyl_slot_screw | DIN 84 · Винт |  | boltport.com/standards/din-84 | 3e63a3c | нет | оставить |  |
-| `din-963` | csk_slot_screw | DIN 963 · Винт |  | boltport.com/standards/din-963 | 3e63a3c | нет | оставить |  |
-| `din-965` | csk_slot_screw | DIN 965 · Винт |  | boltport.com/standards/din-965 | 3e63a3c | нет | оставить |  |
+| `din-931` | hex_bolt | DIN 931 · Болт |  | boltport.com/standards/din-931 | cd64ec4 | нет | оставить |  |
+| `din-933` | hex_bolt | DIN 933 · Болт |  | boltport.com/standards/din-933 | cd64ec4 | нет | оставить |  |
+| `din-960` | hex_bolt | DIN 960 · Болт |  | Размеры головки и длин как у DIN 931 | 9f34dd0 | нет | оставить |  |
+| `din-961` | hex_bolt | DIN 961 · Болт |  | Размеры головки и длин как у DIN 933 | 9f34dd0 | нет | оставить |  |
+| `din-6912` | cap_screw | DIN 6912 · Винт |  | boltport.com/standards/din-6912 | 9f34dd0 | нет | оставить |  |
+| `din-7984` | cap_screw | DIN 7984 · Винт |  | boltport.com/standards/din-7984 | 00052f2 | нет | оставить |  |
+| `din-7991` | csk_screw | DIN 7991 · Винт |  | fasteners.eu/standards/din/7991 | 0cd3130 | нет | оставить |  |
+| `din-912` | cap_screw | DIN 912 · Винт |  | Размеры dk, k, s, t, b | 0cd3130 | нет | оставить |  |
+| `iso-7380-1` | button_screw | ISO 7380-1 · Винт |  | boltport.com/standards/iso-7380 | 0cd3130 | нет | оставить |  |
+| `iso-7380-2` | flange_button_screw | ISO 7380-2 · Винт |  | fasteners.eu/standards/ISO/7380-FL | 0cd3130 | нет | оставить |  |
+| `din-913` | set_screw | DIN 913 · Винт |  | boltport.com/standards/din-913 | 00052f2 | нет | оставить |  |
+| `din-914` | set_screw | DIN 914 · Винт |  | boltport.com/standards/din-914 | 00052f2 | нет | оставить |  |
+| `din-916` | set_screw | DIN 916 · Винт |  | boltport.com/standards/din-916 | 00052f2 | нет | оставить |  |
+| `din-7985` | cyl_slot_screw | DIN 7985 · Винт |  | boltport.com/standards/din-7985 | 9f34dd0 | нет | оставить |  |
+| `din-84` | cyl_slot_screw | DIN 84 · Винт |  | boltport.com/standards/din-84 | 9f34dd0 | нет | оставить |  |
+| `din-963` | csk_slot_screw | DIN 963 · Винт |  | boltport.com/standards/din-963 | 9f34dd0 | нет | оставить |  |
+| `din-965` | csk_slot_screw | DIN 965 · Винт |  | boltport.com/standards/din-965 | 9f34dd0 | нет | оставить |  |
 | `din-580` | eye_bolt | DIN 580 · Рым-болт |  | fasten.it/Norms/Norm/DIN_580 | fc1968b | нет | оставить |  |
 | `din-603` | carriage_bolt | DIN 603 · Болт |  | fasteners.eu/standards/DIN/603/ | fc1968b | нет | оставить |  |
 | `din-976` | stud | DIN 976-1 · Шпилька |  | fasten.it/Norms/Norm/DIN_976-1 | fc1968b | нет | оставить |  |
@@ -217,13 +217,13 @@
 
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
-| `din-125-a` | washer_flat | DIN 125 A · Шайба |  | boltport.com/standards/din-125-a | 3e63a3c | нет | оставить |  |
-| `din-125-b` | washer_flat | DIN 125 B · Шайба |  | boltport.com/standards/din-125-b | 3e63a3c | нет | оставить |  |
-| `din-433` | washer_flat | DIN 433 · Шайба |  | boltport.com/standards/din-433 | 3e63a3c | нет | оставить |  |
-| `din-9021` | washer_flat | DIN 9021 · Шайба |  | boltport.com/standards/din-9021. Заголов | 3e63a3c | нет | оставить |  |
-| `din-127-b` | washer_spring | DIN 127 B · Шайба |  | boltport.com/standards/din-127-b | 3e63a3c | нет | оставить |  |
-| `din-6797` | washer_tooth_ext | DIN 6797 · Шайба |  | boltport.com/standards/din-6797 | 3e63a3c | нет | форма исправлена | добавлены зубья (условные) |
+| `din-125-a` | washer_flat | DIN 125 A · Шайба |  | boltport.com/standards/din-125-a | 0cd3130 | нет | оставить |  |
+| `din-125-b` | washer_flat | DIN 125 B · Шайба |  | boltport.com/standards/din-125-b | 9f34dd0 | нет | оставить |  |
+| `din-433` | washer_flat | DIN 433 · Шайба |  | boltport.com/standards/din-433 | 9f34dd0 | нет | оставить |  |
+| `din-9021` | washer_flat | DIN 9021 · Шайба |  | boltport.com/standards/din-9021. Заголов | cd64ec4 | нет | оставить |  |
+| `din-127-b` | washer_spring | DIN 127 B · Шайба |  | boltport.com/standards/din-127-b | 0cd3130 | нет | оставить |  |
+| `din-6797` | washer_tooth_ext | DIN 6797 · Шайба |  | boltport.com/standards/din-6797 | 9f34dd0 | нет | форма исправлена | добавлены зубья (условные) |
 | `din-6798-a` | washer_tooth_ser | DIN 6798 A · Шайба |  | fasten.it/Norms/Norm/DIN_6798 | fc1968b | нет | форма исправлена | добавлены зубья (условные) |
 | `din-6798-j` | washer_tooth_int | DIN 6798 J · Шайба |  | fasten.it/Norms/Norm/DIN_6798 | fc1968b | нет | форма исправлена | добавлены зубья (условные) |
-| `din-7980` | washer_spring | DIN 7980 · Шайба |  | boltport.com/standards/din-7980 | 3e63a3c | нет | оставить |  |
+| `din-7980` | washer_spring | DIN 7980 · Шайба |  | boltport.com/standards/din-7980 | 9f34dd0 | нет | оставить |  |
 | `din-93` | washer_tab | DIN 93 · Шайба |  | fasten.it/Norms/Norm/DIN_93 | fc1968b | нет | оставить |  |
