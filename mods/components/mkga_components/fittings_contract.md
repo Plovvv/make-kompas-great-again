@@ -130,6 +130,14 @@ x = L (до 06.12.2026 вертикальное гнездо ошибочно у
 справа, дальше хвост с каналом c. `fit_manifold_male` (PKD): шестигранник s × hk и резьба th × tl.
 `fit_manifold_plug` (PKJ): штекер D3 × E3, середина блока на x = −E1, левый торец на x = −E2.
 
+## Быстроразъёмы (`shape_coupler.py`, 0.21.8)
+
+Ось OY, резьба снизу, сторона соединения сверху; только тела вращения и шестигранник, объём точный.
+`coupler_plug_male` (`th, tl, s, hk, dn, ln, c`), `coupler_plug_female` (`dh, fl, s, hk, dn, ln, c`): шестигранник,
+носик ø dn длиной ln с канавкой и фаской (условно), проход c. `coupler_socket_male` и `coupler_socket_female`
+(ещё `D, dm, ls, L`): шестигранник, шейка dm, муфта D длиной ls с канавкой, гнездо dn × ln под носик.
+Подпапка `coupler` («Быстроразъёмы»), `full_name` начинается с «Быстроразъём».
+
 ## Данные
 
 Файл на серию производителя и тип: `data/standards/<maker>-<series>-<type>.json`, `category: "pneumatics"`,
