@@ -1,0 +1,63 @@
+"""Компоновка листа чертежа (A29): без КОМПАС."""
+
+import itertools
+import unittest
+
+from mkga.core import drawing_layout as dl
+
+
+class DrawingLayoutTest(unittest.TestCase):
+    SIZES = {"front": (80, 40), "top": (80, 60), "left": (60, 40), "iso": (110, 90)}
+
+    def assert_fits(self, result):
+        x0, y0, x1, y1 = dl.frame(result.sheet_format)
+        title = dl.title_block(result.sheet_format)
+        for box in result.boxes.values():
+            self.assertTrue(x0 <= box.x and box.x + box.w <= x1 and y0 <= box.y and box.y + box.h <= y1, box)
+            self.assertFalse(dl._overlap(box, title, 0), box)
+        for a, b in itertools.combinations(result.boxes.values(), 2):
+            self.assertFalse(dl._overlap(a, b, 0), (a, b))
+
+    def test_sizes_from_tiny_to_huge_fit_without_overlap(self):
+        for factor in (0.02, 0.3, 1, 4, 40):
+            for sheet in ("A4", "A3", "A1"):
+                sizes = {k: (w * factor, h * factor) for k, (w, h) in self.SIZES.items()}
+                with self.subTest(factor=factor, sheet=sheet):
+                    result = dl.layout(sizes, sheet)
+                    self.assertIn(result.scale, dl.SCALES)
+                    self.assert_fits(result)
+
+    def test_largest_scale_is_chosen(self):
+        result = dl.layout(self.SIZES, "A3")
+        bigger = [s for s in dl.SCALES if s > result.scale]
+        for scale in bigger:
+            with self.assertRaises(dl.LayoutError):
+                dl.layout(self.SIZES, "A3", scale)
+
+    def test_views_are_aligned(self):
+        boxes = dl.layout(self.SIZES, "A3").boxes
+        self.assertAlmostEqual(boxes["front"].center[0], boxes["top"].center[0])
+        self.assertAlmostEqual(boxes["front"].center[1], boxes["left"].center[1])
+        self.assertLess(boxes["top"].y, boxes["front"].y)
+        self.assertGreater(boxes["left"].x, boxes["front"].x)
+
+    def test_errors(self):
+        with self.assertRaises(dl.LayoutError):
+            dl.layout({"top": (1, 1)})
+        with self.assertRaises(dl.LayoutError):
+            dl.layout({"front": (0, 1)})
+        with self.assertRaises(dl.LayoutError):
+            dl.layout(self.SIZES, "A5")
+
+    def test_scale_labels(self):
+        self.assertEqual(dl.scale_label(1 / 2.5), "1:2,5")
+        self.assertEqual(dl.scale_label(2.0), "2:1")
+        self.assertEqual(dl.scale_label(1.0), "1:1")
+        for scale in dl.SCALES:
+            self.assertEqual(dl.parse_scale(dl.scale_label(scale)), scale)
+        with self.assertRaises(dl.LayoutError):
+            dl.parse_scale("1:3")
+
+
+if __name__ == "__main__":
+    unittest.main()

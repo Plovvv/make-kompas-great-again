@@ -1,0 +1,151 @@
+"""Компоновка листа чертежа по ЕСКД: форматы, масштабы и расстановка видов. Без КОМПАС.
+
+Размеры видов приходят в миллиметрах МОДЕЛИ (вид в масштабе 1:1), результат в миллиметрах ЛИСТА: начало в левом
+нижнем углу листа, ось Y вверх. Расположение видов по ГОСТ 2.305 (метод первого угла): главный вид, под ним вид
+сверху, справа от него вид слева; изометрия на свободном месте над основной надписью.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Mapping
+
+# ГОСТ 2.301: размеры листа. A4 только книжный (основная надпись вдоль короткой стороны), остальные альбомные.
+FORMATS = {"A4": (210.0, 297.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0), "A1": (841.0, 594.0),
+           "A0": (1189.0, 841.0)}
+
+# ГОСТ 2.302: масштабы увеличения, натуральный и уменьшения, от крупного к мелкому.
+SCALES = (100.0, 50.0, 40.0, 20.0, 10.0, 5.0, 4.0, 2.5, 2.0, 1.0,
+          1 / 2, 1 / 2.5, 1 / 4, 1 / 5, 1 / 10, 1 / 15, 1 / 20, 1 / 25, 1 / 40, 1 / 50, 1 / 75, 1 / 100,
+          1 / 200, 1 / 400, 1 / 500, 1 / 800, 1 / 1000)
+
+MARGIN_LEFT, MARGIN = 20.0, 5.0      # рамка по ГОСТ 2.104
+TITLE_W, TITLE_H = 185.0, 55.0       # основная надпись, форма 1
+DIM_GAP = 18.0                       # поле вокруг вида под размерные линии
+FRAME_GAP = 5.0                      # отступ от рамки
+
+VIEW_NAMES = ("front", "top", "left", "iso")
+
+
+class LayoutError(ValueError):
+    """Виды не помещаются на листе; текст для человека и модели."""
+
+
+def scale_label(scale: float) -> str:
+    """0.4 -> «1:2,5», 2 -> «2:1»."""
+    def num(x: float) -> str:
+        return f"{round(x, 3):g}".replace(".", ",")
+    return f"{num(scale)}:1" if scale >= 1 else f"1:{num(1 / scale)}"
+
+
+def parse_scale(text: str) -> float:
+    """«1:2,5» -> 0.4. Только масштабы ГОСТ 2.302."""
+    try:
+        a, b = str(text).replace(",", ".").split(":")
+        value = float(a) / float(b)
+    except (ValueError, ZeroDivisionError):
+        raise LayoutError(f"масштаб «{text}» не распознан: нужен вид «1:2» или «2:1»") from None
+    for scale in SCALES:
+        if abs(scale - value) <= 1e-9 * scale:
+            return scale
+    raise LayoutError(f"масштаба {text} нет в ряду ГОСТ 2.302")
+
+
+@dataclass(frozen=True)
+class Box:
+    """Прямоугольник вида на листе (без поля под размеры)."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return self.x + self.w / 2, self.y + self.h / 2
+
+
+@dataclass(frozen=True)
+class Layout:
+    sheet_format: str
+    scale: float
+    boxes: Mapping[str, Box]
+
+
+def frame(sheet_format: str) -> tuple[float, float, float, float]:
+    """Внутренняя рамка листа (x0, y0, x1, y1)."""
+    width, height = FORMATS[sheet_format]
+    return MARGIN_LEFT, MARGIN, width - MARGIN, height - MARGIN
+
+
+def title_block(sheet_format: str) -> Box:
+    _x0, y0, x1, _y1 = frame(sheet_format)
+    return Box(x1 - TITLE_W, y0, TITLE_W, TITLE_H)
+
+
+def _overlap(a: Box, b: Box, gap: float) -> bool:
+    return a.x < b.x + b.w + gap and b.x < a.x + a.w + gap and a.y < b.y + b.h + gap and b.y < a.y + a.h + gap
+
+
+def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float) -> dict[str, Box] | None:
+    x0, y0, x1, y1 = frame(sheet_format)
+    x0, y0, x1, y1 = x0 + FRAME_GAP, y0 + FRAME_GAP, x1 - FRAME_GAP, y1 - FRAME_GAP
+    size = {name: (w * scale, h * scale) for name, (w, h) in sizes.items()}
+    boxes: dict[str, Box] = {}
+
+    front_w, front_h = size["front"]
+    top_w, top_h = size.get("top", (0.0, 0.0))
+    left_w, left_h = size.get("left", (0.0, 0.0))
+    column_w = max(front_w, top_w)
+    row_h = max(front_h, left_h)
+    front_x = x0 + DIM_GAP + (column_w - front_w) / 2
+    front_y = y1 - DIM_GAP - row_h + (row_h - front_h) / 2
+    boxes["front"] = Box(front_x, front_y, front_w, front_h)
+    if "top" in size:
+        boxes["top"] = Box(front_x + (front_w - top_w) / 2, y1 - DIM_GAP - row_h - 2 * DIM_GAP - top_h, top_w, top_h)
+    if "left" in size:
+        boxes["left"] = Box(x0 + DIM_GAP + column_w + 2 * DIM_GAP, front_y + (front_h - left_h) / 2, left_w, left_h)
+
+    title = title_block(sheet_format)
+    for box in boxes.values():
+        if box.x < x0 or box.y < y0 or box.x + box.w > x1 or box.y + box.h > y1 or _overlap(box, title, FRAME_GAP):
+            return None
+
+    if "iso" in size:
+        w, h = size["iso"]
+        step = 5.0
+        y = title.y + title.h + FRAME_GAP
+        spot = None
+        # ищем свободное место справа налево, снизу вверх (ближе к основной надписи)
+        while spot is None and y + h <= y1:
+            x = x1 - w
+            while x >= x0:
+                candidate = Box(x, y, w, h)
+                if not any(_overlap(candidate, other, DIM_GAP) for other in boxes.values()):
+                    spot = candidate
+                    break
+                x -= step
+            y += step
+        if spot is None:
+            return None
+        boxes["iso"] = spot
+    return boxes
+
+
+def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", scale: float | None = None) -> Layout:
+    """Расставить виды. `sizes`: имя вида (см. VIEW_NAMES) -> (ширина, высота) при 1:1; «front» обязателен.
+
+    Без `scale` берётся самый крупный масштаб ГОСТ, при котором всё помещается без наложений.
+    """
+    if sheet_format not in FORMATS:
+        raise LayoutError(f"формата {sheet_format} нет: есть {', '.join(FORMATS)}")
+    if "front" not in sizes or any(name not in VIEW_NAMES for name in sizes):
+        raise LayoutError("виды: обязателен front, допустимы " + ", ".join(VIEW_NAMES))
+    if any(w <= 0 or h <= 0 for w, h in sizes.values()):
+        raise LayoutError("у вида нулевой размер: деталь пустая или вид не построился")
+    for candidate in ((scale,) if scale else SCALES):
+        boxes = _place(sheet_format, sizes, candidate)
+        if boxes is not None:
+            return Layout(sheet_format, candidate, boxes)
+    what = f"в масштабе {scale_label(scale)}" if scale else "ни в одном масштабе"
+    raise LayoutError(f"виды не помещаются на {sheet_format} {what}: возьмите больший формат или меньше видов")
