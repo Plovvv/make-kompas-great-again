@@ -96,7 +96,8 @@ class LiveBallscrewTests(unittest.TestCase):
                 names = std.names(size, None)
                 self.assertEqual(r.path.name, f"{names.file_stem}.m3d")
                 self.assertEqual(r.title, names.title)
-                self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
+                # масса КОМПАС неточна на скрещивающихся отверстиях, допуск берётся у формы
+                self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * std.shape_obj.volume_tol)
         self.check_saved(results[0])
 
 
