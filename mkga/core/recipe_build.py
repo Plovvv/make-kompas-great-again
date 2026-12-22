@@ -92,7 +92,7 @@ def build(recipe: dict, kompas) -> BuildResult:
 
 # --- операции рецепта ---------------------------------------------------------------------------------
 
-def _execute(part: Part, data: Mapping) -> None:
+def _execute(part: Part, data: Mapping) -> dict[str, list]:
     """Выполнить операции по порядку, затем свойства (поля уже проверены и вычислены `evaluate`)."""
     sketches: dict[str, Any] = {}      # id эскиза -> построенный эскиз (выдавливание ссылается на него)
     features: dict[str, list] = {}     # id операции -> элементы дерева (для массивов и зеркала)
@@ -111,6 +111,7 @@ def _execute(part: Part, data: Mapping) -> None:
             _set_props(part, data["props"])
         except Exception as exc:
             raise RecipeError(f"props: {_text_of(exc)}") from exc
+    return features
 
 
 def _op_sketch(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
@@ -152,7 +153,7 @@ def _op_thread(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
 def _op_fillet(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
     """Скругление выбранных рёбер (селектор уже вычислен `evaluate`)."""
     try:
-        part.fillet(select_edges(part.edges(), op["edges"]), op["radius"])
+        return part.fillet(select_edges(part.edges(), op["edges"]), op["radius"])
     except EdgeSelectError as exc:
         raise RecipeError(fix_hint(str(exc), "edge_selection")) from exc
     except ModelError as exc:
@@ -162,7 +163,7 @@ def _op_fillet(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
 def _op_chamfer(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
     """Фаска по катетам distance и необязательному distance2 на выбранных рёбрах."""
     try:
-        part.chamfer(select_edges(part.edges(), op["edges"]), op["distance"], op.get("distance2"))
+        return part.chamfer(select_edges(part.edges(), op["edges"]), op["distance"], op.get("distance2"))
     except EdgeSelectError as exc:
         raise RecipeError(fix_hint(str(exc), "edge_selection")) from exc
     except ModelError as exc:

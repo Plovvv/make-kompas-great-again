@@ -243,18 +243,30 @@ class ConfirmWindow:
         self.note_text.configure(state="disabled")
 
     def _build_image(self, parent: tk.Misc) -> None:
+        """Картинка результата; при правке готовой детали две: «Было» над «Станет»."""
         t = self.theme
-        try:
-            photo = tk.PhotoImage(master=self.root, data=self.proposal["image_png_base64"])
-        except tk.TclError:  # битая картинка не должна мешать подтверждению
+        before = self.proposal.get("image_before_png_base64")
+        pairs = [("Было", before), ("Станет", self.proposal["image_png_base64"])] if before else \
+            [("", self.proposal["image_png_base64"])]
+        photos = []
+        for caption, data in pairs:
+            try:
+                photo = tk.PhotoImage(master=self.root, data=data)
+            except tk.TclError:  # битая картинка не должна мешать подтверждению
+                continue
+            factor = subsample_factor(photo.width(), photo.height(), t.px(IMAGE_MAX // len(pairs)))
+            if factor > 1:
+                photo = photo.subsample(factor, factor)
+            photos.append((caption, photo))
+        if not photos:
             return
-        factor = subsample_factor(photo.width(), photo.height(), t.px(IMAGE_MAX))
-        if factor > 1:
-            photo = photo.subsample(factor, factor)
-        self.theme.images.append(photo)
         card = t.card(parent)
         card.grid(row=0, column=1, sticky="n", padx=(t.pad, 0))
-        ttk.Label(card, image=photo, style="Card.TLabel").pack()
+        for caption, photo in photos:
+            self.theme.images.append(photo)
+            if caption:
+                ttk.Label(card, text=caption, style="Card.Heading.TLabel").pack(anchor="w")
+            ttk.Label(card, image=photo, style="Card.TLabel").pack()
 
     def _build_footer(self, parent: tk.Misc) -> None:
         t = self.theme

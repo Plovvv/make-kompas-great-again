@@ -125,7 +125,7 @@ def part_params_set(env: ToolEnv, arguments: dict) -> ToolResult:
         return error_result(problem)
     if api5.is_open(kompas, path):
         return error_result(f"Файл {path.name} открыт в КОМПАС: сохраните и закройте его, потом повторите "
-                            "(открытый документ MKGA не правит, чтобы не потерять ваши несохранённые изменения)")
+                            "(открытую деталь правьте инструментом model_edit_apply)")
 
     before = path.stat()
     work = _temp_dir(env)

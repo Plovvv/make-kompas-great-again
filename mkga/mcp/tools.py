@@ -209,6 +209,8 @@ def all_tools(read_only: bool = False) -> list[Tool]:
         tools += list(assembly_tools.TOOLS)
         from . import param_tools             # размеры готовых деталей (в том числе из библиотек КОМПАС)
         tools += list(param_tools.TOOLS)
+        from . import edit_tools              # правка открытой детали (A26)
+        tools += list(edit_tools.TOOLS)
     try:
         from . import vcs_tools
     except ImportError:  # A07 ещё не подключена
