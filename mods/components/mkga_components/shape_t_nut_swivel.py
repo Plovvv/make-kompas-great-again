@@ -128,9 +128,12 @@ def draw_t_nut_swivel(dims: Mapping[str, float], length: float | None = None):
     return _finish(prims, [front, plan], (("Вид сбоку", "слева"), ("Вид сверху", "справа")))
 
 
+# Масса КОМПАС завышена на 0,1-0,7 мм3 на гайке: цилиндрические скругления, срезанные наклонной плоскостью скоса.
+# Модель верна: плоские грани совпадают с расчётом до 1e-7, объём совпал при обоих порядках построения, а расчёт
+# сверен сеткой. Наблюдалось до 1,3e-3, поэтому допуск по объёму 2e-3.
 SHAPES: dict[str, Shape] = {
     "t_nut_swivel": Shape("t_nut_swivel", "Т-гайка поворотная для профиля", KEYS, False, "internal",
-                          _check, _volume, _build),
+                          _check, _volume, _build, volume_tol=2e-3),
 }
 
 DRAWERS: dict = {"t_nut_swivel": draw_t_nut_swivel}
