@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -275,8 +276,8 @@ def model_edit_apply(env: ToolEnv, arguments: dict) -> ToolResult:
     lines.append(f"Файл записан: {path}")
     if doc is not None:
         lines.append("Деталь в КОМПАС уже изменена и сохранена.")
-        lines.append(f"Откат: хаб MKGA → «История изменений» или `mkga undo {session_id}`, потом закройте деталь "
-                     "в КОМПАС без сохранения и откройте снова.")
+        lines.append(f"Откат: сначала закройте деталь в КОМПАС (открытый файл Windows не даст заменить), потом "
+                     f"хаб MKGA → «История изменений» или `mkga undo {session_id}`.")
     else:
         lines.append(f"Откат: хаб MKGA → «История изменений» или команда `mkga undo {session_id}`.")
     if snapshot_note:
@@ -309,13 +310,19 @@ def _write_open(kompas, session, doc, path: Path, prepared: dict, expected: mode
         kompas.save_as(session, doc, path)
         session.commit()
     except _Refused:
-        session.rollback()
+        _rollback(session)
         raise
     except BaseException as e:
-        session.rollback()
+        _rollback(session)
         if isinstance(e, (RecipeError, KompasError, SafeIOError, OSError)):
             raise _Refused(f"Не удалось изменить открытую деталь: {e}. {dirty}") from e
         raise
+
+
+def _rollback(session) -> None:
+    """Откат после неудачи; открытый в КОМПАС файл может не дать себя заменить, исходную ошибку это не прячет."""
+    with contextlib.suppress(SafeIOError, OSError):
+        session.rollback()
 
 
 # --- реестр -----------------------------------------------------------------------------------------
@@ -349,7 +356,8 @@ _EDIT_PROPERTIES = {
     "params": {"type": "object", "description": "Параметры для выражений в ops, как в рецепте"},
     "props": {"type": "object", "description": "Свойства детали, как props рецепта (title, material, marking)"},
     "rename": {
-        "type": "array", "description": "Имена операций: feature это имя из дерева или id новой операции",
+        "type": "array", "description": "Имена операций: feature это имя из дерева, в том числе нового элемента (как в "
+                                          "отчёте model_edit_preview), или id новой операции, у которой есть id",
         "items": {"type": "object", "properties": {
             "feature": {"type": "string", "maxLength": 300}, "name": {"type": "string", "maxLength": 200}},
             "required": ["feature", "name"], "additionalProperties": False},

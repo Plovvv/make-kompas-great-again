@@ -356,7 +356,8 @@ MCP-клиента инструменты `modeling_guide`, `recipe_examples`, `
 четырёх новых рецептов не выполнена.
 
 Правка готовой детали (A26: `model_info`, `model_edit_preview`, `model_edit_apply`, `tests/test_model_edit.py`)
-проверена только на фейковом КОМПАСе; живая проверка на v25 не выполнена.
+проверена на фейковом КОМПАСе и на живом КОМПАС v25 (`tests/test_live_model_edit.py`, 22.12.2026); через настоящий
+MCP-клиент не проверена.
 
 Не проверено: Claude Desktop напрямую (без Claude Code), VS Code, Codex, Antigravity и Cursor как MCP-клиенты;
 создание детали через настоящий клиент; КОМПАС v24; окно подтверждения при масштабе 200%. Antigravity (09.12.2026)
