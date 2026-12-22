@@ -39,6 +39,7 @@ from ..tabs_model import (
 )
 from . import mod_icon
 from .base import WindowBase
+from ..home_model import HomeDetails
 from .home import HomePage
 from .hub_pages import HubPagesMixin, THEME_LABEL
 from .hub_update import HubUpdateMixin
@@ -1035,6 +1036,9 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             on_update=self._home_update,
             on_pin=self._home_pin,
             on_search=self._home_search,
+            on_details=self._home_details,
+            on_update_mod=lambda mod_id: self._install_row(self._home_row(mod_id)),
+            on_uninstall_mod=lambda mod_id: self._uninstall_row(self._home_row(mod_id)),
             mods_dir=self.mods_dir,
         )
         page.pack(fill="both", expand=True)
@@ -1056,14 +1060,39 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         lines = [line for line in (self.app.updates_text, home_model.mod_updates_text(self._mod_update_rows())) if line]
         page.refresh(tiles, "\n".join(lines) or None)
 
+    def _home_rows(self) -> list:
+        try:
+            return build_rows(merge_entries(self.entries, list(self._bundled.values())),
+                              list(self.app.installed.values()))
+        except Exception:  # noqa: BLE001 - панель и строка обновлений не должны ронять главную
+            return []
+
+    def _home_row(self, mod_id: str):
+        return next((r for r in self._home_rows() if r.id == mod_id), None)
+
+    def _home_details(self, mod_id: str) -> HomeDetails | None:
+        """Сведения о моде для боковой панели главной."""
+        row = self._home_row(mod_id)
+        if row is None or row.manifest is None:
+            return None
+        m = row.manifest
+        if self.kompas_version is not None:
+            compat = self._compat_text(row)
+        else:
+            versions = ", ".join(f"v{v}" for v in m.kompas_versions) or "не указано"
+            compat = f"Проверен на КОМПАС: {versions}" + self._requires_note(row)
+        update_to = (row.latest_tag or "").lstrip("vV") if row.state == UPDATE and row.entry else ""
+        return HomeDetails(mod_id=row.id, name=row.name, description=m.description,
+                           version=row.installed_version or "", author=m.author, compat=compat,
+                           update_to=update_to)
+
+    def on_kompas(self, version: tuple | None) -> None:
+        super().on_kompas(version)
+        self.refresh_home_pages()      # в панели мода: подходит ли он этому КОМПАСу
+
     def _mod_update_rows(self) -> list:
         """Установленные моды, для которых в поставке или каталоге есть версия новее (для строки на главной)."""
-        try:
-            rows = build_rows(merge_entries(self.entries, list(self._bundled.values())),
-                              list(self.app.installed.values()))
-        except Exception:  # noqa: BLE001 - строка обновлений не должна ронять главную
-            return []
-        return [r for r in rows if r.state == UPDATE and r.is_installed and r.entry is not None]
+        return [r for r in self._home_rows() if r.state == UPDATE and r.is_installed and r.entry is not None]
 
     def refresh_home_pages(self) -> None:
         for page in self._home_pages.values():
