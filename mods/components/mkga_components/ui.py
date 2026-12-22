@@ -1388,6 +1388,8 @@ class ComponentsWindow(WindowBase):
         self._update_fav_button()
         self.std_title.configure(text=f"{std.full_name} {std.number}")
         aliases = ("Аналоги: " + "; ".join(std.aliases)) if std.aliases else ""
+        if std.vendor:
+            aliases = f"Производитель: {std.vendor}" + (f"\n{aliases}" if aliases else "")
         if std.is_renamed:
             was = std.defaults
             aliases = (aliases + "\n" if aliases else "") + f"Имена изменены вами (по стандарту: «{was[1]} {was[0]}»)"

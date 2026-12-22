@@ -4,17 +4,17 @@
 
 - две зажимные ступицы (наружный диаметр D, посадки d1 сверху и d2 снизу, длиной ℓ от торцов), каждая с радиальной
   зажимной прорезью и зажимным винтом (цековка под головку + сквозное отверстие, ось вдоль Z, поперёк прорези);
-- между ступицами тонкий пакет дисков меньшего диаметра (наружный диаметр пакета (D+d3)/2) с тремя крепёжными
-  отверстиями; у однодисковой (CPDT) пакет один, у двухдисковой (CPDW) — два диска, разделённых проставкой полного
-  диаметра D.
+- между ступицами тонкие диски полного диаметра D, отделённые зазорами (распорные втулки диаметра dn);
+  у однодисковой (CPDT) диск один, у двухдисковой (CPDW) два диска и проставка между ними; три крепёжных отверстия.
 
-Все размеры, которых нет в таблице, — условные и выводятся из табличных по правилам ниже (описаны в notes):
+Все размеры, которых нет в таблице, условные и выводятся из табличных (описаны в notes):
 
-- наружный диаметр пакета дисков dp = (D + d3)/2 (пакет явно меньше корпуса);
-- толщина одного диска двухдисковой муфты td = 0.25·(L − 2·ℓ) (проставка занимает оставшуюся половину);
+- диаметр распорных втулок dn = d3 + 0,45·(D − d3);
+- средняя длина M = L − 2·ℓ: у однодисковой диск 0,22·M посередине; у двухдисковой зазоры по 0,14·M,
+  диски по 0,09·M, остальное проставка;
 - ширина зажимной прорези w = max(1 мм, D/20);
-- зажимной винт: радиус тела 0.045·D (не более 2 мм), цековка диаметром 1.8·диаметра винта;
-- крепёжные отверстия пакета: радиус 0.15·(dp − d3), три штуки, показаны сквозными (упрощённо).
+- зажимной винт: радиус тела 0,045·D (не более 2 мм), цековка диаметром 1,8 диаметра винта;
+- крепёжные отверстия: радиус 0,15·(dn − d3), три штуки, показаны сквозными (упрощённо).
 
 Объём считается точно: тело вращения профиля (теорема Паппа), прорезь — прямоугольный паз, зажимной винт —
 численная квадратура пересечения цилиндра с корпусом (< 1e-7 относительной), крепёжные отверстия — цилиндры.
@@ -35,8 +35,8 @@ SLIT_K = 1.0 / 20.0     # ширина прорези = max(SLIT_MIN, D·SLIT_K)
 SCREW_R = 0.045         # радиус тела зажимного винта, доля D (не больше 2 мм)
 CBORE_K = 1.8           # диаметр цековки под головку = CBORE_K · диаметр винта
 BOLT_N = 3              # число крепёжных отверстий пакета дисков
-BOLT_K = 0.15           # радиус крепёжного отверстия, доля толщины стенки диска (dp − d3)
-DISC_T = 0.25           # толщина одного диска двухдисковой муфты, доля средней длины (L − 2·hub)
+BOLT_K = 0.15           # радиус крепёжного отверстия, доля разности (dn − d3)
+DISC_T = 0.22           # толщина диска однодисковой муфты, доля средней длины (L − 2·hub)
 SCREW_TOL = 2e-3        # КОМПАС ошибается на пересечении отверстий винтов с наружным цилиндром (docs/MODEL3D.md)
 
 
@@ -47,9 +47,9 @@ def _paint(part, tag: str) -> None:
         fn(tag)
 
 
-def _disc_od(dims: Mapping[str, float]) -> float:
-    """Наружный диаметр пакета дисков: среднее между корпусом D и внутренней проточкой d3."""
-    return (dims["D"] + dims["d3"]) / 2.0
+def _neck_od(dims: Mapping[str, float]) -> float:
+    """Диаметр распорных втулок между ступицами и дисками: внутри них идут крепёжные отверстия пакета."""
+    return dims["d3"] + 0.45 * (dims["D"] - dims["d3"])
 
 
 def _slit_w(dims: Mapping[str, float]) -> float:
@@ -120,22 +120,34 @@ def _slit_area(R: float, r0: float, w: float) -> float:
 
 
 # --- осевой профиль ------------------------------------------------------------------------------------
-def _base_profile(dims: Mapping[str, float], double: bool) -> list[Point]:
-    """Правая половина осевого сечения: ступицы D, пакет дисков dp (у двухдисковой — диски dp + проставка D)."""
-    D, L, d1, d2, d3, hub = (dims[k] for k in KEYS)
-    R, dp = D / 2.0, _disc_od(dims) / 2.0
+def _layout(dims: Mapping[str, float], double: bool) -> list[tuple[float, float]]:
+    """Пластины между ступицами: (верх, низ) по OY. Тонкие диски полного диаметра отделены зазорами."""
+    L, hub = dims["L"], dims["hub"]
+    middle = L - 2.0 * hub
     if not double:
-        return [(R, 0.0), (R, -hub), (dp, -hub), (dp, hub - L), (R, hub - L), (R, -L),
-                (d2 / 2.0, -L), (d2 / 2.0, hub - L), (d3 / 2.0, hub - L), (d3 / 2.0, -hub),
-                (d1 / 2.0, -hub), (d1 / 2.0, 0.0)]
-    td = DISC_T * (L - 2.0 * hub)
-    return [(R, 0.0), (R, -hub),
-            (dp, -hub), (dp, -hub - td),
-            (R, -hub - td), (R, hub - L + td),
-            (dp, hub - L + td), (dp, hub - L),
-            (R, hub - L), (R, -L),
+        t = DISC_T * middle
+        top = -hub - (middle - t) / 2.0
+        return [(top, top - t)]
+    g, t = 0.14 * middle, 0.09 * middle
+    spacer = middle - 4.0 * g - 2.0 * t
+    y1 = -hub - g
+    y2 = y1 - t - g
+    y3 = y2 - spacer - g
+    return [(y1, y1 - t), (y2, y2 - spacer), (y3, y3 - t)]
+
+
+def _base_profile(dims: Mapping[str, float], double: bool) -> list[Point]:
+    """Правая половина осевого сечения: ступицы D, зазоры диаметра dn, тонкие диски и (CPDW) проставка D."""
+    D, L, d1, d2, d3, hub = (dims[k] for k in KEYS)
+    R, rn = D / 2.0, _neck_od(dims) / 2.0
+    plates = _layout(dims, double)
+    pts: list[Point] = [(R, 0.0), (R, -hub), (rn, -hub)]
+    for top, bottom in plates:
+        pts += [(rn, top), (R, top), (R, bottom), (rn, bottom)]
+    pts += [(rn, hub - L), (R, hub - L), (R, -L),
             (d2 / 2.0, -L), (d2 / 2.0, hub - L), (d3 / 2.0, hub - L), (d3 / 2.0, -hub),
             (d1 / 2.0, -hub), (d1 / 2.0, 0.0)]
+    return pts
 
 
 def check(dims: Mapping[str, float], length: float | None) -> None:
@@ -159,7 +171,7 @@ def _volume(dims: Mapping[str, float], length: float | None, double: bool) -> fl
     base = revolved_volume(_base_profile(dims, double))
     slit = (_slit_area(R, d1 / 2.0, w) + _slit_area(R, d2 / 2.0, w)) * hub
     screws = _screw_volume(D, d1, w) + _screw_volume(D, d2, w)
-    dp = _disc_od(dims)
+    dp = _neck_od(dims)
     r_hole = BOLT_K * (dp - d3)
     bolts = BOLT_N * math.pi * r_hole ** 2 * L
     return base - slit - screws - bolts
@@ -195,7 +207,7 @@ def _cut_screw(part, D: float, bore: float, y_mid: float, w: float) -> None:
 
 def _cut_bolts(part, dims: Mapping[str, float]) -> None:
     """Крепёжные отверстия пакета дисков: три сквозных отверстия по окружности (упрощённо)."""
-    d3, dp = dims["d3"], _disc_od(dims)
+    d3, dp = dims["d3"], _neck_od(dims)
     r_bc = (d3 + dp) / 4.0
     r_hole = BOLT_K * (dp - d3)
     for i in range(BOLT_N):
@@ -231,7 +243,7 @@ def _draw(dims: Mapping[str, float], double: bool):
     from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
 
     D, L, d1, d2, d3, hub = (dims[k] for k in KEYS)
-    dp = _disc_od(dims)
+    dp = _neck_od(dims)
     gap = max(D, L) * 0.12
     text = 0.03 * D + 0.3
     r_s, r_cb, x_s, _h = _screw_dims(D, d1)
@@ -272,9 +284,9 @@ def draw_double(dims: Mapping[str, float], length: float | None = None):
 
 
 SHAPES: dict[str, Shape] = {
-    "coupling_disc": Shape("coupling_disc", "Муфта однодисковая (ступицы с зажимом, пакет дисков)", KEYS, False, "",
+    "coupling_disc": Shape("coupling_disc", "Муфта однодисковая (ступицы с зажимом, тонкие диски)", KEYS, False, "",
                            check, _volume_single, _build_single, volume_tol=SCREW_TOL),
-    "coupling_disc2": Shape("coupling_disc2", "Муфта двухдисковая (ступицы с зажимом, два пакета с проставкой)",
+    "coupling_disc2": Shape("coupling_disc2", "Муфта двухдисковая (ступицы с зажимом, два диска с проставкой)",
                             KEYS, False, "", check, _volume_double, _build_double, volume_tol=SCREW_TOL),
 }
 

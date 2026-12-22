@@ -15,6 +15,9 @@ class CatalogNamesTests(unittest.TestCase):
                if d["category"] in ("profiles", "transmission", "inserts", "other") and not d.get("tree_name")]
         self.assertEqual(bad, [])
 
+    def test_tree_names_fit_the_tree(self):
+        self.assertEqual([d["id"] for d in self.items if len(d.get("tree_name", "")) > 32], [])
+
     def test_fittings_have_vendor_and_common_names(self):
         prefixes = ("Фитинг цанговый", "Заглушка-штекер", "Колпачок цанговый", "Дроссель")
         bad = [d["id"] for d in self.items if d["category"] == "pneumatics"

@@ -22,12 +22,12 @@ import math
 
 from .shapes import Shape, ShapeError, _need, _positive
 
-# Правила вывода условных размеров (mode -> корень зубьев, число зубьев, доля зуба в шаге).
-# rr = r1 + root_frac·w; N = max(min_n, round(π·d2 / (n_divisor·w))); ширина зуба = duty·шаг.
+# Условные размеры: корень зубьев rr, число зубьев N и доля зуба в шаге. У настоящих стопорных шайб зубья
+# частые и узкие прорези между ними, поэтому зуб шире паза.
 _PARAMS = {
-    "ext": {"root_frac": 0.5, "n_divisor": 2.0, "min_n": 6, "duty": 0.5},    # DIN 6797: широкие плоские зубья
-    "ser": {"root_frac": 0.7, "n_divisor": 0.8, "min_n": 8, "duty": 0.4},   # DIN 6798 A: узкие частые зубья
-    "int": {"root_frac": 0.5, "n_divisor": 1.2, "min_n": 8, "duty": 0.5},   # DIN 6798 J: внутренние зубья
+    "ext": {"root_frac": 0.45, "n_divisor": 1.25, "min_n": 8, "duty": 0.68},   # DIN 6797: плоские зубья
+    "ser": {"root_frac": 0.5, "n_divisor": 0.75, "min_n": 12, "duty": 0.65},   # DIN 6798 A: мелкие частые зубья
+    "int": {"root_frac": 0.55, "n_divisor": 0.8, "min_n": 9, "duty": 0.68},    # DIN 6798 J: внутренние зубья
 }
 
 
