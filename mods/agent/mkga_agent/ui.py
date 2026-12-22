@@ -1672,6 +1672,8 @@ class AgentWindow(WindowBase):
             entries = [entry for entry in (event.get("entries") or []) if isinstance(entry, dict)]
             self._store_plan(entries)
             self.render.add_plan(entries)
+        elif kind == "blocked":
+            self.render.add_system(str(event.get("message") or "Вызов агента отклонён"))
         elif kind == "refusal":
             self.render.add_system(str(event.get("message") or "Агент отказался отвечать"))
         elif kind == "done":

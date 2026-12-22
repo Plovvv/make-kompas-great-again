@@ -110,6 +110,10 @@ def out_ints(count: int) -> list:
     return [VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0) for _ in range(count)]
 
 
+#: Расширения документов КОМПАС, которые открывает `Kompas.open_document`.
+DOCUMENT_SUFFIXES = (".m3d", ".a3d", ".cdw", ".frw", ".spw", ".kdw")
+
+
 @dataclass
 class Kompas:
     api5: Any            # KompasObject
@@ -187,13 +191,19 @@ class Kompas:
         self._created.append(doc)
         return doc
 
-    def open_document(self, path: str | Path, visible: bool = True):
+    def open_document(self, path: str | Path, visible: bool = True, *, allow_import: bool = False):
         """Открыть существующий файл документа (по умолчанию в новой вкладке, видимым).
 
         Проверено на КОМПАС v24: Documents.Open(путь, видимый, только для чтения). Закрывать такой документ
         мод не должен (он принадлежит пользователю): поэтому в `_created` он не попадает.
+
+        Открываются только документы КОМПАС (`DOCUMENT_SUFFIXES`): STEP/IGES и другие чужие форматы транслятор
+        превращает в тело без истории построения (T17). Импорт только явным `allow_import=True`, не для агента.
         """
         p = Path(path)
+        if not allow_import and p.suffix.lower() not in DOCUMENT_SUFFIXES:
+            raise KompasError(f"не документ КОМПАС: {p.name}. Чужие форматы (STEP, IGES, STL) не открываются: "
+                              "они дают тело без дерева построения")
         if not p.is_file():
             raise KompasError(f"файл не найден: {p}")
         with com_errors(f"открытие {p.name}"):

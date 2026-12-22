@@ -287,6 +287,20 @@ def read_tree(top) -> list[dict]:
     return tree
 
 
+#: Виды элементов дерева, которые означают историю построения.
+_HISTORY_KINDS = frozenset({"sketch"} | {kind for _, kind, _ in _COLLECTIONS})
+
+NO_HISTORY_WARNING = ("ВНИМАНИЕ: у детали нет истории построения (импортированное тело: ни эскизов, ни операций). "
+                      "Править её нельзя. Скажи об этом человеку и предложи построить деталь заново рецептом.")
+
+
+def history_warning(tree: list[dict]) -> str | None:
+    """`NO_HISTORY_WARNING`, если в дереве нет ни одного эскиза или операции либо есть «Операция без истории»."""
+    imported = any("без истории" in str(item.get("name", "")).lower() for item in tree)
+    built = any(item.get("kind") in _HISTORY_KINDS for item in tree)
+    return NO_HISTORY_WARNING if imported or not built else None
+
+
 def _bodies(bodies) -> list:
     """Тела детали списком: `ResultBodies` может быть телом, списком тел или коллекцией с Count/Item."""
     if bodies is None:
@@ -477,7 +491,10 @@ def _read_summary(kompas, src: Path, doc) -> dict:
     """Прочитать сводку из открытого документа; закрытием документа занимается `summarize`."""
     part = Part(kompas, doc, owned=False)      # owned=False: чужой документ не закрывается через Part.close
     top = part.top
+    tree = read_tree(top)
+    warning = history_warning(tree)
     return {
+        **({"warning": warning} if warning else {}),
         "schema": 1,
         "file": src.name,
         "kompas_version": list(kompas.version),
@@ -492,5 +509,5 @@ def _read_summary(kompas, src: Path, doc) -> dict:
             "spec_section": _spec_section(doc),
         },
         "variables": read_variables(top),
-        "tree": read_tree(top),
+        "tree": tree,
     }
