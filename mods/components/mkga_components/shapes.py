@@ -1595,5 +1595,5 @@ def _load_extra() -> None:
         drawing.LEGENDS.update(module.LEGENDS)
 
 
-EXTRA_MODULES += ("shape_angle_inner_rsi",)
+EXTRA_MODULES += ("shape_angle_inner_rsi", "shape_corner_gusset", "shape_inner_threaded", "shape_corner_cube")
 _load_extra()
