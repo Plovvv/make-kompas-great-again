@@ -86,7 +86,7 @@ class LiveBallscrewTests(unittest.TestCase):
 
     def test_screw_supports_build_with_the_exact_volume(self):
         cases = (("tbi-bk-support-unit", "BK10"), ("tbi-bk-support-unit", "BK40"),
-                 ("thk-bf-support-unit", "BF12"), ("thk-bf-support-unit", "BF40"))
+                 ("tbi-bf-support-unit", "BF12"), ("tbi-bf-support-unit", "BF40"))
         results = []
         for std_id, size in cases:
             std = self.catalog.standards[std_id]
