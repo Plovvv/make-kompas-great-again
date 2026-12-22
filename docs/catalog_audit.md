@@ -187,8 +187,8 @@
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
 | `bearing-iso15` | bearing_ball | Подшипник шариковый ISO 15 |  | [ссылка](https://www.igus.co.uk/ball-bearings/wiki/ball-bearing-dimension-table) | fa1f404 | нет | переименовано |  |
-| `maedler-kfl` | bearing_kfl | Подшипник фланцевый KFL | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_473_EN.pdf) | 3617ed0 | нет | форма исправлена | круглые уши (PR 47) |
-| `maedler-kp` | bearing_kp | Подшипник на лапах KP | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_472_EN.pdf) | d2d06d5 | нет | форма исправлена | верх корпуса дугой вместо 24 хорд |
+| `maedler-kfl` | bearing_kfl | Подшипник фланцевый KFL | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_473_EN.pdf) | 3617ed0 | нет | форма исправлена | круглые уши (PR 47); видимая вставка: уплотнение, кольцо, стопорные отверстия (размеры условные, в КОМПАС не проверено) |
+| `maedler-kp` | bearing_kp | Подшипник на лапах KP | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_472_EN.pdf) | d2d06d5 | нет | форма исправлена | верх корпуса дугой вместо 24 хорд; видимая вставка: уплотнение, кольцо, стопорные отверстия (размеры условные, в КОМПАС не проверено) |
 | `elesa-gn2243-coupling-jaw` | coupling_oldham | Муфта кулачковая · GN 2243 | Elesa-Ganter | [ссылка](https://www.elesa-ganter.com/siteassets/PDF/RU/GN%202243.pdf) | fa1f404 | нет | переименовано |  |
 | `elesa-gn2264-coupling-rigid` | coupling_rigid | Муфта жёсткая · GN 2264 | Elesa-Ganter | [ссылка](https://www.elesa-ganter.com/siteassets/PDF/RU/GN%202264.pdf) | fa1f404 | нет | переименовано |  |
 | `ktr-rotex-gs-jaw` | coupling_jaw | Муфта кулачковая · ROTEX GS | KTR | [ссылка](https://www.morskatedrivetechnology.com/wp-content/uploads/sites/3/2024/08/ROTEX-GS_specs.pdf#page=2) | 1717feb | нет | переименовано |  |
