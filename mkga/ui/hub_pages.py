@@ -115,6 +115,7 @@ class CatalogPageMixin:
         sb.grid(row=0, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
+        self.tree.bind("<Double-1>", self._on_tree_double)
 
         # состояние «пусто»: показывается вместо списка
         self.empty = ttk.Frame(list_card, style="CardInner.TFrame")
@@ -231,6 +232,13 @@ class CatalogPageMixin:
         self._selected = sel[0] if sel else None
         self._show_details()
 
+    def _on_tree_double(self, event) -> None:
+        """Двойной щелчок по строке установленного мода открывает его (как на главной)."""
+        iid = self.tree.identify_row(event.y)
+        if iid:
+            self._selected = iid
+            self._run_selected()
+
     def _show_details(self) -> None:
         row = self._current_row()
         if row is None:
@@ -343,7 +351,10 @@ class CatalogPageMixin:
         return run
 
     def _install_selected(self) -> None:
-        row = self._current_row()
+        self._install_row(self._current_row())
+
+    def _install_row(self, row: ModRow | None) -> None:
+        """Установить или обновить мод строки каталога: план, вопрос, установка."""
         if row is None or not row.can_install or self._busy:
             return
         entry, verb = row.entry, "Обновить" if row.state == UPDATE else "Установить"
@@ -432,7 +443,10 @@ class CatalogPageMixin:
         self.run_in_background(self._friendly(work), "Установка из файла")
 
     def _uninstall_selected(self) -> None:
-        row = self._current_row()
+        self._uninstall_row(self._current_row())
+
+    def _uninstall_row(self, row: ModRow | None) -> None:
+        """Удалить установленный мод: план, вопрос, удаление."""
         if row is None or not row.is_installed or self._busy:
             return
 

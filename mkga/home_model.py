@@ -37,6 +37,19 @@ class HomeTile:
         return self.mod_id
 
 
+@dataclass(frozen=True)
+class HomeDetails:
+    """Что показывает боковая панель главной страницы о выбранном моде."""
+
+    mod_id: str
+    name: str
+    description: str = ""
+    version: str = ""
+    author: str = ""
+    compat: str = ""               # подходит ли мод КОМПАСу (или на чём проверен)
+    update_to: str = ""            # новая версия, если есть (без «v»)
+
+
 def _one_line(text: object) -> str:
     """Описание в одну строку: переносы и повторные пробелы схлопываются."""
     return " ".join(str(text or "").split())

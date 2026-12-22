@@ -416,6 +416,13 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     style.layout("Card.TFrame", [("Mkga.Card.bg", {"sticky": "nswe", "children": [
         ("Card.padding", {"sticky": "nswe"})]})])
     style.configure("Card.TFrame", background=p.bg)  # внутренний отступ задаётся виджетом: Theme.card()
+    # Выбранная карточка (плитка мода на главной хаба): та же, с акцентной рамкой в два пикселя
+    selected_img, _ = box(p.surface, p.accent, card_rad, 2.0, under=p.bg)
+    style.element_create("Mkga.CardSelected.bg", "image", selected_img, border=(cr, cr, cr, cr), sticky="nswe",
+                         width=2 * cr + 2, height=2 * cr + 2)
+    style.layout("Selected.Card.TFrame", [("Mkga.CardSelected.bg", {"sticky": "nswe", "children": [
+        ("Card.padding", {"sticky": "nswe"})]})])
+    style.configure("Selected.Card.TFrame", background=p.bg)
     # Обычный контейнер ВНУТРИ карточки (без своей рамки): фон как у карточки
     style.configure("CardInner.TFrame", background=p.surface)
     # Тёмная «консольная» карточка для журнала
