@@ -20,6 +20,7 @@ from typing import Callable
 
 from mkga.ai import acp
 from mkga.ai import attachments as ai_attachments
+from mkga.ai import cad_guard
 from mkga.ai import paths as ai_paths
 from mkga.ai import permission_policy
 
@@ -286,6 +287,8 @@ class AcpBridge:
             earlier = acp.history_preamble(ai_attachments.with_attachment_notes(history, store.attachment_path))
             if earlier:
                 prompt = earlier + "\n\n" + text
+            if acp.session_meta(spec) is None:   # у Claude Code правило уже в системной подсказке (T17)
+                prompt = cad_guard.KOMPAS_ONLY_RULE + "\n\n" + prompt
         if attachments:
             prompt = ai_attachments.acp_prompt(prompt, attachments, getattr(session, "prompt_capabilities", None),
                                                store.attachment_path, store.read_attachment)
