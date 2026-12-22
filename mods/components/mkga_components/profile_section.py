@@ -426,12 +426,32 @@ def explicit_slots(d: Mapping[str, float]) -> list[list[float]] | None:
     return out
 
 
+def _with_arc(path: Path, start: Point, end: Point, centre: Point) -> Path:
+    """Заменить участок ломаной между вершинами start и end настоящей дугой с центром centre."""
+    def at(p: Point) -> int:
+        return min(range(len(path)), key=lambda k: math.dist(path[k].p0, p))
+
+    i, j = at(start), at(end)
+    if (j - i) % len(path) > len(path) // 2:          # участок короткий: идём по ходу контура
+        i, j = j, i
+    segs = list(path[i:]) + list(path[:i])
+    n = (j - i) % len(path)
+    a, mid, b = segs[0].p0, segs[n // 2].p0, segs[n - 1].p1
+    ccw = (mid[0] - a[0]) * (b[1] - a[1]) - (mid[1] - a[1]) * (b[0] - a[0]) > 0
+    return (Seg("A", a, b, centre, math.dist(a, centre), ccw), *segs[n:])
+
+
 def _polygon(d: Mapping[str, float], prefix: str) -> Path:
     cnt = int(d[f"{prefix}_np"])
     poly = [(d[f"{prefix}_p{i}x"], d[f"{prefix}_p{i}y"]) for i in range(1, cnt + 1)]
     if _poly_moments(poly)[0] < 0:
         poly.reverse()
-    return round_polygon(poly, [0.0] * cnt)
+    path = round_polygon(poly, [0.0] * cnt)
+    if f"{prefix}_arc_i" in d:                        # большая дуга контура (сектор R90): номера крайних вершин и центр
+        ends = [(d[f"{prefix}_p{int(d[f'{prefix}_arc_{k}'])}x"], d[f"{prefix}_p{int(d[f'{prefix}_arc_{k}'])}y"])
+                for k in ("i", "j")]
+        path = _with_arc(path, ends[0], ends[1], (d[f"{prefix}_arc_x"], d[f"{prefix}_arc_y"]))
+    return path
 
 
 def _outer_path(d: Mapping[str, float]) -> Path:
