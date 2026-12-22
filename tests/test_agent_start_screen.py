@@ -21,6 +21,7 @@ if str(MOD_DIR) not in sys.path:
 
 from tests.test_ui import display_available  # noqa: E402
 
+from mkga.ai import attachments as ai_attachments  # noqa: E402
 from mkga.ai.config import Config, Provider  # noqa: E402
 from mkga.ai.credentials import MemoryKeyStore  # noqa: E402
 from mkga.ai.history import HistoryStore  # noqa: E402
@@ -174,6 +175,29 @@ class StartScreenTests(unittest.TestCase):
             window._show_plus_menu()
         self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное"])
         self.assertEqual(menu.commands[0], window.attachments.choose)
+
+    # ------------------------------------------------------------------ строка запроса: модель, вложения
+
+    def test_model_selector_sits_in_composer(self) -> None:
+        window = self.window
+        self.assertEqual(window.model_frame.master, window.input_card)
+        self.assertTrue(window.model_box.winfo_ismapped())
+
+    def test_model_selector_wraps_below_buttons_when_narrow(self) -> None:
+        window = self.window
+        window._place_selectors(10_000)
+        self.assertEqual(int(window.model_frame.grid_info()["row"]), 3)
+        window._place_selectors(window.theme.px(200))
+        self.assertEqual(int(window.model_frame.grid_info()["row"]), 4)
+
+    def test_attachments_are_above_input(self) -> None:
+        window = self.window
+        window.attachments.add(ai_attachments.from_bytes("вал.txt", b"abc"))
+        window.root.update()
+        self.assertLess(int(window.attachments.frame.grid_info()["row"]), int(window.input.grid_info()["row"]))
+        # кнопки строки запроса не выталкиваются за край блока ввода
+        self.assertLessEqual(window.send_btn.winfo_y() + window.send_btn.winfo_height(),
+                             window.input_card.winfo_height())
 
     # ------------------------------------------------------------------ точка связи с КОМПАС
 
