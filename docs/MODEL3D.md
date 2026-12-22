@@ -241,3 +241,7 @@ with Part.new(kompas) as part:                      # новый скрытый 
 образце) и `MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_assembly -v` (сборка «плита + 4 винта DIN 912 +
 4 шайбы DIN 125 A» из [образца](recipes/assemblies/plate-screws.mkga.json), масса и габарит сверяются с расчётом).
 Что не получится, записать сюда.
+
+**Ловушка (v25, 22.12.2026): `cut_extrude(..., direction="both", depth2=...)` с разными глубинами.** В живом КОМПАС
+`depth` режет ПРОТИВ нормали эскиза, `depth2` по нормали (у `extrude` наоборот, как описано выше). Фейк и
+`tests/csg_eval.py` этого не повторяют. Пока слой не поправлен, делайте два выреза: `normal` и `reverse`.

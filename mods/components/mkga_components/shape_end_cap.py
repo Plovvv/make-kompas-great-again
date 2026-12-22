@@ -134,7 +134,11 @@ def _build(part, dims, length):
         with part.sketch("XOZ") as holes:
             for x, z in group:
                 holes.circle(x, -z, dims[inner] / 2.0)
-        part.cut_extrude(holes, c, direction="both", depth2=dims[out])
+        part.cut_extrude(holes, c, direction="normal")
+        with part.sketch("XOZ") as tips:
+            for x, z in group:
+                tips.circle(x, -z, dims[inner] / 2.0)
+        part.cut_extrude(tips, dims[out], direction="reverse")
 
 
 def draw_end_cap(dims, length=None) -> Drawing:
