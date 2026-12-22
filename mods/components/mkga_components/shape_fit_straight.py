@@ -210,7 +210,8 @@ def _y_volume(dims: Mapping[str, float], length: float | None) -> float:
     outlets = (pair_area(go.r, p) * (h - go.hr) + pair_area(go.rn, p) * (go.hr - go.hl)
                + pair_area(go.rl, p) * go.hl)
     return (outlets - 2.0 * math.pi * go.a ** 2 * ins2
-            + profile_volume(_y_inlet_body(dims)) + ring_volume(g) - math.pi * g.a ** 2 * dims["ins"])
+            + profile_volume(_y_inlet_body(dims)) + ring_volume(g) - math.pi * g.a ** 2 * dims["ins"]
+            + _y_flare_extra(dims))
 
 
 def _y_outlet_layer(part, centers, radius: float, depth: float, cut: bool = False) -> None:
@@ -227,6 +228,7 @@ def _y_build(part, dims: Mapping[str, float], length: float | None) -> None:
     t2, ins2 = _y_outlets(dims)
     g, go, h = ring(dims["D"], dims["t"]), ring(dims["D"], t2), dims["h"]
     centers = (-dims["p"] / 2.0, dims["p"] / 2.0)
+    _y_flare_build(part, dims)                                     # плавный переход от входа к выходам
     paint(part, "body")
     _y_outlet_layer(part, centers, go.r, h)                        # выходы y от 0 до -h
     _y_outlet_layer(part, centers, go.r + 0.5, go.hr, cut=True)    # верхний слой под кольца (круг шире корпуса)
@@ -338,6 +340,67 @@ def draw_fit_bulkhead(dims: Mapping[str, float], length: float | None = None):
     return _finish(prims, [region], (("Вид сбоку", "слева"), ("Резьба и кольца условно", "справа")))
 
 
+def _y_flare(dims: Mapping[str, float]) -> float:
+    """Высота плавного перехода от входа к двум выходам (решение владельца 22.12.2026: ступенька режет глаз).
+
+    Конус от радиуса входа r к радиусу p/2 + r, обрезанный вертикальной призмой по общему контуру двух выходов
+    (стадион: отрезок между осями выходов, расширенный на r). Высота p/2 (угол 45°), но не в ущерб фаске и кольцу
+    входа; меньше 0.5 мм переход не строится.
+    """
+    g = ring(dims["D"], dims["t"])
+    d = min(dims["p"] / 2.0, _y_inlet_length(dims) - g.hr - g.c - 0.2)
+    return d if d >= 0.5 else 0.0
+
+
+def _disk_in_stadium(rho: float, a: float, r: float) -> float:
+    """Площадь пересечения круга радиуса rho >= r со стадионом (полудлина a, радиус r) с тем же центром."""
+    def under_circle(c: float) -> float:                            # интеграл sqrt(rho² - x²) от c до rho
+        c = min(c, rho)
+        return rho * rho / 2.0 * (math.pi / 2.0 - math.asin(c / rho)) - c / 2.0 * math.sqrt(rho * rho - c * c)
+
+    if rho * rho <= r * r + a * a:                                  # круг режется только прямыми сторонами
+        x1 = math.sqrt(max(rho * rho - r * r, 0.0))
+        return 4.0 * (r * x1 + under_circle(x1))
+    cross = (rho * rho - r * r + a * a) / (2.0 * a)                 # круг пересекает торцевую полуокружность
+    u = min(cross - a, r)
+    cap = (u * math.sqrt(r * r - u * u) + r * r * math.asin(u / r)) / 2.0
+    return 4.0 * (r * a + cap + under_circle(cross))
+
+
+def _integral(f, lo: float, hi: float, n: int = 2000) -> float:
+    step = (hi - lo) / n
+    return step / 3.0 * (f(lo) + f(hi) + sum((4 if i % 2 else 2) * f(lo + i * step) for i in range(1, n)))
+
+
+def _y_flare_extra(dims: Mapping[str, float]) -> float:
+    """Добавка перехода к объёму: обрезанный конус минус уже учтённый цилиндр входа."""
+    d = _y_flare(dims)
+    if not d:
+        return 0.0
+    r, a = dims["D"] / 2.0, dims["p"] / 2.0
+    kink = math.sqrt(r * r + a * a)
+    area = lambda rho: _disk_in_stadium(rho, a, r)
+    return d / a * (_integral(area, r, kink) + _integral(area, kink, r + a)) - math.pi * r * r * d
+
+
+def _y_flare_build(part, dims: Mapping[str, float]) -> None:
+    """Переход строится первым телом: обрезка по контуру выходов не задевает ничего другого."""
+    d, h = _y_flare(dims), dims["h"]
+    if not d:
+        return
+    r, a = dims["D"] / 2.0, dims["p"] / 2.0
+    big = r + a
+    paint(part, "body")
+    _revolve_profile(part, [(0.0, -h - d), (r, -h - d), (big, -h), (0.0, -h)])
+    with part.sketch("XOZ") as sk:                                  # всё снаружи стадиона
+        sk.rect(-big - 1.0, -big - 1.0, 2.0 * big + 2.0, 2.0 * big + 2.0)
+        sk.line(-a, r, a, r)
+        sk.arc(a, 0.0, r, 270.0, 90.0)
+        sk.line(a, -r, -a, -r)
+        sk.arc(-a, 0.0, r, 90.0, 270.0)
+    part.cut_extrude(sk, h + d + 1.0, direction="reverse")
+
+
 def draw_fit_y_union(dims: Mapping[str, float], length: float | None = None):
     """Вид спереди Y-соединителя: два выхода и вход с кольцами цанги, видны оба плеча и их оси."""
     from .drawing import HIDDEN, Line, _center_v, _finish, _poly, dim_h, dim_v, num
@@ -354,6 +417,9 @@ def draw_fit_y_union(dims: Mapping[str, float], length: float | None = None):
         _socket_lines(prims, go.a, 0.0, ins2, 1.0, Line, HIDDEN, offset=cx)
         _center_v(prims, cx, gap * 0.6, -h - gap * 0.6)
     prims += _poly(body_outline(g, -big_l + g.hr, -h, True, False))  # вход
+    d = _y_flare(dims)
+    if d:                                                            # плавный переход к выходам
+        prims += [Line(-r, -h - d, -p / 2.0 - r, -h), Line(r, -h - d, p / 2.0 + r, -h)]
     draw_ring(prims, g, -big_l, -1.0)
     _socket_lines(prims, g.a, -big_l, ins, -1.0, Line, HIDDEN)
     _center_v(prims, 0.0, -h + gap * 0.6, -big_l - gap * 0.6)

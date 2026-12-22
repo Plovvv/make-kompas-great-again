@@ -21,6 +21,7 @@ LIVE_CASES = (
     ("smc-kj-male", "2 M3"), ("smc-kj-female", "4 M5"), ("smc-kj-union", "6-3.2"),
     ("smc-kj-male-elbow", "4 R1/8"), ("smc-kj-male-branch-tee", "2 M3"), ("smc-kj-union-y", "4-2"),
     ("smc-km13-manifold", "6-4"), ("smc-km16-manifold", "6-6"),
+    ("smc-kq2u-union-y", "6"), ("pisco-py-union-y", "8"),
 )
 
 
