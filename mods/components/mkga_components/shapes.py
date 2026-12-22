@@ -1391,15 +1391,26 @@ def _foot_check(dims, length):
         raise ShapeError("диаметры должны идти по возрастанию: резьба < шейка <= основание")
     if dims["hp"] + dims["hc"] >= dims["L"]:
         raise ShapeError("основание выше стержня: L должна быть больше hp + hc")
+    _need(dims, ("s", "m"), "регулируемая опора: гайка")
+    _positive(dims, ("s", "m"))
+    if dims["s"] <= dims["d"]:
+        raise ShapeError("размер под ключ гайки должен быть больше резьбы")
+    if dims["hp"] + dims["hc"] + dims["m"] >= dims["L"]:
+        raise ShapeError("гайка не помещается на стержне")
 
 
 def _foot_volume(dims, length):
-    return revolved_volume(_foot_points(dims))
+    nut = (hexagon_area(dims["s"]) - math.pi * (dims["d"] / 2.0) ** 2) * dims["m"]
+    return revolved_volume(_foot_points(dims)) + nut
 
 
 def _foot_build(part, dims, length):
     _revolve_profile(part, _foot_points(dims))
     part.thread(dims["d"] / 2.0)
+    top = -(dims["L"] - dims["hp"] - dims["hc"])
+    with part.sketch("XOZ", offset=top) as sk:                  # нормаль XOZ это +Y: гайка от шейки вверх
+        sk.regular_polygon(6, across_flats=dims["s"])
+    part.extrude(sk, dims["m"])
 
 
 # --- шкив зубчатый (GT2 и др.) и трапецеидальный винт -----------------------------------------------------------

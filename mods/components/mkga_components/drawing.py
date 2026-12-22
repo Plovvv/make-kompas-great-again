@@ -822,6 +822,10 @@ def draw_leveling_foot(dims: Mapping[str, float], length: float | None = None) -
     gap = 0.14 * max(big_f, big_l)
     text = gap * 0.28
     prims: list = [Poly(tuple([(x, y) for x, y in pts[1:-1]] + [(-x, y) for x, y in reversed(pts[1:-1])]), "#C4C7CB")]
+    s_, m = dims["s"], dims["m"]
+    foot_top = -(big_l - dims["hp"] - dims["hc"])
+    corner = s_ / math.sqrt(3.0)
+    prims.append(Poly(((-corner, foot_top), (corner, foot_top), (corner, foot_top + m), (-corner, foot_top + m)), "#C4C7CB"))
     _center_v(prims, 0.0, gap * 0.4, -big_l - gap * 0.4)
     dim_h(prims, -big_f / 2.0, big_f / 2.0, -big_l, -big_l - gap, f"F {num(big_f)}", text)
     dim_v(prims, -big_l, 0.0, big_f / 2.0, big_f / 2.0 + gap, f"L {num(big_l)}", text)
@@ -970,7 +974,8 @@ LEGENDS: dict[str, list[tuple[str, str, str]]] = {
                       ("ri", "внутренний радиус изгиба", "ri"), ("hd", "диаметр отверстий", "hd"), ("hp", "шаг отверстий", "hp"),
                       ("h0", "первое отверстие от угла", "h0")],
     "leveling_foot": [("d", "резьба", "d"), ("P", "шаг резьбы", "P"), ("F", "диаметр основания", "F"), ("L", "длина стержня", "L"),
-                      ("hp", "высота диска", "hp"), ("hc", "высота конуса", "hc"), ("dn", "диаметр шейки", "dn")],
+                      ("hp", "высота диска", "hp"), ("hc", "высота конуса", "hc"), ("dn", "диаметр шейки", "dn"),
+                      ("s", "гайка под ключ", "s"), ("m", "высота гайки", "m")],
     "pulley": [("bore", "диаметр отверстия", "bore"), ("od", "диаметр вершин зубьев", "od"), ("tw", "ширина зубьев", "tw"),
                ("fd", "диаметр бортов", "fd"), ("ft1", "толщина борта у ступицы", "ft1"), ("ft2", "толщина дальнего борта", "ft2"),
                ("hd", "диаметр ступицы", "hd"), ("hl", "длина ступицы", "hl")],
