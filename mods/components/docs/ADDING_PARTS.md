@@ -117,8 +117,8 @@
 | `coupling_rigid` | муфта жёсткая разрезная | `d1, d2, l1` |
 | `coupling_jaw` | муфта кулачково-дисковая | `d1, d2, d3, l1` |
 | `coupling_jaw_seats` | кулачковая муфта с глубиной посадок от обоих торцов | `d1, d2, d3, l1, hub` |
-| `shaft_support_sk` | опора вала SK (Т-образная) | `D, h, W, L, F, G, P, B, S` |
-| `shaft_support_shf` | опора вала SHF (фланцевая) | `D, W, L, T, F, G, B, S` |
+| `shaft_support_sk` | опора вала SK (Т-образная, с зажимом) | `D, h, W, L, F, G, P, B, S, M` |
+| `shaft_support_shf` | опора вала SHF (фланцевая, с зажимом) | `D, W, L, T, F, G, B, S, M` |
 | `lead_nut_flange` | гайка ходовая фланцевая | `Dfl, Tfl, Dhub, Hhub, d, Dbc, dh, n` |
 | `linear_bushing` | линейный подшипник | `d, D, L` |
 | `linear_bushing_flange` | фланцевый линейный подшипник | `d, D, L, D1, H, PCD, d1` |
