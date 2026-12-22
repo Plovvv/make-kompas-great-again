@@ -223,6 +223,8 @@ class Standard:
         raw = str(text).strip()
         if not raw:
             return None
+        if raw in self.sizes:                       # метки из таблицы могут содержать запятую («Ø24, посадка 15,6»)
+            return raw
         norm = raw.replace(",", ".")
         if norm in self.sizes:
             return norm
