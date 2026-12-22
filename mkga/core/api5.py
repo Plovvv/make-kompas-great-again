@@ -435,7 +435,7 @@ def render_image(kompas, path: str | Path, target: str | Path, fmt: str | int = 
 
 
 def render_drawing(kompas, path: str | Path, dpi: int = 72) -> bytes:
-    """PNG первого листа чертежа `.cdw`, открытого скрыто через API5 `ksDocument2D`. Живьём ещё не проверено.
+    """PNG первого листа чертежа `.cdw`, открытого скрыто через API5 `ksDocument2D`. Проверено на v25 (22.12.2026).
 
     Файл не меняется; картинка собирается во временной папке и возвращается байтами.
     """
