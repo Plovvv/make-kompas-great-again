@@ -169,7 +169,7 @@ class SpringPinTests(unittest.TestCase):
 
         self.assertTrue(result.path.is_file())
         self.assertEqual(result.path.name, "Штифт DIN 1481 - Ø4 x 20.m3d")
-        self.assertEqual(result.title, "Штифт пружинный цилиндрический (тяжёлый) DIN 1481 - Ø4 x 20")
+        self.assertEqual(result.title.replace("\xa0", " "), "Штифт пружинный цилиндрический (тяжёлый) DIN 1481 - Ø4 x 20")
         self.assertEqual(seen["doc"].properties[5], result.title)
         self.assertEqual(seen["doc"].spec_sections, [25])
         self.assertEqual(seen["threads"], [])

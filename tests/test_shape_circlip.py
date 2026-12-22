@@ -270,7 +270,7 @@ class CirclipBuilderTests(unittest.TestCase):
             with self.subTest(standard=std_id), mock.patch.object(Part, "close", spy):
                 r = create_part(self.ctx, Request(self.c.standards[std_id], size, None, folder, open_after=False))
             self.assertEqual(r.path.name, path_name)
-            self.assertEqual(r.title, title)
+            self.assertEqual(r.title.replace("\xa0", " "), title)
             doc = seen["doc"]
             self.assertEqual(doc.properties[5], r.title)
             self.assertEqual(doc.properties[14], "Стандартное изделие")

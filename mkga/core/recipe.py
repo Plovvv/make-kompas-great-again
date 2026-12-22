@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence, TypeAlias
 
 from .expr import RecipeError, number
-from . import gear
+from . import gear, recipe_features
 from .edges import AXIS_NAMES, KINDS, SELECTOR_KEYS
 
 #: Виды рёбер, которые можно выбрать селектором (в edges.KINDS есть ещё "other", но его выбирать нельзя).
@@ -72,14 +72,22 @@ SPEC_SECTIONS = (25, 30)  # 25 «Стандартные изделия», 30 «�
 
 _TOP_ORDER = ("schema", "name", "params", "ops", "props", "expect")
 _OP_ORDER = {
-    "sketch": ("op", "id", "plane", "shapes"),
-    "extrude": ("op", "sketch", "depth", "direction", "depth2"),
-    "cut_extrude": ("op", "sketch", "depth", "direction", "depth2"),
-    "revolve": ("op", "sketch", "axis", "angle", "cut"),
+    "sketch": ("op", "id", "plane", "offset", "shapes"),
+    "extrude": ("op", "id", "sketch", "depth", "direction", "depth2"),
+    "cut_extrude": ("op", "id", "sketch", "depth", "direction", "depth2"),
+    "revolve": ("op", "id", "sketch", "axis", "angle", "cut"),
     "thread": ("op", "radius", "length", "start_near", "face_index"),
     "fillet": ("op", "edges", "radius"),
     "chamfer": ("op", "edges", "distance", "distance2"),
     "spring": ("op", "diameter", "wire", "pitch", "turns", "hand"),
+    "hole": ("op", "id", "plane", "offset", "diameter", "at", "circle", "grid", "depth", "direction",
+             "counterbore", "countersink", "thread"),
+    "pattern_circular": ("op", "ops", "axis", "count", "angle"),
+    "pattern_linear": ("op", "ops", "axis", "count", "step", "axis2", "count2", "step2"),
+    "mirror": ("op", "ops", "plane"),
+    "shell": ("op", "thickness", "open"),
+    "sweep": ("op", "id", "sketch", "path", "cut"),
+    "loft": ("op", "id", "sketches", "cut"),
 }
 _SHAPE_ORDER = {
     "circle": ("x", "y", "r"),
@@ -241,7 +249,7 @@ _TURNS = _NumberRule(positive=True, maximum=1000.0)
 HANDS = ("right", "left")
 
 _OP_NUMBER_RULES = {
-    "sketch": {},
+    "sketch": {"offset": _EXPR},
     "extrude": {"depth": _POSITIVE, "depth2": _POSITIVE},
     "cut_extrude": {"depth": _POSITIVE, "depth2": _POSITIVE},
     "revolve": {"angle": _ANGLE},
@@ -250,6 +258,7 @@ _OP_NUMBER_RULES = {
     "chamfer": {"distance": _POSITIVE, "distance2": _POSITIVE},
     "spring": {"diameter": _POSITIVE, "wire": _POSITIVE, "pitch": _POSITIVE, "turns": _TURNS},
 }
+_OP_NUMBER_RULES.update({kind: {} for kind in recipe_features.KINDS})
 _OP_REQUIRED_NUMBERS = {
     "extrude": ("depth",),
     "thread": ("radius",),
@@ -387,20 +396,20 @@ def _numbers(body: Mapping[str, Any], where: str, rules: Mapping[str, _NumberRul
 
 # --- проверка структуры (без вычисления выражений) -----------------------------------------------
 
-def validate(recipe: Recipe) -> Recipe:
+def validate(recipe: Recipe, *, bodies: int = 0) -> Recipe:
     """Проверить структуру рецепта: схема, ключи, типы, лимиты, имена и ссылки.
 
     Выражения не вычисляются (для этого `evaluate`): проверяется только их форма и длина. Возвращает
     тот же рецепт, чтобы вызов можно было писать в одну строку.
     """
     try:
-        _validate(recipe)
+        _validate(recipe, bodies)
     except RecursionError:
         raise RecipeError("рецепт слишком глубоко вложен") from None
     return recipe
 
 
-def _validate(recipe: Recipe) -> None:
+def _validate(recipe: Recipe, existing: int = 0) -> None:
     if not isinstance(recipe, dict):
         raise RecipeError(f"рецепт должен быть объектом JSON, получено {_type_name(recipe)}")
     unknown = [key for key in recipe if key not in _TOP_ORDER]
@@ -423,15 +432,16 @@ def _validate(recipe: Recipe) -> None:
         raise RecipeError("нет поля ops (список операций)")
     if not isinstance(ops, list):
         raise RecipeError(f"ops: ожидается список операций, получено {_type_name(ops)}")
-    if not ops:
+    if not ops and not existing:
         raise RecipeError("рецепт пуст: в ops нет ни одной операции")
     if len(ops) > MAX_OPS:
         raise RecipeError(f"операций {len(ops)}, допустимо не больше {MAX_OPS}")
 
     declared: set[str] = set()
-    bodies = 0  # сколько операций уже добавили материал (основание, приклеивание, вращение)
+    features: set[str] = set()      # id операций, на которые ссылаются массивы
+    bodies = existing  # сколько операций уже добавили материал (основание, приклеивание, вращение)
     for index, op in enumerate(ops, 1):
-        bodies += _validate_op(op, index, declared, bodies)
+        bodies += _validate_op(op, index, declared, features, bodies)
 
     if "props" in recipe:
         _validate_props(recipe["props"])
@@ -453,7 +463,7 @@ def _validate_params(params: Any) -> None:
         _numeric(value, f"параметр {name}", _EXPR)
 
 
-def _validate_op(op: Any, index: int, declared: set[str], bodies: int) -> int:
+def _validate_op(op: Any, index: int, declared: set[str], features: set[str], bodies: int) -> int:
     """Проверить операцию. Возвращает, насколько она увеличивает число тел детали (0 или 1)."""
     where = f"операция {index}"
     op = _require_object(op, where)
@@ -470,17 +480,23 @@ def _validate_op(op: Any, index: int, declared: set[str], bodies: int) -> int:
     rules = _OP_NUMBER_RULES[kind]
     required = _OP_REQUIRED_NUMBERS.get(kind, ())
 
+    if kind != "sketch":
+        recipe_features.declare(op, where, declared, features)
+    if kind in recipe_features.KINDS:
+        return recipe_features.validate_op(op, where, declared, features, bodies)
+
     if kind == "sketch":
         sketch_id = _require_field(op, "id", where)
         if not isinstance(sketch_id, str) or not _ID_RE.fullmatch(sketch_id):
             raise RecipeError(f"{where}: id эскиза {sketch_id!r} должен быть латинским идентификатором "
                               f"(буквы, цифры, подчёркивание; не длиннее 64 символов)")
-        if sketch_id in declared:
+        if sketch_id in declared or sketch_id in features:
             raise RecipeError(f"{where}: id эскиза {sketch_id!r} уже занят")
         declared.add(sketch_id)
         plane = _require_field(op, "plane", where)
         if not isinstance(plane, str) or plane not in PLANES:
             raise RecipeError(f"{where}: плоскость {plane!r}, допустимы {', '.join(PLANES)}")
+        _numbers(op, where, rules)
         _validate_shapes(_require_field(op, "shapes", where), f"{where}: shapes")
         return 0
 
@@ -742,16 +758,20 @@ def resolve_params(params: Mapping[str, Any]) -> dict[str, float]:
     return resolved
 
 
-def evaluate(recipe: Recipe) -> Recipe:
+def evaluate_appended(recipe: Recipe) -> Recipe:
+    """`evaluate` для операций, добавляемых в конец готовой детали (A26): тело уже есть, список может быть пуст."""
+    return evaluate(recipe, bodies=1)
+
+
+def evaluate(recipe: Recipe, *, bodies: int = 0) -> Recipe:
     """Вычислить рецепт: все выражения заменены числами, подставлены умолчания формата.
 
     Проверка (`validate`), вычисление параметров и полей идёт ДО КОМПАСа. Возвращается новый словарь,
     исходный рецепт не меняется.
     """
-    validate(recipe)
+    validate(recipe, bodies=bodies)
     params = resolve_params(recipe.get("params", {}))
     ops: list[dict[str, Any]] = []
-    bodies = 0
     for index, op in enumerate(recipe["ops"], 1):
         evaluated, bodies = _evaluate_op(op, index, params, bodies)
         ops.append(evaluated)
@@ -776,9 +796,18 @@ def _evaluate_op(op: Mapping[str, Any], index: int, params: Mapping[str, float],
     rules = _OP_NUMBER_RULES[kind]
     required = _OP_REQUIRED_NUMBERS.get(kind, ())
 
+    if kind in recipe_features.KINDS:
+        recipe_features.evaluate_op(op, where, params, out)
+        grows = kind in ("sweep", "loft") and not out["cut"]
+        return out, bodies + (1 if grows else 0)
+    if kind != "sketch" and "id" in op:
+        out["id"] = op["id"]
+
     if kind == "sketch":
         out["id"] = op["id"]
         out["plane"] = op["plane"]
+        if "offset" in op:
+            out["offset"] = _numeric(op["offset"], f"{where}: offset", _EXPR, params)
         out["shapes"] = [_evaluate_shape(shape, f"{where}, фигура {shape_index}", params)
                          for shape_index, shape in enumerate(op["shapes"], 1)]
         return out, bodies
@@ -1051,6 +1080,11 @@ def _canonical_op(op: Any, index: int) -> dict[str, Any]:
     if kind == "sketch":
         ordered["shapes"] = [_canonical_shape(shape, f"{where}, фигура {shape_index}")
                              for shape_index, shape in enumerate(ordered["shapes"], 1)]
+    for name, order in (("circle", recipe_features.HOLE_PLACES["circle"]),
+                        ("grid", recipe_features.HOLE_PLACES["grid"]),
+                        ("counterbore", ("diameter", "depth")), ("countersink", ("diameter",))):
+        if kind == "hole" and name in ordered:
+            ordered[name] = _ordered(ordered[name], order, f"{where} ({kind}): {name}")
     if kind in ("fillet", "chamfer"):
         ordered["edges"] = _ordered(ordered["edges"], SELECTOR_KEYS, f"{where} ({kind}): edges")
     return ordered

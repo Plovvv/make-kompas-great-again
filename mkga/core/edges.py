@@ -157,5 +157,10 @@ def chamfer_circle_removed(big_r: float, d: float) -> float:
     return 2.0 * math.pi * (big_r - d / 3.0) * d * d / 2.0
 
 
+def chamfer_hole_removed(r: float, d: float) -> float:
+    """Фаска d×d кромки отверстия радиуса r (зенковка 90°)."""
+    return 2.0 * math.pi * (r + d / 3.0) * d * d / 2.0
+
+
 def total_length(edges: Iterable[Edge]) -> float:
     return sum(e.length for e in edges)

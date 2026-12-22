@@ -31,7 +31,7 @@ def _short(text: str, limit: int) -> str:
 
 
 class AttachmentStrip:
-    """Ряд миниатюр под полем ввода и всё, что добавляет в него вложения."""
+    """Ряд миниатюр над полем ввода и всё, что добавляет в него вложения."""
 
     def __init__(self, window, parent):
         self.window = window

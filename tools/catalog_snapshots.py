@@ -27,6 +27,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--dpi", type=int, default=150)
     args = ap.parse_args(argv)
 
     from mkga.core import api5
@@ -58,7 +59,7 @@ def main(argv=None) -> int:
                 folder.mkdir()
                 part = create_part(ctx, Request(std, size, length, folder, open_after=False))
                 with ctx.session(f"Снимок {std_id}") as session:
-                    api5.render_image(kompas, part.path, args.out / f"{std_id}.png", fmt="png", session=session)
+                    api5.render_image(kompas, part.path, args.out / f"{std_id}.png", fmt="png", dpi=args.dpi, session=session)
                 print(f"ok {std_id} {size}", flush=True)
             except Exception as exc:  # один неудачный файл не должен останавливать остальные
                 failed.append(std_id)
