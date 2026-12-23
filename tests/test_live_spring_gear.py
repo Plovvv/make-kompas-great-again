@@ -101,6 +101,32 @@ class LiveSpringGearTests(unittest.TestCase):
                                       store.begin("test", "плохо"), bad)
         self.assertFalse(bad.exists())
 
+    def test_edit_width_of_large_gear(self):
+        """Крупное колесо (z=120): правка ширины сохранённой детали, объём сходится (PR 54, не проверялось живьём)."""
+        from mkga.core import gear, params3d
+        from mkga.core.safe_io import BackupStore
+        z, m, b = 120, 1.0, 10.0
+        recipe = wheel(z, m, b, 20.0)
+        recipe["params"] = {"b": b}
+        recipe["ops"][1]["depth"] = "b"
+        store = BackupStore(self.tmp / "backups")
+        src = self.tmp / "Колесо.m3d"
+        with self.build(recipe) as result:
+            session = store.begin("test", "колесо")
+            result.part.save_as(session, src)
+            session.commit()
+        params = params3d.read_part_params(self.k, src)
+        width = [p for p in params if p.editable and p.scope in ("feature", "part")]
+        self.assertTrue(width, [p.as_dict() for p in params])
+        out = self.tmp / "out.m3d"
+        session = store.begin("test", "правка")
+        started = time.monotonic()
+        edited = params3d.edit_part_params(self.k, src, [{"param": width[0].key, "value": 14}], session, out)
+        session.commit()
+        self.assertLess(time.monotonic() - started, 20.0)
+        expected = (gear.area(z, m) - math.pi * 20.0 ** 2 / 4) * 14
+        self.assertAlmostEqual(edited.volume_after / expected, 1.0, delta=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()
