@@ -340,7 +340,11 @@ def build(kompas: Kompas, source: Path, spec: dict):
         if spec.get("dimensions", True):
             planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
-        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0)
+        reserved = []
+        if requirements:
+            rows = 1 + sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
+            reserved.append(dl.requirements_box(sheet_format, rows))
+        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
         _move_views(items, plan)
         count = 0
         if planned:

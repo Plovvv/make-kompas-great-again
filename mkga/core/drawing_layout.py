@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Mapping, Sequence
 
 # ГОСТ 2.301: размеры листа. A4 только книжный (основная надпись вдоль короткой стороны), остальные альбомные.
 FORMATS = {"A4": (210.0, 297.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0), "A1": (841.0, 594.0),
@@ -87,8 +87,18 @@ def _overlap(a: Box, b: Box, gap: float) -> bool:
     return a.x < b.x + b.w + gap and b.x < a.x + a.w + gap and a.y < b.y + b.h + gap and b.y < a.y + a.h + gap
 
 
+SECTION_PAD = (4.0, 14.0)             # у разреза под видом пусто 4 мм, над ним подпись «A-A(1:1)» около 14 мм
+
+
+def requirements_box(sheet_format: str, lines: int) -> Box:
+    """Место технических требований: над основной надписью, по её ширине (строка выше 7 мм, перенос учтён с запасом)."""
+    title = title_block(sheet_format)
+    height = 7.0 * lines + 3.0
+    return Box(title.x, title.y + title.h, title.w, height)
+
+
 def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float, gap: float,
-           shift: float) -> dict[str, Box] | None:
+           shift: float, reserved: Sequence[Box] = ()) -> dict[str, Box] | None:
     """`gap`: поле под размеры, мм; `shift`: доля свободного места, на которую главные виды отодвинуты от угла."""
     x0, y0, x1, y1 = frame(sheet_format)
     x0, y0, x1, y1 = x0 + FRAME_GAP, y0 + FRAME_GAP, x1 - FRAME_GAP, y1 - FRAME_GAP
@@ -122,15 +132,18 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
         if name not in size:
             continue
         w, h = size[name]
+        below, above = SECTION_PAD if name == "section" else (0.0, 0.0)
         step = 5.0
-        y = title.y + title.h + FRAME_GAP
+        y = title.y + title.h + FRAME_GAP + below
         spot = None
         # ищем свободное место справа налево, снизу вверх (ближе к основной надписи)
-        while spot is None and y + h <= y1:
+        while spot is None and y + h + above <= y1:
             x = x1 - w
             while x >= x0:
                 candidate = Box(x, y, w, h)
-                if not any(_overlap(candidate, other, gap) for other in boxes.values()):
+                padded = Box(x, y - below, w, h + below + above)
+                if not any(_overlap(padded, other, gap) for other in boxes.values()) \
+                        and not any(_overlap(padded, other, FRAME_GAP) for other in reserved):
                     spot = candidate
                     break
                 x -= step
@@ -142,7 +155,7 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
 
 
 def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", scale: float | None = None,
-           gap: float = DIM_GAP) -> Layout:
+           gap: float = DIM_GAP, reserved: Sequence[Box] = ()) -> Layout:
     """Расставить виды. `sizes`: имя вида (см. VIEW_NAMES) -> (ширина, высота) при 1:1; «front» обязателен.
 
     Без `scale` берётся самый крупный масштаб ГОСТ, при котором всё помещается без наложений.
@@ -157,7 +170,7 @@ def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", s
         gap = max(gap, DIM_GAP)
         boxes = None
         for shift in (0.4, 0.2, 0.0):          # ближе к середине листа, если помещается
-            boxes = _place(sheet_format, sizes, candidate, gap, shift)
+            boxes = _place(sheet_format, sizes, candidate, gap, shift, reserved)
             if boxes is not None:
                 break
         if boxes is not None:

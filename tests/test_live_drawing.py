@@ -46,7 +46,7 @@ class LiveDrawingTest(unittest.TestCase):
                            ("a3_section", {"section": True, "requirements": [
                                "Острые кромки притупить.", "Неуказанные предельные отклонения по ГОСТ 30893.1."]}),
                            ("a4_section_1to2", {"format": "A4", "scale": "1:2", "section": {"view": "front"},
-                                                "views": ["front", "top"]})):
+                                                "requirements": ["Острые кромки притупить."], "views": ["front", "top"]})):
             with self.subTest(name):
                 target = out / f"{name}.cdw"
                 with drawing2d.build(kompas, part_path, spec) as (doc, report):
