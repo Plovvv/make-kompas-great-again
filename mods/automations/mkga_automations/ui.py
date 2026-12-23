@@ -51,6 +51,7 @@ class AutomationsWindow(ModWindow):
         box = self.params
         self.query = tk.StringVar()
         self.category = tk.StringVar(value=ALL)
+        ttk.Label(box, text="Поиск", style="Card.TLabel").pack(anchor="w")
         ttk.Entry(box, textvariable=self.query).pack(fill="x", pady=(0, t.pad_small))
         self.query.trace_add("write", lambda *_: self._render())
         self.category_box = ttk.Combobox(box, textvariable=self.category, state="readonly", values=[ALL])

@@ -266,7 +266,7 @@ class ConfirmWindow:
         _w, screen_h = screen_size(self.root)
         line_px = max(1, int(t.font_small.metrics("linespace")))
         max_lines = max(6, int(screen_h * 0.30) // line_px)
-        height = max(2, min(max_lines, sum(max(1, math.ceil(len(x) / 60)) for x, _t in shown)))
+        height = max(3, min(max_lines, 1 + sum(max(1, math.ceil(len(x) / 60)) for x, _t in shown)))
         self.note_text = tk.Text(
             holder, height=height, wrap="word", relief="flat", borderwidth=0, highlightthickness=0,
             background=p.surface, foreground=p.muted, font=t.font_small, cursor="arrow",
