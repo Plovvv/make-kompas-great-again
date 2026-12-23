@@ -27,12 +27,14 @@ READ_ONLY_TOOLS = frozenset({
     "recipe_validate",
     "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview", "part_params",
     "model_info", "model_edit_preview", "vcs_status", "vcs_log",
+    "assembly_parts", "assembly_mass", "assembly_material_preview",
 })
 
 #: Инструменты MKGA, которые пишут файлы или версии. Их нельзя разрешать автоматически: запись подтверждается
 #: окном MKGA (`mkga/mcp/confirm.py`) и сессией отката.
 WRITING_TOOLS = frozenset({
-    "part_create_from_standard", "recipe_create", "assembly_create", "part_params_set", "model_edit_apply", "vcs_commit",
+    "part_create_from_standard", "recipe_create", "assembly_create", "part_params_set", "model_edit_apply", "assembly_material_apply",
+    "vcs_commit",
     "vcs_restore",
 })
 
