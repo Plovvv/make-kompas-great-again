@@ -2,9 +2,9 @@
 
     MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_assembly_bulk -v
 
-Сборка «плита + 4 винта DIN 912 + 4 шайбы» (docs/recipes/assemblies/plate-screws.mkga.json) строится во
+Сборка «брусок + 2 штифта» (`tests.test_assembly.small_recipe`, каталог не нужен) строится во
 временной папке; документы пользователя не трогаются. Проверяется: обход состава с количествами, масса по
-материалам, материал всем деталям раздела «Стандартные изделия» через `assembly_material_apply` (масса
+материалам, материал всем деталям по имени через `assembly_material_apply` (масса
 пересчитана КОМПАСом по новой плотности), откат одной сессией возвращает файлы, открытых документов не остаётся.
 """
 
@@ -17,7 +17,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "docs" / "recipes" / "assemblies" / "plate-screws.mkga.json"
 
 
 @unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS") == "1", "нужен запущенный КОМПАС (MKGA_LIVE_KOMPAS=1)")
@@ -35,7 +34,8 @@ class LiveAssemblyBulkTests(unittest.TestCase):
         folder = self.tmp / "проект"
         folder.mkdir()
         os.environ.setdefault(assembly.UNVERIFIED_ENV, "1")
-        data = assembly.parse(EXAMPLE.read_text(encoding="utf-8"))
+        from tests.test_assembly import small_recipe
+        data = small_recipe()
         with self.store.begin("live", "сборка") as session:
             self.result = assembly.build(data, self.k, folder, session, "Плита", allow_unverified=True)
         self.proposals = []
@@ -58,13 +58,13 @@ class LiveAssemblyBulkTests(unittest.TestCase):
         asm = str(self.result.path)
         parts = json.loads(self.call("assembly_parts", {"path": asm}).text().split(DATA_MARKER, 1)[1])["parts"]
         print([(p["name"], p["quantity"], p["material"], p["mass_g"], p["section"]) for p in parts])
-        self.assertGreaterEqual(sum(p["quantity"] for p in parts), 9)
+        self.assertEqual(sum(p["quantity"] for p in parts), 3)
         mass = self.call("assembly_mass", {"path": asm}).text()
         print(mass)
-        args = {"path": asm, "name": "DIN", "set_material": "Алюминий", "density_g_cm3": 2.7}
+        args = {"path": asm, "name": "Штифт", "set_material": "Алюминий", "density_g_cm3": 2.7}
         print(self.call("assembly_material_preview", args).text())
         self.call("assembly_material_apply", args)
-        after = json.loads(self.call("assembly_parts", {"path": asm, "name": "DIN"}).text()
+        after = json.loads(self.call("assembly_parts", {"path": asm, "name": "Штифт"}).text()
                            .split(DATA_MARKER, 1)[1])["parts"]
         self.assertTrue(after)
         for p in after:
