@@ -112,8 +112,21 @@ def draw_automations(size: int = SIZE) -> raster.Image:
     return img
 
 
+def draw_rename(size: int = SIZE) -> raster.Image:
+    """«Переименование»: два ярлыка с именами (старый и новый) и стрелка между ними."""
+    color = "#B45309"
+    img = _base(size, color)
+    s = size
+    img.rrect(0.16 * s, 0.20 * s, 0.68 * s, 0.17 * s, 0.04 * s, WHITE)              # старое имя
+    img.fill_sdf(polygon_sdf(_pts(s, [(0.50, 0.62), (0.40, 0.46), (0.60, 0.46)])), WHITE)   # стрелка вниз
+    img.fill_sdf(polyline_sdf(_pts(s, [(0.50, 0.40), (0.50, 0.50)]), 0.04 * s), WHITE)
+    img.rrect(0.16 * s, 0.66 * s, 0.68 * s, 0.17 * s, 0.04 * s, WHITE)              # новое имя
+    img.fill_sdf(polyline_sdf(_pts(s, [(0.23, 0.745), (0.62, 0.745)]), 0.025 * s), color)
+    return img
+
+
 ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom,
-         "automations": draw_automations}
+         "automations": draw_automations, "rename": draw_rename}
 
 
 def icon_path(mod_id: str) -> Path:
