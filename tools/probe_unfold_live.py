@@ -308,6 +308,46 @@ def straighten6(kompas):
             part.close()
 
 
+def unfold_params(kompas):
+    """Параметры развёртки (как руками: «основная плоскость» = неподвижная грань/плоскость): UnfoldPlane, FixedFaces,
+    UpdateParam, Unfold=True. Кандидаты: плоскость XOY по умолчанию и каждая плоская грань. Печать IsCreated и габарита."""
+    probe = new_bent(kompas)
+    try:
+        n_faces = len([f for f in probe.faces() if getattr(f, "IsPlanar", False)])
+    finally:
+        probe.close()
+    for cand in ["XOY"] + list(range(n_faces)):
+        part = new_bent(kompas)
+        try:
+            params = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+            if cand == "XOY":
+                target = part.top.DefaultObject(1)
+            else:
+                target = [f for f in part.faces() if getattr(f, "IsPlanar", False)][cand]
+            steps = []
+            for label, action in (
+                    ("UnfoldPlane", lambda: setattr(params, "UnfoldPlane", target)),
+                    ("FixedFaces", lambda: setattr(params, "FixedFaces", [target]) if cand != "XOY" else None),
+                    ("UpdateParam", lambda: params.UpdateParam()),
+                    ("Unfold=True", lambda: setattr(params, "Unfold", True))):
+                try:
+                    res = action()
+                    steps.append(f"{label}={res}")
+                except Exception as exc:  # noqa: BLE001
+                    steps.append(f"{label} ошибка {str(exc)[:60]}")
+            created = None
+            try:
+                created = params.IsCreated
+            except Exception as exc:  # noqa: BLE001
+                created = f"ошибка {str(exc)[:40]}"
+            print(f"cand={cand}: {'; '.join(steps)}; IsCreated={created}")
+            report(part, "после")
+        except Exception as exc:  # noqa: BLE001
+            print(f"cand={cand} не вышло:", str(exc)[:150])
+        finally:
+            part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -315,7 +355,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"straighten6": straighten6, "straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"unfoldparams": unfold_params, "straighten6": straighten6, "straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
