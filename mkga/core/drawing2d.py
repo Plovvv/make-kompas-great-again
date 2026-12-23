@@ -517,7 +517,8 @@ def build(kompas: Kompas, source: Path, spec: dict):
         sheet_format, plan, demand_box, grown = settle_sheet(sizes, sheet_format, scale, ladder + 8.0, requirements,
                                                              planned, grow=auto_sheet)
         roomy = False
-        if planned and dd.crowded(planned, plan.scale):
+        crowded = bool(planned) and dd.crowded(planned, plan.scale)
+        if crowded:
             # тесные звенья цепочек: ставим цепочку дальше от вида, чтобы числам хватило места на полках; берём это,
             # только если масштаб от этого не падает
             wide = dd.plan(dim_views, roomy=True)
@@ -540,7 +541,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
                             "задайте масштаб крупнее или лист больше")
         count = 0
         if planned:
-            count = _add_dimensions(items, plan, planned, warnings, stagger=roomy)
+            count = _add_dimensions(items, plan, planned, warnings, stagger=roomy or crowded)
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
