@@ -232,6 +232,7 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
 SHELF_LENGTH = 3.0         # длина полки у числа тесного звена цепочки, мм листа
 SHELF_LIFT = 7.0           # на сколько полка поднята над размерной линией (высота цифры около 7 мм, проверено)
 SHELF_SIDE = 4.0           # у вертикальной цепочки полка уходит влево на столько
+TEXT_HEIGHT = 7.4          # высота цифры размера в мм листа (IDimensionText.Height, v25)
 
 
 def _text_width(dim, value: float) -> float:
@@ -244,24 +245,42 @@ def _text_width(dim, value: float) -> float:
     return dd.TEXT_CHAR_W * len(f"{value:g}")
 
 
-def stagger_plan(lengths: Sequence[float], widths: Sequence[float]) -> list[int]:
-    """Какие звенья цепочки (по порядку вдоль неё) вынести на полку: в каждой серии подряд идущих тесных звеньев
-    (длина линии на листе короче числа плюс 2 мм) выносится каждое второе, начиная со второго."""
-    out: list[int] = []
-    run = 0
+def tight_runs(lengths: Sequence[float], widths: Sequence[float]) -> list[list[int]]:
+    """Серии подряд идущих тесных звеньев цепочки (длина линии на листе короче числа плюс 2 мм); одиночные не берутся."""
+    runs: list[list[int]] = []
+    current: list[int] = []
     for i, (length, width) in enumerate(zip(lengths, widths)):
         if length < width + 2.0:
-            run += 1
-            if run % 2 == 0:
-                out.append(i)
+            current.append(i)
         else:
-            run = 0
+            if len(current) > 1:
+                runs.append(current)
+            current = []
+    if len(current) > 1:
+        runs.append(current)
+    return runs
+
+
+def stagger_plan(lengths: Sequence[float], widths: Sequence[float]) -> list[int]:
+    """Какие звенья цепочки вынести на полку в два яруса: в каждой серии тесных звеньев каждое второе, начиная со второго.
+    Работает, пока числа одного яруса (через звено) не слипаются: 2 длины звена не короче числа плюс 2 мм."""
+    out: list[int] = []
+    for run in tight_runs(lengths, widths):
+        if all(2 * lengths[i] >= widths[i] + 2.0 for i in run):
+            out.extend(run[1::2])
     return out
 
 
+def fan_runs(lengths: Sequence[float], widths: Sequence[float]) -> list[list[int]]:
+    """Серии, где двух ярусов мало (звено меньше половины числа): все числа серии разводятся веером на полках с шагом
+    «ширина числа плюс 1,5 мм» вокруг середины серии (проверено на v25: четыре звена 8,75 на A3 1:2)."""
+    return [run for run in tight_runs(lengths, widths) if any(2 * lengths[i] < widths[i] + 2.0 for i in run)]
+
+
 def _stagger_chains(built: list, scale: float, warnings: list) -> None:
-    """Тесные звенья цепочки: числа соседних звеньев на полку выше и ниже, чтобы не слипались. Набор свойств найден
-    живой пробой v25 (TextType 2 «на полке», ShelfDirection, ShelfLength, затем сдвиг ShelfX/ShelfY и ещё Update).
+    """Тесные звенья цепочки: числа соседних звеньев на полку выше и ниже или веером, чтобы не слипались. Набор свойств
+    найден живой пробой v25 (TextType 2 «на полке», ShelfDirection, ShelfLength, затем сдвиг ShelfX/ShelfY и ещё Update).
+    Сдвиги ShelfX и ShelfY в единицах вида (мм листа делятся на масштаб вида).
     Ссылки на размеры живут только до сохранения: вызывать до save_as и render."""
     groups: dict[tuple, list] = {}
     for spec, dim in built:
@@ -274,12 +293,18 @@ def _stagger_chains(built: list, scale: float, warnings: list) -> None:
         lengths = [abs(spec.value) * scale for spec, _dim in chain]
         for index in stagger_plan(lengths, widths):
             try:
-                _to_shelf(chain[index][1], horizontal)
+                _to_shelf(chain[index][1], horizontal, scale)
             except Exception:      # noqa: BLE001 - числа остаются на линии, предупреждение о тесноте уже есть
                 warnings.append(f"число размера {chain[index][0].value:g} не удалось вынести на полку")
+        for run in fan_runs(lengths, widths):
+            step = (max(widths[i] for i in run) + 1.5) if horizontal else (TEXT_HEIGHT + 1.5)
+            try:
+                _fan_out([chain[i][1] for i in run], horizontal, scale, step)
+            except Exception:      # noqa: BLE001
+                warnings.append("числа тесных звеньев цепочки не удалось развести веером")
 
 
-def _to_shelf(dim, horizontal: bool) -> None:
+def _to_shelf(dim, horizontal: bool, scale: float = 1.0) -> None:
     put = lambda member, value: com_iface.put(dim, "IDimensionParams", member, value)      # noqa: E731
     put("TextType", 2)                                   # ksDTPOnShelf
     put("ShelfDirection", 1 if horizontal else -1)
@@ -287,11 +312,34 @@ def _to_shelf(dim, horizontal: bool) -> None:
     if not dim.Update():
         raise KompasError("КОМПАС не обновил размер с полкой")
     if horizontal:
-        dim.ShelfY = dim.ShelfY + SHELF_LIFT
+        dim.ShelfY = dim.ShelfY + SHELF_LIFT / scale
     else:
-        dim.ShelfX = dim.ShelfX - SHELF_SIDE
+        dim.ShelfX = dim.ShelfX - SHELF_SIDE / scale
     if not dim.Update():
         raise KompasError("КОМПАС не обновил размер после сдвига полки")
+
+
+def _fan_out(dims: list, horizontal: bool, scale: float, step: float) -> None:
+    """Все числа серии на полки, концы полок разведены вдоль цепочки с шагом `step` (мм листа) вокруг середины серии."""
+    n = len(dims)
+    for dim in dims:
+        com_iface.put(dim, "IDimensionParams", "TextType", 2)
+        com_iface.put(dim, "IDimensionParams", "ShelfDirection", 1 if horizontal else -1)
+        com_iface.put(dim, "IDimensionParams", "ShelfLength", SHELF_LENGTH)
+        if not dim.Update():
+            raise KompasError("КОМПАС не обновил размер с полкой")
+    centers = [dim.X3 if horizontal else dim.Y3 for dim in dims]
+    middle = sum(centers) / n
+    for i, dim in enumerate(dims):
+        target = middle + (i - (n - 1) / 2) * step / scale
+        if horizontal:
+            dim.ShelfX = target
+            dim.ShelfY = dim.ShelfY + SHELF_LIFT / scale
+        else:
+            dim.ShelfX = dim.ShelfX - SHELF_SIDE / scale
+            dim.ShelfY = target
+        if not dim.Update():
+            raise KompasError("КОМПАС не обновил размер после сдвига полки")
 
 
 def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: str, warnings: list) -> None:
