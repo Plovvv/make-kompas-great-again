@@ -79,6 +79,7 @@ class ComponentsWindow(WindowBase):
         self._selected_set: sets.FastenerSet | None = None
         self._last_components: dict = {}   # запись place.make_record, не COM-объекты
         self._selection_valid = False
+        self._swap_planes = False        # две грани: верх набора на нижней по Y (читается рабочим потоком)
         self._slot_mode = False          # читается рабочим потоком: обычный bool, не tk-переменная
         self._sets_poll_job: str | None = None
 
@@ -477,7 +478,11 @@ class ComponentsWindow(WindowBase):
         self.slot_var = tk.BooleanVar(value=False)
         self.slot_check = ttk.Checkbutton(row, text="Паз: две скруглённые стенки, по центру", variable=self.slot_var,
                                           style="Card.TCheckbutton", command=self._on_slot_toggled)
-        self.slot_check.pack(side="left")
+        self.slot_check.pack(side="left", padx=(0, t.px(4)))
+        self.swap_var = tk.BooleanVar(value=False)
+        self.swap_check = ttk.Checkbutton(row, text="Верх и низ наоборот", variable=self.swap_var,
+                                          style="Card.TCheckbutton", command=self._on_swap_toggled)
+        self.swap_check.pack(side="left")
         # кнопка «Поставить» включается по выделению (не в _buttons: там её отключает/включает занятость)
         self._buttons += [self.new_set_btn, self.edit_set_btn, self.delete_set_btn, self.undo_btn]
         self.register("sets_status", self._on_sets_status)
@@ -491,7 +496,8 @@ class ComponentsWindow(WindowBase):
         self.sets_steps_var.set(
             "1. Откройте сборку в КОМПАС (деталь с отверстиями уже вставлена).\n"
             "2. Выделите в КОМПАС отверстие (цилиндрическую грань) и, удерживая Ctrl, плоскую грань, на которую лягут детали. "
-            "Для нескольких отверстий выделите их все и одну плоскость.\n"
+            "Для нескольких отверстий выделите их все и одну плоскость. Чтобы детали ниже опорной (например гайка) "
+            "ложились на нижнюю грань пакета, выделите две плоскости: верхнюю и нижнюю.\n"
             "3. Нажмите «Поставить в выделенное». Отмена: «Отменить последнюю расстановку».")
 
     def _toggle_sets(self) -> None:
@@ -555,22 +561,46 @@ class ComponentsWindow(WindowBase):
             walls = [i for i in items if i.get("surface") == "cylinder"]
             if len(walls) != 2:
                 return f"Паз: выделите две скруглённые стенки (сейчас {len(walls)}) и одну плоскость", False
-            if len(planes) != 1:
-                return "Паз: не хватает плоской грани: выделите ровно одну опорную плоскость", False
+            if len(planes) not in (1, 2):
+                return "Паз: не хватает плоской грани: выделите одну опорную плоскость (или две: верх и низ)", False
             try:
                 slot = fasten.slot_from(walls[0], walls[1])
             except fasten.FastenError as e:
                 return f"Паз: {e}", False
+            if len(planes) == 2:
+                bad = self._planes_problem(planes)
+                if bad:
+                    return bad, False
             return (f"Паз: радиус {slot['radius']:g} мм, расстояние между центрами скруглений "
                     f"{2 * slot['slot_half']:g} мм ✓, плоскость ✓ — набор встанет по центру"), True
         if not holes and not planes:
             return "Ничего не выделено: выделите отверстие и плоскую грань", False
         if not holes:
             return "Не хватает цилиндрической грани отверстия", False
-        if len(planes) != 1:
-            return "Не хватает плоской грани: выделите ровно одну опорную плоскость", False
+        if len(planes) not in (1, 2):
+            return "Не хватает плоской грани: выделите одну опорную плоскость (или две: верх и низ пакета)", False
         n = len(holes)
+        if len(planes) == 2:
+            bad = self._planes_problem(planes)
+            if bad:
+                return bad, False
+            return (f"Сейчас выделено: {n} {_plural(n, 'отверстие', 'отверстия', 'отверстий')} ✓, две грани пакета ✓ — "
+                    f"верх набора на верхней грани, детали ниже опорной на нижней"), True
         return f"Сейчас выделено: {n} {_plural(n, 'отверстие', 'отверстия', 'отверстий')} ✓, плоскость ✓ — можно ставить", True
+
+    def _planes_problem(self, planes) -> str:
+        """Текст, почему две выделенные грани не годятся как верх и низ пакета, или пусто."""
+        try:
+            fasten.order_planes(planes[0], planes[1])
+        except fasten.FastenError as e:
+            return f"Две грани: {e}"
+        std_set = self._selected_set
+        if std_set is not None and std_set.seat <= 0:
+            return "Две грани: в этом наборе нет деталей под опорной (гайки снизу), нужна одна плоскость"
+        return ""
+
+    def _on_swap_toggled(self) -> None:
+        self._swap_planes = bool(self.swap_var.get())
 
     def _on_slot_toggled(self) -> None:
         self._slot_mode = bool(self.slot_var.get())      # статус обновится при ближайшем опросе выделения
@@ -724,6 +754,7 @@ class ComponentsWindow(WindowBase):
             return
         folder = Path(self.folder_var.get().strip())
         slot_mode = self._slot_mode
+        swap = self._swap_planes
 
         def work(ctx) -> None:
             kompas = ctx.kompas()
@@ -758,12 +789,22 @@ class ComponentsWindow(WindowBase):
             if slot_mode and not holes:
                 self.log("Паз: выделите две скруглённые стенки паза и одну плоскую опорную грань.", tag="error")
                 return
-            if not holes or len(planes) != 1:
-                self.log("Выделите отверстия (цилиндрические грани или круглые рёбра) и одну плоскую опорную грань.", tag="error")
+            if not holes or len(planes) not in (1, 2):
+                self.log("Выделите отверстия (цилиндрические грани или круглые рёбра) и одну плоскую опорную грань "
+                         "(или две: верх и низ пакета).", tag="error")
                 return
+            low = planes[1] if len(planes) == 2 else None
+            if low is not None:
+                try:
+                    note = place.two_plane_warning(self.catalog.standards, doc, std_set, planes[0], low, swap)
+                except (place.PlaceError, sets.SetError) as e:
+                    self.log(str(e), tag="error")
+                    return
+                if note:
+                    ctx.log(note, tag="error")
             ctx.log(f"{selection.summary([selection.describe(o, top) for o in raw])}: ставлю набор «{std_set.name}»…")
             start = place.part_count(doc)
-            components = place.place_many(kompas, ctx.session, self.catalog.standards, doc, folder, std_set, holes, planes[0])
+            components = place.place_many(kompas, ctx.session, self.catalog.standards, doc, folder, std_set, holes, planes[0], low, swap)
             # не COM-объекты: они принадлежат этому потоку и после него недоступны (0x8001010E)
             self._last_components = place.make_record(doc, start)
             n_holes = len(holes)
