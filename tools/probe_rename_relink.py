@@ -34,8 +34,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 # --- правка записи Sources (работает без КОМПАС, проверяется тестом) ----------------------------------------
 
 def encodings_of(text: str) -> dict[str, bytes]:
-    """Как путь может лежать в байтах: UTF-16 (LE) и UTF-8."""
-    return {"utf-16le": text.encode("utf-16-le"), "utf-8": text.encode("utf-8")}
+    """Как путь может лежать в байтах: UTF-16 (LE и BE; на v25 у Sources метка BE) и UTF-8."""
+    return {"utf-16le": text.encode("utf-16-le"), "utf-16be": text.encode("utf-16-be"), "utf-8": text.encode("utf-8")}
 
 
 def find_path_everywhere(a3d: Path, path_text: str) -> dict[str, list[str]]:
