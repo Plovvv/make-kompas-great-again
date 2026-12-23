@@ -95,22 +95,65 @@ LINE_H = 8.0                          # высота строки требова
 CHAR_W = 3.0                          # ширина знака, мм листа, с запасом (шрифт чертёжный, около 3,5 мм высотой)
 
 
-def requirements_box(sheet_format: str, lines: int) -> Box:
-    """Место технических требований. На альбомных листах это нижний левый угол рамки рядом с основной надписью (так
-    их ставят на чертежах комплекта), на A4 места сбоку нет: над основной надписью. Габариты задаются КОМПАСу: его
-    авторазмещение при наличии разреза уносит блок за рамку листа."""
+def _above_title(sheet_format: str, lines: int) -> Box:
     title = title_block(sheet_format)
-    x0, y0, _x1, _y1 = frame(sheet_format)
-    width = title.x - (x0 + 5.0) - 10.0
-    if width >= 120.0:
-        return Box(x0 + 5.0, y0 + 3.0, width, LINE_H * lines + 5.0)
     return Box(title.x + 5.0, title.y + title.h + REQUIREMENTS_LIFT, title.w - 5.0, LINE_H * lines + 5.0)
 
 
-def requirement_rows(texts: Sequence[str], sheet_format: str) -> int:
-    """Сколько строк займут пункты (с номером «N »), перенос по ширине места, с запасом."""
-    per_line = max(20, int((requirements_box(sheet_format, 1).w - 6.0) / CHAR_W))
+def _beside_title(sheet_format: str, lines: int) -> Box | None:
+    title = title_block(sheet_format)
+    x0, y0, _x1, _y1 = frame(sheet_format)
+    width = title.x - (x0 + 5.0) - 10.0
+    return Box(x0 + 5.0, y0 + 3.0, width, LINE_H * lines + 5.0) if width >= 120.0 else None
+
+
+def requirements_box(sheet_format: str, lines: int) -> Box:
+    """Место технических требований по умолчанию: колонка над основной надписью (ГОСТ 2.316, не шире надписи).
+    Габариты задаются КОМПАСу: его авторазмещение при наличии разреза уносит блок за рамку листа."""
+    return _above_title(sheet_format, lines)
+
+
+def _rows(texts: Sequence[str], width: float) -> int:
+    per_line = max(20, int((width - 6.0) / CHAR_W))
     return sum(-(-(len(t) + 3) // per_line) for t in texts)
+
+
+def requirement_rows(texts: Sequence[str], sheet_format: str) -> int:
+    """Сколько строк займут пункты (с номером «N ») в колонке над основной надписью, с запасом на перенос."""
+    return _rows(texts, _above_title(sheet_format, 1).w)
+
+
+def requirement_places(sheet_format: str, texts: Sequence[str], extra_rows: int = 0) -> list[Box]:
+    """Где можно поставить требования, по предпочтению: над основной надписью, затем (вторая колонка, ГОСТ 2.316
+    допускает, когда первой не хватает) слева от неё, если лист альбомный."""
+    places = [_above_title(sheet_format, _rows(texts, _above_title(sheet_format, 1).w) + extra_rows)]
+    beside = _beside_title(sheet_format, 1)
+    if beside is not None:
+        places.append(_beside_title(sheet_format, _rows(texts, beside.w) + extra_rows))
+    return places
+
+
+def layout_with_requirements(sizes, sheet_format: str, scale: float | None, gap: float, texts: Sequence[str],
+                             extra_rows: int = 0) -> tuple[Layout, Box | None]:
+    """Раскладка с местом под требования: колонка над основной надписью; слева от неё только если над надписью виды
+    не помещаются или мельче AUTO_MIN_SCALE и слева выходит крупнее."""
+    if not texts and not extra_rows:
+        return layout(sizes, sheet_format, scale, gap=gap), None
+    best: tuple[Layout, Box] | None = None
+    error: LayoutError | None = None
+    for box in requirement_places(sheet_format, texts, extra_rows):
+        try:
+            got = layout(sizes, sheet_format, scale, gap=gap, reserved=[box])
+        except LayoutError as exc:
+            error = exc
+            continue
+        if best is None or got.scale > best[0].scale + 1e-12:
+            best = (got, box)
+        if scale or got.scale >= AUTO_MIN_SCALE - 1e-12:       # над штампом вид читается: вторая колонка не нужна
+            break
+    if best is None:
+        raise error or LayoutError("виды не помещаются")
+    return best
 
 
 def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float, gap: float,
@@ -220,8 +263,6 @@ def auto_format(dims: Sequence[float], names: Sequence[str], *, scale: float | N
         raise LayoutError("у детали нулевой габарит: чертёж строить не из чего")
     best: tuple[str, float] | None = None
     for sheet in FORMATS:
-        need = rows + requirement_rows(requirements, sheet) if requirements else rows
-        reserved = [requirements_box(sheet, need)] if need else []
         worst: float | None = None
         for axis in ((depth,) if depth is not None else range(3)):
             h, v = (dims[i] for i in range(3) if i != axis)
@@ -237,7 +278,7 @@ def auto_format(dims: Sequence[float], names: Sequence[str], *, scale: float | N
             if section:
                 sizes["section"] = (h, v)
             try:
-                got = layout(sizes, sheet, scale, gap=_AUTO_GAP, reserved=reserved).scale
+                got = layout_with_requirements(sizes, sheet, scale, _AUTO_GAP, requirements, rows)[0].scale
             except LayoutError:
                 worst = None
                 break

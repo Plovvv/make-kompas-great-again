@@ -358,12 +358,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
         if spec.get("dimensions", True):
             planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
-        reserved = []
-        demand_box = None
-        if requirements:
-            demand_box = dl.requirements_box(sheet_format, dl.requirement_rows(requirements, sheet_format))
-            reserved.append(demand_box)
-        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
+        plan, demand_box = dl.layout_with_requirements(sizes, sheet_format, scale, ladder + 8.0, requirements)
         _move_views(items, plan)
         tight = dd.crowded(planned, plan.scale)
         if tight:
