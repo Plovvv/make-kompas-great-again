@@ -96,6 +96,45 @@ def sketch_bend(kompas):
         part.close()
 
 
+def members(iface: str) -> list[str]:
+    import pythoncom
+    tlb = pythoncom.LoadRegTypeLib("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 1, 0, 0)
+    out = []
+    for i in range(tlb.GetTypeInfoCount()):
+        if tlb.GetDocumentation(i)[0] == iface:
+            ti = tlb.GetTypeInfo(i)
+            for j in range(ti.GetTypeAttr().cFuncs):
+                out.append(ti.GetNames(ti.GetFuncDesc(j).memid)[0])
+    return out
+
+
+def straighten(kompas):
+    """Развёртка внутри детали: ISheetMetalBendedStraightens (и Straighten у отгиба)."""
+    for iface in ("ISheetMetalBendedStraightens", "ISheetMetalBendedStraighten", "ISheetMetalBendUnfoldParameters"):
+        print(iface, members(iface))
+    part = new_bent(kompas)
+    try:
+        report(part, "с отгибом")
+        coll = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens")
+        print("Count до:", coll.Count)
+        item = coll.Add()
+        print("Add ->", item)
+        for name in members("ISheetMetalBendedStraighten"):
+            try:
+                print("  ", name, "=", getattr(item, name))
+            except Exception as exc:  # noqa: BLE001
+                print("  ", name, "нет:", str(exc)[:80])
+        try:
+            print("Update:", item.Update(), "Valid:", item.Valid)
+        except Exception as exc:  # noqa: BLE001
+            print("Update не вышел:", str(exc)[:200])
+        report(part, "после")
+    except Exception as exc:  # noqa: BLE001
+        print("не вышло:", str(exc)[:300])
+    finally:
+        part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -103,7 +142,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
