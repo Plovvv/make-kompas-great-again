@@ -29,6 +29,19 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(offsets, sorted(offsets))
         self.assertEqual(len(set(offsets)), 3)
 
+    def test_many_holes_make_one_chain_not_a_ladder(self):
+        holes = tuple(dd.Circle(-60 + 30 * i, 0, 3) for i in range(5))
+        front = dd.View("front", (-80, -20, 80, 20), "x", "y", holes)
+        horizontal = [d for d in dd.plan([front]) if isinstance(d, dd.Linear) and d.horizontal]
+        chain = [d for d in horizontal if d.offset == dd.FIRST_OFFSET]
+        self.assertEqual([d.value for d in chain], [20, 30, 30, 30, 30])
+        self.assertEqual(sorted({d.offset for d in horizontal}), [dd.FIRST_OFFSET, dd.FIRST_OFFSET + dd.STEP])
+
+    def test_few_holes_keep_positions_from_edge(self):
+        front = dd.View("front", (-40, -20, 40, 20), "x", "y", (dd.Circle(-20, 0, 6), dd.Circle(20, 0, 6)))
+        values = [d.value for d in dd.plan([front]) if isinstance(d, dd.Linear) and d.horizontal]
+        self.assertEqual(values, [20, 60, 80])
+
 
 if __name__ == "__main__":
     unittest.main()
