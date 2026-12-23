@@ -54,6 +54,10 @@ class _FakeMenu:
     def add_separator(self):
         pass
 
+    def add_cascade(self, **kwargs):
+        self.labels.append(str(kwargs.get("label") or ""))
+        self.commands.append(None)
+
     def tk_popup(self, *args):
         pass
 
@@ -133,8 +137,15 @@ class AgentSelectionTests(unittest.TestCase):
         menu = _FakeMenu()
         with mock.patch.object(tk, "Menu", lambda *a, **k: menu):
             window._show_plus_menu()
-        self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде"])
+        self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде",
+                                       "Сделать автоматизацию", "Доработать автоматизацию",
+                                       "Объединить автоматизации"])
         self.assertEqual(menu.commands[1], window._append_selection)
+
+    def test_automation_make_fills_input(self) -> None:
+        window = self.window
+        window._automation_make()
+        self.assertIn("automation_save", window._input_text())
 
     def test_append_selection_fills_input(self) -> None:
         window = self.window
