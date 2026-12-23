@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
-from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl
+from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl, drawing_notes as dn
 from .inspect3d import read_bounds
 from .kompas import Kompas, KompasError, com_errors
 
@@ -52,6 +52,7 @@ class Report:
     views: list
     dimensions: int
     warnings: list
+    notes: list = field(default_factory=list)       # что агент решил сам (лист, виды): не замечания
 
 
 def read_model(kompas: Kompas, path: Path) -> ModelData:
@@ -173,9 +174,10 @@ def _set_prefix(dim, text: str) -> None:
     line.Str = text
 
 
-def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: list) -> int:
+def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: list, stagger: bool = False) -> int:
     by_name = {item.name: item for item in items}
     count = 0
+    built: list = []
     for spec in dims:
         item = by_name[spec.view]
         with com_errors(f"размер на виде {spec.view}"):
@@ -200,10 +202,127 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
                 warnings.append(f"размер {expected:g} на виде {spec.view} не построился")
                 continue
         count += 1
+        if isinstance(spec, dd.Linear):
+            built.append((spec, dim))
         value = _nominal(dim)
         if value is not None and abs(value - expected) > 1e-3:
             warnings.append(f"размер на виде {spec.view}: КОМПАС показывает {value:g}, по модели {expected:g}")
+    if stagger:
+        _stagger_chains(built, plan.scale, warnings)
     return count
+
+
+SHELF_LENGTH = 3.0         # длина полки у числа тесного звена цепочки, мм листа
+SHELF_LIFT = 7.0           # на сколько полка поднята над размерной линией (высота цифры около 7 мм, проверено)
+SHELF_SIDE = 4.0           # у вертикальной цепочки полка уходит влево на столько
+TEXT_HEIGHT = 7.4          # высота цифры размера в мм листа (IDimensionText.Height, v25)
+
+
+def _text_width(dim, value: float) -> float:
+    try:
+        width = float(com_iface.get(dim, "IDimensionText", "Width"))
+        if width > 0:
+            return width
+    except Exception:      # noqa: BLE001 - запасной расчёт по числу знаков
+        pass
+    return dd.TEXT_CHAR_W * len(f"{value:g}")
+
+
+def tight_runs(lengths: Sequence[float], widths: Sequence[float]) -> list[list[int]]:
+    """Серии подряд идущих тесных звеньев цепочки (длина линии на листе короче числа плюс 2 мм); одиночные не берутся."""
+    runs: list[list[int]] = []
+    current: list[int] = []
+    for i, (length, width) in enumerate(zip(lengths, widths)):
+        if length < width + 2.0:
+            current.append(i)
+        else:
+            if len(current) > 1:
+                runs.append(current)
+            current = []
+    if len(current) > 1:
+        runs.append(current)
+    return runs
+
+
+def stagger_plan(lengths: Sequence[float], widths: Sequence[float]) -> list[int]:
+    """Какие звенья цепочки вынести на полку в два яруса: в каждой серии тесных звеньев каждое второе, начиная со второго.
+    Работает, пока числа одного яруса (через звено) не слипаются: 2 длины звена не короче числа плюс 2 мм."""
+    out: list[int] = []
+    for run in tight_runs(lengths, widths):
+        if all(2 * lengths[i] >= widths[i] + 2.0 for i in run):
+            out.extend(run[1::2])
+    return out
+
+
+def fan_runs(lengths: Sequence[float], widths: Sequence[float]) -> list[list[int]]:
+    """Серии, где двух ярусов мало (звено меньше половины числа): все числа серии разводятся веером на полках с шагом
+    «ширина числа плюс 1,5 мм» вокруг середины серии (проверено на v25: четыре звена 8,75 на A3 1:2)."""
+    return [run for run in tight_runs(lengths, widths) if any(2 * lengths[i] < widths[i] + 2.0 for i in run)]
+
+
+def _stagger_chains(built: list, scale: float, warnings: list) -> None:
+    """Тесные звенья цепочки: числа соседних звеньев на полку выше и ниже или веером, чтобы не слипались. Набор свойств
+    найден живой пробой v25 (TextType 2 «на полке», ShelfDirection, ShelfLength, затем сдвиг ShelfX/ShelfY и ещё Update).
+    Сдвиги ShelfX и ShelfY в единицах вида (мм листа делятся на масштаб вида).
+    Ссылки на размеры живут только до сохранения: вызывать до save_as и render."""
+    groups: dict[tuple, list] = {}
+    for spec, dim in built:
+        groups.setdefault((spec.view, spec.horizontal, spec.offset), []).append((spec, dim))
+    for (_view, horizontal, _offset), chain in groups.items():
+        if len(chain) < dd.CHAIN_MIN:
+            continue
+        chain.sort(key=lambda sd: sd[0].p1[0] if horizontal else sd[0].p1[1])
+        widths = [_text_width(dim, spec.value) for spec, dim in chain]
+        lengths = [abs(spec.value) * scale for spec, _dim in chain]
+        for index in stagger_plan(lengths, widths):
+            try:
+                _to_shelf(chain[index][1], horizontal, scale)
+            except Exception:      # noqa: BLE001 - числа остаются на линии, предупреждение о тесноте уже есть
+                warnings.append(f"число размера {chain[index][0].value:g} не удалось вынести на полку")
+        for run in fan_runs(lengths, widths):
+            step = (max(widths[i] for i in run) + 1.5) if horizontal else (TEXT_HEIGHT + 1.5)
+            try:
+                _fan_out([chain[i][1] for i in run], horizontal, scale, step)
+            except Exception:      # noqa: BLE001
+                warnings.append("числа тесных звеньев цепочки не удалось развести веером")
+
+
+def _to_shelf(dim, horizontal: bool, scale: float = 1.0) -> None:
+    put = lambda member, value: com_iface.put(dim, "IDimensionParams", member, value)      # noqa: E731
+    put("TextType", 2)                                   # ksDTPOnShelf
+    put("ShelfDirection", 1 if horizontal else -1)
+    put("ShelfLength", SHELF_LENGTH)
+    if not dim.Update():
+        raise KompasError("КОМПАС не обновил размер с полкой")
+    if horizontal:
+        dim.ShelfY = dim.ShelfY + SHELF_LIFT / scale
+    else:
+        dim.ShelfX = dim.ShelfX - SHELF_SIDE / scale
+    if not dim.Update():
+        raise KompasError("КОМПАС не обновил размер после сдвига полки")
+
+
+def _fan_out(dims: list, horizontal: bool, scale: float, step: float) -> None:
+    """Все числа серии на полки, концы полок разведены вдоль цепочки с шагом `step` (мм листа) вокруг середины серии."""
+    n = len(dims)
+    for dim in dims:
+        com_iface.put(dim, "IDimensionParams", "TextType", 2)
+        com_iface.put(dim, "IDimensionParams", "ShelfDirection", 1 if horizontal else -1)
+        com_iface.put(dim, "IDimensionParams", "ShelfLength", SHELF_LENGTH)
+        if not dim.Update():
+            raise KompasError("КОМПАС не обновил размер с полкой")
+    centers = [dim.X3 if horizontal else dim.Y3 for dim in dims]
+    middle = sum(centers) / n
+    for i, dim in enumerate(dims):
+        target = middle + (i - (n - 1) / 2) * step / scale
+        if horizontal:
+            dim.ShelfX = target
+            dim.ShelfY = dim.ShelfY + SHELF_LIFT / scale
+        else:
+            dim.ShelfX = dim.ShelfX - SHELF_SIDE / scale
+            dim.ShelfY = target
+        if not dim.Update():
+            raise KompasError("КОМПАС не обновил размер после сдвига полки")
 
 
 def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: str, warnings: list) -> None:
@@ -211,6 +330,9 @@ def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: s
              1: stamp.get("name") or (model.title if model.title != "Деталь" else "") or source_name, 2: stamp.get("designation") or model.marking,
              3: stamp.get("material") or model.material,
              5: f"{model.mass_g / 1000:.3g}".replace(".", ",") if model.mass_g > 0 else ""}
+    for cell, what in ((1, "наименование"), (2, "обозначение"), (3, "материал"), (5, "масса")):
+        if not cells[cell]:
+            warnings.append(f"в основной надписи пусто поле «{what}»: заполните его в детали или передайте в stamp")
     with com_errors("основная надпись"):
         block = doc.LayoutSheets.Item(0).Stamp
         for cell, text in cells.items():
@@ -223,7 +345,6 @@ def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: s
 SECTION_NAME = "A"
 SECTION_VIEW_TYPE = 7          # LtViewType.vt_Section
 MAX_REQUIREMENTS = 12
-REQUIREMENTS_TITLE = "Технические требования"
 
 
 def section_plan(items: list[_View], model: ModelData, source: str | None = None):
@@ -271,8 +392,49 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
     return _describe("section", view, model.bbox)
 
 
+GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных размерах автолист растёт не дальше A2
+
+
+def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, planned, grow: bool):
+    """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), и только если на нём тесных
+    размеров не остаётся (а масштаб не крупнее 1:1): иначе лист остаётся, предупреждение сохраняется.
+    Возвращает (лист, раскладка, место ТТ, листы, на которые перешли по очереди)."""
+    grown: list[str] = []
+    while True:
+        try:
+            plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements)
+            break
+        except dl.LayoutError:             # лесенка размеров шире оценки автолиста: берём следующий лист
+            if not (grow and not scale and sheet_format in GROW_SHEETS):
+                raise
+            sheet_format = GROW_SHEETS[sheet_format]
+            grown.append(sheet_format)
+    while grow and not scale and dd.crowded(planned, plan.scale) and sheet_format in GROW_SHEETS:
+        bigger = GROW_SHEETS[sheet_format]
+        try:
+            other, other_box = dl.layout_with_requirements(sizes, bigger, scale, gap, requirements)
+        except dl.LayoutError:
+            break
+        if other.scale <= plan.scale + 1e-12 or other.scale > 1.0:
+            break
+        if dd.crowded(planned, other.scale):
+            break                          # и на листе побольше тесно (мелкий шаг, тонкая деталь): зря не растим
+        sheet_format, plan, box = bigger, other, other_box
+        grown.append(bigger)
+    return sheet_format, plan, box, grown
+
+
+def _set_sheet(doc, sheet_format: str) -> None:
+    with com_errors("формат листа"):
+        sheet = doc.LayoutSheets.Item(0)
+        sheet.Format.Format = SHEET_FORMATS[sheet_format]
+        sheet.Format.VerticalOrientation = sheet_format == "A4"
+        if not sheet.Update():
+            raise KompasError("КОМПАС не сменил формат листа")
+
+
 def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: list) -> None:
-    text = "\n".join([REQUIREMENTS_TITLE] + [f"{n}. {t}" for n, t in enumerate(lines, 1)])
+    text = "\n".join(f"{n} {t}" for n, t in enumerate(lines, 1))
     with com_errors("технические требования"):
         demand = doc.TechnicalDemand
         demand.Text.Str = text
@@ -288,6 +450,7 @@ def check_requirements(raw) -> list[str]:
     if not isinstance(raw, (list, tuple)) or not all(isinstance(t, str) for t in raw):
         raise dl.LayoutError("requirements: список строк")
     lines = [t.strip() for t in raw if t.strip()]
+    dn.reject_placeholders(lines)
     if len(lines) > MAX_REQUIREMENTS or any(len(t) > 300 or "\n" in t for t in lines):
         raise dl.LayoutError(f"requirements: не больше {MAX_REQUIREMENTS} пунктов по одной строке до 300 знаков")
     return lines
@@ -308,31 +471,39 @@ def check_section(raw) -> tuple[bool, str | None]:
 def build(kompas: Kompas, source: Path, spec: dict):
     """Построить чертёж детали `source` в НОВОМ скрытом документе; после блока он закрывается без сохранения.
 
-    `spec`: format (A4-A0, по умолчанию A3), scale (строка ГОСТ или нет), views, dimensions (bool), stamp (dict).
+    `spec`: format (auto, A4-A0; по умолчанию auto: самый маленький лист, где масштаб не мельче 1:5), notes (типовые ТТ), scale (строка ГОСТ или нет), views, dimensions (bool), stamp (dict).
     Отдаёт (документ, Report); сохраняет вызывающий через `kompas.save_as` в своей сессии.
     """
-    sheet_format = spec.get("format") or "A3"
-    if sheet_format not in SHEET_FORMATS:
-        raise dl.LayoutError(f"формата {sheet_format} нет: есть A4, A3, A2, A1, A0")
+    sheet_format = spec.get("format") or "auto"
+    if sheet_format != "auto" and sheet_format not in SHEET_FORMATS:
+        raise dl.LayoutError(f"формата {sheet_format} нет: есть auto, A4, A3, A2, A1, A0")
     scale = dl.parse_scale(spec["scale"]) if spec.get("scale") else None
+    explicit_views = bool(spec.get("views"))
     names = tuple(spec.get("views") or DEFAULT_VIEWS)
     if "front" not in names or any(n not in PROJECTIONS for n in names) or len(set(names)) != len(names):
         raise dl.LayoutError("views: без повторов, обязателен front, допустимы " + ", ".join(PROJECTIONS))
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
     want_section, section_source = check_section(spec.get("section"))
-    requirements = check_requirements(spec.get("requirements"))
+    requirements = dn.compose(dn.check_notes(spec.get("notes"))) + check_requirements(spec.get("requirements"))
+    if len(requirements) > MAX_REQUIREMENTS:
+        raise dl.LayoutError(f"технических требований не больше {MAX_REQUIREMENTS} (с пунктами из notes)")
     if section_source and section_source not in names:
         raise dl.LayoutError(f"разрез на виде {section_source}, а его нет в views")
     model = read_model(kompas, source)
     warnings: list[str] = []
+    notes: list[str] = []
+    dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
+    if not explicit_views and "iso" in names and dl.is_flat(dims3):
+        names = tuple(n for n in names if n != "iso")
+        notes.append("деталь плоская (лист): изометрия не строится; добавьте её в views, если она нужна")
+    auto_sheet = sheet_format == "auto"
+    if auto_sheet:
+        sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, section=want_section, depth=2,
+                                             requirements=requirements)
+        notes.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
-        with com_errors("формат листа"):
-            sheet = doc.LayoutSheets.Item(0)
-            sheet.Format.Format = SHEET_FORMATS[sheet_format]
-            sheet.Format.VerticalOrientation = sheet_format == "A4"
-            if not sheet.Update():
-                raise KompasError("КОМПАС не сменил формат листа")
+        _set_sheet(doc, sheet_format)
         items = _add_views(kompas, doc, source, names, model)
         if want_section:
             base, line = section_plan(items, model, section_source)
@@ -340,23 +511,41 @@ def build(kompas: Kompas, source: Path, spec: dict):
         sizes = {i.name: (i.box[2] - i.box[0], i.box[3] - i.box[1]) for i in items}
         planned = []
         if spec.get("dimensions", True):
-            planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
+            dim_views = [dimension_view(i, model) for i in items if i.name not in ("iso", "section")]
+            planned = dd.plan(dim_views)
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
-        reserved = []
-        demand_box = None
-        if requirements:
-            rows = 1 + sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
-            demand_box = dl.requirements_box(sheet_format, rows)
-            reserved.append(demand_box)
-        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
+        sheet_format, plan, demand_box, grown = settle_sheet(sizes, sheet_format, scale, ladder + 8.0, requirements,
+                                                             planned, grow=auto_sheet)
+        roomy = False
+        crowded = bool(planned) and dd.crowded(planned, plan.scale)
+        if crowded:
+            # тесные звенья цепочек: ставим цепочку дальше от вида, чтобы числам хватило места на полках; берём это,
+            # только если масштаб от этого не падает
+            wide = dd.plan(dim_views, roomy=True)
+            if wide != planned:
+                wide_ladder = max((d.offset for d in wide if isinstance(d, dd.Linear)), default=0.0)
+                try:
+                    again = settle_sheet(sizes, sheet_format, scale, wide_ladder + 8.0, requirements, wide, grow=False)
+                except dl.LayoutError:
+                    again = None
+                if again is not None and again[1].scale >= plan.scale - 1e-12:
+                    planned, (sheet_format, plan, demand_box, extra), roomy = wide, again, True
+        for name in grown:
+            _set_sheet(doc, name)
+            notes.append(f"размеры были тесными, лист увеличен до {name}")
+        tight = dd.crowded(planned, plan.scale)
         _move_views(items, plan)
+        if tight:
+            values = ", ".join(sorted({f"{d.value:g}" for d in tight}, key=float))
+            warnings.append(f"размеры {values} в масштабе {dl.scale_label(plan.scale)} слишком тесные, цифры могут слипнуться: "
+                            "задайте масштаб крупнее или лист больше")
         count = 0
         if planned:
-            count = _add_dimensions(items, plan, planned, warnings)
+            count = _add_dimensions(items, plan, planned, warnings, stagger=roomy or crowded)
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
         shown = list(names) + (["section"] if want_section else [])
-        yield doc, Report(sheet_format, plan.scale, shown, count, warnings)
+        yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes)
     finally:
         kompas.close_document(doc)

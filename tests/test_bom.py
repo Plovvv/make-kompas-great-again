@@ -246,9 +246,9 @@ class ForeignPartsTests(unittest.TestCase):
         self.washer = save_part(self.k, folder, "- Шайба\xa06 DIN\xa0125.m3d", title="", length=1.6, mass_g=1)
         self.nut = save_part(self.k, folder, "Сухарь пазовый М6.m3d", title="Сухарь пазовый М6", length=10)
         self.profile = save_part(self.k, folder, "Профиль конструкционный.m3d", title="Профиль конструкционный",
-                                 marking="ИТМО.425045.746612.001", material="Д16", length=240)
-        self.execution = save_part(self.k, folder, "ИТМО.425045.746612.001-01.m3d", title="",
-                                   marking="ИТМО.425045.746612.001-01", material="Д16", length=520)
+                                 marking="ЛАБ.123456.654321.001", material="Д16", length=240)
+        self.execution = save_part(self.k, folder, "ЛАБ.123456.654321.001-01.m3d", title="",
+                                   marking="ЛАБ.123456.654321.001-01", material="Д16", length=520)
         self.bracket = save_part(self.k, folder, "Кронштейн.m3d", title="Кронштейн", marking="ИТМО.001", length=50)
         self.assembly = save_assembly(self.k, folder, "Модуль каркаса.a3d", "Модуль каркаса",
                                       [(self.washer, 4), (self.nut, 4), (self.profile, 2), (self.execution, 1),
@@ -272,12 +272,12 @@ class ForeignPartsTests(unittest.TestCase):
     def test_profile_family_by_designation_is_one_section(self):
         base = profile_for(self.bom.profiles, self.profile.name)
         execution = profile_for(self.bom.profiles, self.execution.name)
-        self.assertEqual(base.section_key, "ИТМО.425045.746612.001")
+        self.assertEqual(base.section_key, "ЛАБ.123456.654321.001")
         self.assertEqual(execution.section_key, base.section_key)
         self.assertEqual((base.length_mm, base.length_source, base.needs_check), (240.0, "bbox", True))
         self.assertEqual((execution.length_mm, execution.quantity), (520.0, 1))
         plans = collect.cut_groups(self.bom.profiles)
-        self.assertEqual(list(plans), ["ИТМО.425045.746612.001"])
+        self.assertEqual(list(plans), ["ЛАБ.123456.654321.001"])
 
     def test_spec_sections_reads_base_objects(self):
         from types import SimpleNamespace as NS

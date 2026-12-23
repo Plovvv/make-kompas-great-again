@@ -53,6 +53,46 @@ class DrawingLayoutTest(unittest.TestCase):
             if name != "section":
                 self.assertFalse(dl._overlap(sec, box, dl.DIM_GAP - 1e-6 if False else 0), name)
 
+    def test_main_views_keep_off_requirements_and_their_dimension_field(self):
+        sizes = {"front": (300, 200), "left": (20, 200)}
+        need = dl.requirements_box("A3", 6)
+        for scale in (None, 0.5):
+            try:
+                result = dl.layout(sizes, "A3", scale, gap=34.0, reserved=[need])
+            except dl.LayoutError:
+                continue
+            for box in result.boxes.values():
+                padded = dl.Box(box.x - 34.0, box.y - 34.0, box.w + 34.0, box.h + 34.0)
+                self.assertFalse(dl._overlap(padded, need, 0), (scale, box))
+                self.assertFalse(dl._overlap(padded, dl.title_block("A3"), 0), (scale, box))
+
+    def test_known_depth_picks_smaller_sheet_than_worst_case(self):
+        dims = (900, 700, 10)                       # крупный лист: лицом вид (X, Y), глубина Z
+        worst_sheet, _ = dl.auto_format(dims, ("front", "left"))
+        sheet, scale = dl.auto_format(dims, ("front", "left"), depth=2)
+        self.assertEqual(sheet, "A3")                  # A3 на масштабе 1:5, а не A2
+        self.assertGreater(list(dl.FORMATS).index(worst_sheet), list(dl.FORMATS).index(sheet))
+
+    def test_requirements_go_above_the_title_block_by_default(self):
+        title = dl.title_block("A3")
+        box = dl.requirements_box("A3", 4)
+        self.assertGreaterEqual(box.y, title.y + title.h)
+        self.assertLessEqual(box.w, title.w)
+        self.assertGreater(dl.requirement_rows(["x" * 200], "A3"), dl.requirement_rows(["x" * 20], "A3"))
+
+    def test_second_column_beside_the_title_only_when_it_gives_a_larger_scale(self):
+        req = ["*Размер.", "Неуказанные предельные отклонения размеров H14, h14, ±IT14/2.",
+               "Все отверстия являются сквозными и определяются толщиной материала.", "Неуказанные радиусы скруглений 5 мм."]
+        sizes = {"front": (900, 700), "left": (10, 700)}
+        plan, box = dl.layout_with_requirements(sizes, "A3", None, 34.0, req)
+        self.assertEqual(plan.scale, 0.2)                          # над штампом мельче 1:5, слева от него 1:5
+        self.assertLess(box.x + box.w, dl.title_block("A3").x)
+        small = {"front": (80, 40)}
+        _plan, above = dl.layout_with_requirements(small, "A3", None, 34.0, req)      # над штампом и так 2:1
+        self.assertGreaterEqual(above.y, dl.title_block("A3").y + dl.title_block("A3").h)
+        _plan, a4 = dl.layout_with_requirements(small, "A4", None, 34.0, req)
+        self.assertGreaterEqual(a4.y, dl.title_block("A4").y + dl.title_block("A4").h)
+
     def test_views_are_aligned(self):
         boxes = dl.layout(self.SIZES, "A3").boxes
         self.assertAlmostEqual(boxes["front"].center[0], boxes["top"].center[0])
