@@ -22,7 +22,7 @@ from mkga.ai import acp
 from mkga.ai import attachments as ai_attachments
 from mkga.ai import cad_guard
 from mkga.ai import paths as ai_paths
-from mkga.ai import folder_grant, permission_policy
+from mkga.ai import answer_style, folder_grant, permission_policy, permission_summary
 
 __all__ = [
     "AcpBridge", "LABEL_SUFFIX", "MODEL_KEY_PREFIX", "label_of", "load_saved_model",
@@ -141,11 +141,6 @@ def prefer_manual(session) -> None:
             session.set_mode(mode)
         except acp.AcpError:
             pass
-
-
-def _short(value, limit: int = 300) -> str:
-    text = str(value)
-    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 class AcpBridge:
@@ -288,7 +283,7 @@ class AcpBridge:
             if earlier:
                 prompt = earlier + "\n\n" + text
             if acp.session_meta(spec) is None:   # у Claude Code правило уже в системной подсказке (T17)
-                prompt = cad_guard.KOMPAS_ONLY_RULE + "\n\n" + prompt
+                prompt = cad_guard.KOMPAS_ONLY_RULE + " " + answer_style.ANSWER_STYLE_RULE + "\n\n" + prompt
         if attachments:
             prompt = ai_attachments.acp_prompt(prompt, attachments, getattr(session, "prompt_capabilities", None),
                                                store.attachment_path, store.read_attachment)
@@ -310,13 +305,18 @@ class AcpBridge:
         if option_id is not None:
             # Карточки нет, но человек видит, что чтение MKGA разрешено автоматически (A22).
             if permission_policy.is_mkga_read_tool(tool):
-                self.window.post("acp_note", f"Разрешено автоматически: {tool.title or tool.kind}")
+                from .render import tool_label
+
+                name = permission_policy.mkga_tool_name(tool)
+                self.window.post("acp_note", f"Разрешено автоматически: {tool_label(name).rstrip('…')}")
             return option_id
         agent = self._key[1] if self._key else None
         folders = folder_grant.active_folders(self.session_allow, folder_grant.load_always(agent) if agent else [])
         option_id, note = folder_grant.decide(tool, options, folders)
         if option_id is not None:
-            self.window.post("acp_note", f"{note}")      # человек видит каждое решение без карточки
+            # человек видит каждое решение без карточки; команда целиком остаётся в строке инструмента
+            self.window.post("acp_note", f"{note.split(':')[0]}: "
+                                         f"{permission_summary.short_label(tool.title or tool.kind, tool.arguments)}")
             return option_id
         answer: dict = {}
         chosen = threading.Event()
@@ -339,9 +339,7 @@ class AcpBridge:
         reply = payload["reply"]
         self.window.render.flush_stream()
         self._intro_once()
-        details = ""
-        if tool.arguments:
-            details = "; ".join(f"{k}: {_short(v, 160)}" for k, v in list(tool.arguments.items())[:4])
+        summary = self._summary(tool)
         actions = []
         for option in payload.get("options") or []:
             option_id = option.get("optionId")
@@ -362,14 +360,32 @@ class AcpBridge:
         if not actions:
             reply(None)
             return
-        card = self.window.render.add_actions(f"Агент просит: {tool.title or 'действие'}", actions,
-                                              note=details)
+        headline, caption, body, lines = summary.title, "", "", list(summary.lines)
+        if summary.goal:
+            headline, caption, body = f"«{summary.goal}»", "Цель со слов агента", summary.title
+        elif summary.wants_goal:
+            lines.insert(0, permission_summary.NO_GOAL)
+        card = self.window.render.add_actions(headline, actions, headline=True, caption=caption, body=body,
+                                              note="\n".join(lines),
+                                              warning="\n".join(f"⚠ {text}" for text in summary.warnings),
+                                              details=summary.details, details_label=summary.details_label)
         self._cards.append(card)
         self.window.render.scroll_to_end()          # агент ждёт решения: карточка всегда на виду
         self.window.set_status("Агент ждёт вашего решения")
         notify = getattr(self.window, "notify_event", None)
         if callable(notify):
-            notify("permission", tool.title or tool.kind)
+            notify("permission", summary.title)
+
+    def _summary(self, tool: acp.ToolInfo) -> permission_summary.Summary:
+        """Запрос обычным языком: разрешёнными считаются выданные папки и своя рабочая папка агента."""
+        agent = self._key[1] if self._key else None
+        folders = folder_grant.active_folders(self.session_allow, folder_grant.load_always(agent) if agent else [])
+        if agent:
+            try:
+                folders.append(str(work_dir(acp.agent_spec(agent))))
+            except KeyError:
+                pass
+        return permission_summary.describe(tool, folders)
 
     def _intro_once(self) -> None:
         """Над первой карточкой разрешения в разговоре: почему агент спрашивает и что запоминается (A14)."""
