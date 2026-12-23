@@ -910,6 +910,7 @@ class TranscriptRenderer:
         at = self._at_bottom()
         text, images = message_parts(message)
         model = None if is_error else self._find_created(name, message)
+        automation = None if is_error else self._find_automation(name, message)
         with _Writable(self.text):
             info = self._tool.get(call_id)
             if info is None:
@@ -960,6 +961,8 @@ class TranscriptRenderer:
                                  open_callback=self.open_path_callback,
                                  show_callback=self.show_path_callback,
                                  copy_callback=self.copy_path_callback)
+        if automation is not None:
+            self.add_automation_card(automation)
         self._follow(at)
 
     def render_conversation(self, messages) -> None:
@@ -989,6 +992,31 @@ class TranscriptRenderer:
                                      bool(message.get("is_error")), message)
 
     # ------------------------------------------------------------------ внутреннее
+
+    def _find_automation(self, tool_name: str, message):
+        """Сохранённая автоматизация из результата `automation_save` (A34), либо None."""
+        try:
+            from mkga.ai import automation_card
+            aid = automation_card.find_saved(tool_name, message)
+            return automation_card.load_saved(aid) if aid else None
+        except Exception:  # noqa: BLE001 - карточка не должна ломать переписку
+            return None
+
+    def add_automation_card(self, auto):
+        """Карточка «Запустить / Код / Экспорт» под результатом automation_save (A34)."""
+        from .automation_ui import AutomationCard
+
+        at = self._at_bottom()
+        with _Writable(self.text):
+            self._ensure_newline()
+            start = self.text.index(self._end())
+            card = AutomationCard(self.text, auto, self.theme)
+            self.text.window_create(self._end(), window=card, padx=0, pady=self.theme.px(4))
+            self._apply_gap(start, GAP_MESSAGE)
+            self.text.insert(self._end(), "\n")
+        self._result_cards.append(card)
+        self._follow(at)
+        return card
 
     def _find_created(self, tool_name: str, message):
         """Созданная модель из результата инструмента (A23), либо None."""

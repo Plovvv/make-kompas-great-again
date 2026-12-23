@@ -71,7 +71,7 @@ def automation_save(env: ToolEnv, arguments: dict) -> ToolResult:
     except AutomationError as e:
         return error_result(str(e))
     return text_result(f"Автоматизация «{auto.name}» сохранена (id {auto.id}). Запуск без ИИ: окно «Мои автоматизации» "
-                       f"в хабе или automation_run.")
+                       f"в хабе или automation_run.", {"automation": {"id": auto.id, "name": auto.name}})
 
 
 def automation_list(env: ToolEnv, arguments: dict) -> ToolResult:

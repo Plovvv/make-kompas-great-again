@@ -87,7 +87,16 @@ def _atomic_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    # В Windows замена файла, который в этот момент читает другой процесс (окно, `job_status`, тест), даёт
+    # PermissionError; без повтора исполнитель падал бы после шага и задание оставалось «идёт» (живая проверка A34).
+    for attempt in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.05)
 
 
 def pid_alive(pid: int) -> bool:
