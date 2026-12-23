@@ -42,6 +42,13 @@ def make_part(kompas, session, path, variant):
             item.FoldLinesEnabled = True
             print("   разогнуть: Update", item.Update(), "Valid", item.Valid, "FoldLinesEnabled", item.FoldLinesEnabled)
         part.save_as(session, path)
+        # КОМПАС спрашивает «Сохранить изменения?» при закрытии, если после сохранения модель ещё пересчиталась
+        # (параметры развёртки, масса): сохраняем свою временную деталь ещё раз перед закрытием.
+        try:
+            part.doc.RebuildDocument()
+        except Exception:  # noqa: BLE001
+            pass
+        part.save_as(session, path)
 
 
 def count_lines(view) -> str:
