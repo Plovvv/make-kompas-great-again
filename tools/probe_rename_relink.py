@@ -75,6 +75,41 @@ def rewrite_sources(src: Path, dst: Path, old_path: str, new_path: str) -> int:
     return count
 
 
+def contexts(a3d: Path, name: str, entry: str, width: int = 160) -> list[str]:
+    """Текст вокруг каждого вхождения имени в записи архива (для разбора формата служебных записей)."""
+    with zipfile.ZipFile(a3d) as zf:
+        data = zf.read(entry)
+    out = []
+    for label, raw in encodings_of(name).items():
+        start = 0
+        while (i := data.find(raw, start)) >= 0:
+            lo, hi = max(0, i - width), i + len(raw) + width
+            codec = {"utf-16le": "utf-16-le", "utf-16be": "utf-16-be", "utf-8": "utf-8"}[label]
+            chunk = data[lo - (lo % 2 if "16" in label else 0):hi]
+            out.append(f"{entry} [{label}] @{i}: " + repr(chunk.decode(codec, errors="replace")))
+            start = i + len(raw)
+    return out
+
+
+def rewrite_entries_bytes(src: Path, dst: Path, entries: tuple[str, ...], old_name: str, new_name: str) -> dict[str, int]:
+    """Опыт: в перечисленных записях заменить байты имени файла (UTF-16 LE/BE и UTF-8), остальное копировать как есть.
+
+    Если в записи перед текстом есть длина строки, такая замена её испортит: опыт покажет, откроется ли сборка."""
+    counts: dict[str, int] = {}
+    olds, news = encodings_of(old_name), encodings_of(new_name)
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename in entries:
+                n = 0
+                for label in olds:
+                    n += data.count(olds[label])
+                    data = data.replace(olds[label], news[label])
+                counts[info.filename] = n
+            zout.writestr(info, data, compress_type=info.compress_type)
+    return counts
+
+
 def unchanged_entries(a: Path, b: Path) -> list[str]:
     """Имена записей, которые различаются между двумя архивами (кроме `Sources`): должно быть пусто."""
     diff = []
@@ -178,6 +213,26 @@ def probe_sources(k, folder: Path, store):
     return "ссылка новая, состав, положения, масса и сопряжения прежние"
 
 
+def probe_sources2(k, folder: Path, store):
+    """Второй заход: имя ещё и в MetaProductInfo. Сначала показать, как оно там лежит, затем заменить в обеих записях."""
+    cyl, twin, asm = build_sample(k, folder, store)
+    before = read_state(k, asm)
+    print("ДО:", before)
+    for entry in ("Sources", "MetaProductInfo"):
+        for line in contexts(asm, cyl.name, entry):
+            print(line)
+    patched = folder / "сборка-правка2.a3d"
+    counts = rewrite_entries_bytes(asm, patched, ("Sources", "MetaProductInfo"), cyl.name, twin.name)
+    print("замен по записям:", counts, "прочие записи изменены:",
+          [d for d in unchanged_entries(asm, patched)])
+    after = read_state(k, patched)
+    print("ПОСЛЕ:", after)
+    want = {**before, "comps": [{**c, "file": twin.name if c["file"] == cyl.name else c["file"]} for c in before["comps"]]}
+    if after != want:
+        raise RuntimeError(f"сборка после правки отличается: ждали {want}, получили {after}")
+    return "Sources и MetaProductInfo: ссылка новая, остальное прежнее"
+
+
 def _paths(a3d: Path) -> list[str]:
     from mkga.vcs.refs import read_assembly_refs
     return read_assembly_refs(a3d)
@@ -221,7 +276,7 @@ def probe_api5(k, folder: Path, store):
 
 def main(argv: list[str]) -> int:
     mode = argv[0] if argv else "all"
-    if mode not in ("scan", "sources", "api5", "all"):
+    if mode not in ("scan", "sources", "sources2", "api5", "all"):
         print(__doc__)
         return 2
     from mkga.console import ensure_utf8_output
@@ -236,7 +291,7 @@ def main(argv: list[str]) -> int:
         print("КОМПАС", ".".join(map(str, k.version)))
         before = k.app7.Documents.Count
         with tempfile.TemporaryDirectory(prefix="mkga-probe-relink-", ignore_cleanup_errors=True) as tmp:
-            for name, func in (("api5", probe_api5), ("sources", probe_sources)):
+            for name, func in (("sources2", probe_sources2),):
                 if mode in (name, "all"):
                     folder = Path(tmp) / name
                     folder.mkdir()
