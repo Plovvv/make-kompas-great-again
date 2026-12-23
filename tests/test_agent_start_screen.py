@@ -178,6 +178,7 @@ class StartScreenTests(unittest.TestCase):
         with mock.patch.object(tk, "Menu", lambda *a, **k: menu):
             window._show_plus_menu()
         self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде",
+                                       "Новая папка знаний…", "Знания",
                                        "Сделать автоматизацию", "Доработать автоматизацию",
                                        "Объединить автоматизации"])
         self.assertEqual(menu.commands[0], window.attachments.choose)
