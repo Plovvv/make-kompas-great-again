@@ -59,6 +59,7 @@ _NAME_PREFIXES = {
     "circle": "Окружность",
     "line": "Отрезок",
     "arc": "Дуга",
+    "sheet": "Листовое тело",
     "fillet": "Скругление",
     "chamfer": "Фаска",
     "polyline": "Ломаная",
@@ -1080,6 +1081,7 @@ class FakePart7:
         self.Planes3D = FakeAdd("plane", self, items=self.planes, record=self.created)
         self.FeaturePatterns = FakeAdd("pattern", self, record=self.created, tree=True)
         self.Shells = FakeAdd("shell", self, record=self.created, tree=True)
+        self.SheetMetalBodies = FakeAdd("sheet", self, record=self.created, tree=True)
         self.Lofts = FakeAdd("loft", self, record=self.created, tree=True)
 
     # --- имена и дерево построения ------------------------------------------------------------------
@@ -1121,6 +1123,8 @@ class FakePart7:
                 return _FakeBodies(self.fake_bodies_mm)
             bbox = self.bbox_mm
             return None if bbox is None else FakeBody(bbox)
+        if (iface, member) == ("ISheetMetalContainer", "SheetMetalBodies"):
+            return self.SheetMetalBodies
         if (iface, member) == ("IAuxiliaryGeomContainer", "Planes3D"):
             return self.Planes3D
         if (iface, member) == ("IAuxiliaryGeomContainer", "Spirals3D"):
@@ -1225,6 +1229,14 @@ class FakePart7:
                 else:
                     volume += area * (high - low)
                     bbox = _union(bbox, self._extrusion_bbox(sketch, axes, low, high))
+            elif item.kind == "sheet":      # листовое тело: контур на толщину по нормали эскиза
+                sketch = getattr(item, "Sketch", None)
+                axes = _PLANE_MAP.get(_sketch_plane(sketch)[0]) if isinstance(sketch, FakeSketch) else None
+                if axes is None or sketch.bbox_2d() is None:
+                    continue
+                low, high = sorted(axes[2][1] * (v + _sketch_plane(sketch)[1]) for v in (0.0, float(item.Thickness)))
+                volume += sketch.area_mm2 * (high - low)
+                bbox = _union(bbox, self._extrusion_bbox(sketch, axes, low, high))
             elif item.kind == "rotated":
                 profile = item.Profile
                 if not isinstance(profile, FakeSketch) or profile.bbox_2d() is None:

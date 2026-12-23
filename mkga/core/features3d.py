@@ -111,6 +111,30 @@ class FeatureOps:
         return self._pattern("зеркальный массив", O3D_MIRROR, features,
                              Plane=self.top.DefaultObject(_PLANE_CODES[plane]))
 
+    # --- листовой металл -----------------------------------------------------------------------------------
+    def sheet_body(self, sketch, thickness: float, radius: float = 0.0):
+        """Листовое тело: замкнутый контур эскиза с толщиной `thickness` (по нормали эскиза), радиус сгибов `radius`.
+
+        Живой v25 (23.12.2026): `ISheetMetalContainer` берётся QueryInterface от TopPart (com_iface),
+        `SheetMetalBodies.Add()`, затем `Sketch`, `Thickness`, `Radius`; объём равен площади на толщину.
+        """
+        if thickness <= 0:
+            _fail("толщина листа должна быть больше нуля")
+        if radius < 0:
+            _fail("радиус сгиба не может быть отрицательным")
+        if self._additive:
+            _fail("листовое тело: оно строится первой операцией детали")
+        with com_errors("листовое тело"):
+            bodies = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalBodies")
+            body = bodies.Add()
+            body.Sketch = sketch.raw
+            body.Thickness = float(thickness)
+            body.Radius = float(radius)
+            built = body.Update()
+        _check_built(body, "листовое тело", built)
+        self._additive += 1
+        return body
+
     # --- оболочка ---------------------------------------------------------------------------------------
     def shell(self, thickness: float, open_faces: Sequence):
         """Оболочка толщиной `thickness` внутрь тела; `open_faces` удаляются (открытая сторона).

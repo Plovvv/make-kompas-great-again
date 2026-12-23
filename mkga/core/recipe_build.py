@@ -175,6 +175,11 @@ def _op_spring(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
     part.spring(op["diameter"], op["wire"], op["pitch"], op["turns"], right=op["hand"] == "right")
 
 
+def _op_sheet(part: Part, op: Mapping, sketches, _features) -> Any:
+    """Листовое тело из замкнутого контура эскиза: толщина листа и радиус сгиба."""
+    return part.sheet_body(sketches[op["sketch"]], op["thickness"], op["radius"])
+
+
 def _op_rib(part: Part, op: Mapping, _sketches, _features) -> Any:
     """Ребро жёсткости: замкнутый контур на плоскости, выдавленный симметрично на толщину ребра.
 
@@ -251,6 +256,7 @@ def _op_loft(part: Part, op: Mapping, sketches, _features) -> Any:
 
 
 _FEATURE_OPERATIONS = {
+    "sheet": _op_sheet,
     "rib": _op_rib,
     "hole": _op_hole,
     "pattern_circular": _op_pattern_circular,

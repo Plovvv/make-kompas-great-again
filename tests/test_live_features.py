@@ -62,6 +62,11 @@ class LiveFeatureTests(unittest.TestCase):
         self.check(PLATE + [rib], BOX + 0.5 * 40 * 20 * 4)
         self.check(PLATE + [dict(rib, offset=10, thickness=2)], BOX + 0.5 * 40 * 20 * 2)
 
+    def test_sheet_body(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        for extra in ({"radius": 3}, {}, {"radius": 0}):
+            self.check([sk, dict({"op": "sheet", "sketch": "s", "thickness": 2}, **extra)], 80 * 60 * 2)
+
     def test_pattern_circular(self):
         self.check(PLATE + SIDE_HOLE + [{"op": "pattern_circular", "ops": ["h"], "count": 4}], BOX - 4 * BORE)
 

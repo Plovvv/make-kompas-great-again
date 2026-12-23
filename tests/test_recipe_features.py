@@ -473,6 +473,25 @@ class BuildTests(RecipeCase):
         self.assert_error(plate() + [dict(rib, thickness=0)], "thickness")
         self.assert_error(plate() + [{k: v for k, v in rib.items() if k != "points"}], "points")
 
+    def test_sheet_body(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        result, _ = self.build_ok([sk, sheet], 80 * 60 * 2)
+        body, = result.part.top.SheetMetalBodies.items
+        self.assertEqual((body.Thickness, body.Radius), (2.0, 3.0))
+        result, _ = self.build_ok([sk, dict(sheet, thickness=1.5)] , 80 * 60 * 1.5)
+        self.assertEqual(result.part.top.SheetMetalBodies.items[0].Radius, 3.0)
+        result, _ = self.build_ok([sk, {"op": "sheet", "sketch": "s", "thickness": 1.5}], 80 * 60 * 1.5)
+        self.assertEqual(result.part.top.SheetMetalBodies.items[0].Radius, 1.5)
+
+    def test_sheet_errors(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": 0, "y": 0, "w": 10, "h": 10}}]}
+        self.assert_error([sk, {"op": "sheet", "sketch": "q", "thickness": 2}], "q")
+        self.assert_error([sk, {"op": "sheet", "sketch": "s"}], "thickness")
+        self.assert_error([sk, {"op": "sheet", "sketch": "s", "thickness": 2, "radius": -1}], "radius")
+        self.assert_error([sk, {"op": "extrude", "sketch": "s", "depth": 5},
+                           {"op": "sheet", "sketch": "s", "thickness": 2}], "первой")
+
 
 if __name__ == "__main__":
     unittest.main()

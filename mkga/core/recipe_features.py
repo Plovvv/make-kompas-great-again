@@ -12,7 +12,7 @@ from typing import Any, Mapping
 from . import recipe as R
 from .expr import RecipeError
 
-KINDS = ("rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft")
+KINDS = ("sheet", "rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft")
 MAX_INSTANCES = 200
 MAX_LOFT_SECTIONS = 20
 _AXIS_PAIR = ("max", "min")
@@ -86,6 +86,7 @@ def _rules() -> dict[str, Any]:
         "pattern_circular": {"count": ring, "angle": R._ANGLE},
         "pattern_linear": {"count": count, "step": R._EXPR, "count2": count, "step2": R._EXPR},
         "shell": {"thickness": R._POSITIVE},
+        "sheet": {"thickness": R._POSITIVE, "radius": R._NumberRule(minimum=0.0)},
         "rib": {"thickness": R._POSITIVE, "offset": R._EXPR},
     }
 
@@ -94,6 +95,12 @@ def validate_op(op: Mapping[str, Any], where: str, declared: set[str], features:
     """Проверить операцию из `KINDS`; вернуть, на сколько выросло число тел."""
     kind = op["op"]
     rules = _rules()
+    if kind == "sheet":
+        if bodies:
+            raise RecipeError(f"{where}: листовое тело строится первой операцией, тело уже есть")
+        R._check_sketch_ref(op, where, declared)
+        R._numbers(op, where, rules["sheet"], required=("thickness",))
+        return 1
     if kind == "rib":
         R._require_body(bodies, where, "добавить ребро")
         _choice(op, "plane", where, R.PLANES)
@@ -212,6 +219,11 @@ def evaluate_op(op: Mapping[str, Any], where: str, params: Mapping[str, float], 
         if "counterbore" in out and "depth" in out and out["counterbore"]["depth"] >= out["depth"]:
             raise RecipeError(f"{where}: counterbore.depth должен быть меньше глубины отверстия")
         out["thread"] = bool(op.get("thread", False))
+        return
+    if kind == "sheet":
+        numbers = R._numbers(op, where, rules["sheet"], params, required=("thickness",))
+        out["sketch"], out["thickness"] = op["sketch"], numbers["thickness"]
+        out["radius"] = numbers.get("radius", numbers["thickness"])
         return
     if kind == "rib":
         numbers = R._numbers(op, where, rules["rib"], params, required=("thickness",))
