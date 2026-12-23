@@ -132,7 +132,7 @@ class MergeTests(Base):
         a = self.make("Один", WRITE.format(title="A", file="a.txt", ret="1"))
         bad = self.make("Сбой", FAIL)
         m = A.merge([a, bad], "Оба со сбоем")
-        ctx = A.make_context(m, store=self.store)
+        ctx = A.make_context(m, log=lambda _t: None, store=self.store)
         with self.assertRaises(A.AutomationError) as cm:
             A.run(m, {"folder": str(self.out), "n": 1}, ctx)
         self.assertIn("Шаг 2 «Сбой»", str(cm.exception))

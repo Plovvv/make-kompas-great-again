@@ -573,6 +573,7 @@ class AgentWindow(WindowBase):
                     sub.add_command(label=b.name, command=lambda a=a, b=b: self._automation_merge(a, b))
             merge.add_cascade(label=a.name, menu=sub)
         back = tk.Menu(menu, tearoff=0)
+        has_back = False
         for a in items:
             old = automations_mod.list_versions(a)
             if not old:
@@ -581,11 +582,12 @@ class AgentWindow(WindowBase):
             for n in reversed(old):
                 sub.add_command(label=f"Версия {n}", command=lambda a=a, n=n: self._automation_restore(a, n))
             back.add_cascade(label=a.name, menu=sub)
+            has_back = True
         menu.add_cascade(label="Доработать автоматизацию", menu=refine, state="normal" if items else "disabled")
         menu.add_cascade(label="Объединить автоматизации", menu=merge,
                          state="normal" if len(items) > 1 else "disabled")
         menu.add_cascade(label="Вернуть прежнюю версию", menu=back,
-                         state="normal" if back.index("end") is not None else "disabled")
+                         state="normal" if has_back else "disabled")
         try:
             x = self.plus_btn.winfo_rootx()
             y = self.plus_btn.winfo_rooty() + self.plus_btn.winfo_height()
