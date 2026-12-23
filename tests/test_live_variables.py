@@ -45,6 +45,29 @@ class LiveVariablesTests(unittest.TestCase):
                                        msg=f"L={value}")
                 params = params3d.read_params(result.part.top)
 
+    def test_embodiments(self):
+        from mkga.core.kompas import connect
+        from mkga.core.recipe_build import build
+
+        recipe = dict(RECIPE, embodiments=[{"name": "-01", "params": {"L": 30}},
+                                           {"name": "-02", "params": {"L": 12, "T": 8}},
+                                           {"name": "-03", "params": {"L": "L*2"}}])
+
+        def volume(length, tt):
+            return math.pi * 100 * length + math.pi * 125 * (tt / 2 + 1)
+
+        k = connect()
+        with build(recipe, k) as result:
+            density = result.part.density
+            expected = [(30, 4), (12, 8), (40, 4)]
+            self.assertEqual(len(result.embodiments), 3)
+            for item, (length, tt) in zip(result.embodiments, expected):
+                want = volume(length, tt)
+                print(item)
+                self.assertAlmostEqual(item["volume_mm3"], want, delta=want * 1e-6, msg=item["name"])
+                self.assertAlmostEqual(item["mass_g"], want * density / 1000, delta=want * density / 1000 * 1e-5)
+            self.assertAlmostEqual(result.part.volume_mm3, volume(20, 4), delta=volume(20, 4) * 1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()

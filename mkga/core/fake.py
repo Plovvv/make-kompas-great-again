@@ -368,6 +368,20 @@ class FakeDocument:
             return None
         if (iface, member) == ("IKompasDocument3D", "SelectionManager"):
             return self.selection_manager
+        # менеджер исполнений (`IEmbodimentsManager`, A33): число записей и текущее; значения хранит таблица переменных
+        if iface == "IEmbodimentsManager":
+            emb = self.__dict__.setdefault("fake_embodiments", {"names": ["Деталь"], "current": 0})
+            if (kind, member) == ("get", "EmbodimentCount"):
+                return len(emb["names"])
+            if (kind, member) == ("get", "CurrentEmbodimentIndex"):
+                return emb["current"]
+            if (kind, member) == ("call", "AddEmbodiment"):
+                emb["names"].append("Деталь")
+                emb["current"] = len(emb["names"]) - 1
+                return True
+            if (kind, member) == ("call", "SetCurrentEmbodiment"):
+                emb["current"] = int(args[0])
+                return True
         raise NotImplementedError(f"фейк: {iface}.{member}")
 
     def Close(self, close_options: int) -> bool:
@@ -1014,6 +1028,34 @@ class FakeVariable:
         raise NotImplementedError(f"фейк: {iface}.{member}")
 
 
+class FakeVariableTable:
+    """`IVariableTable` как на живом v25: колонки по именам переменных, строки значений, `ApplyVars(строка)`."""
+
+    def __init__(self, part: "FakePart7"):
+        self.part, self.columns, self.rows = part, [], []
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        if (kind, member) == ("call", "AddColumn"):
+            self.columns.append(str(args[0]))
+            return len(self.columns)
+        if (kind, member) == ("call", "AddRow"):
+            self.rows.append([0.0] * len(self.columns))
+            return len(self.rows) - 1
+        if (kind, member) == ("put", "Cell"):
+            self.rows[int(args[0])][int(args[1])] = float(args[2])
+            return None
+        if (kind, member) == ("get", "Cell"):
+            return self.rows[int(args[0])][int(args[1])]
+        if (kind, member) == ("call", "ApplyVars"):
+            row = self.rows[int(args[0])]
+            for name, value in zip(self.columns, row):
+                for var in self.part.variables:
+                    if var.Name == name:
+                        var.Value = float(value)
+            return True
+        raise NotImplementedError(f"фейк: {iface}.{member}")
+
+
 class FakeDefaultObject(tuple):
     """`DefaultObject(номер)` как на живом КОМПАСе: пара («объект по умолчанию», номер) плюс имя.
 
@@ -1146,6 +1188,8 @@ class FakePart7:
             return self.Name
         if (iface, member) == ("IPart7", "AddVariable"):
             return self.AddVariable(*args)
+        if (iface, member) == ("IPart7", "VariableTable"):
+            return self.__dict__.setdefault("fake_variable_table", FakeVariableTable(self))
         if (iface, member) == ("IFeature7", "VariablesCount"):
             return len(self.variables)
         if (iface, member) == ("IFeature7", "Variable"):

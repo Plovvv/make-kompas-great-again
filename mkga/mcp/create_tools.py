@@ -192,6 +192,9 @@ class _Preview:
     ops: int
     seconds: float
     expect: dict
+    variables: tuple = ()          # параметры, ставшие переменными детали (A33)
+    linked: tuple = ()             # связи глубин с переменными
+    embodiments: tuple = ()        # исполнения с объёмом и массой
 
 
 def _temp_dir(env: ToolEnv) -> Path:
@@ -231,9 +234,11 @@ def _preview(env: ToolEnv, kompas, recipe: Recipe, stem: str) -> _Preview:
     session = store.begin("mcp", "Предпросмотр детали (MCP)")
     result: BuildResult | None = None
     started = time.monotonic()
+    extras: tuple = ((), (), ())
     try:
         result = build(recipe, kompas)          # несовпадение `expect` это RecipeError, окно не покажется
         seconds = time.monotonic() - started
+        extras = (result.variables, result.linked, result.embodiments)
         result.part.save_as(session, m3d)       # единственный разрешённый способ записи .m3d
         _close(result)
         result = None                           # сводка и картинка читают уже сохранённый файл
@@ -256,6 +261,7 @@ def _preview(env: ToolEnv, kompas, recipe: Recipe, stem: str) -> _Preview:
         ops=ops,
         seconds=seconds,
         expect=evaluated.get("expect") or {},
+        variables=extras[0], linked=extras[1], embodiments=extras[2],
     )
 
 
@@ -297,6 +303,13 @@ def _measure_text(preview: _Preview) -> list[str]:
         lines.append(f"Габарит (x1, y1, z1, x2, y2, z2): {_bbox(preview.bbox_mm)} мм")
     lines.append(f"Операций: {preview.ops}")
     lines.append(f"Ожидание рецепта (expect): {_expect_text(preview.expect)}")
+    if preview.variables:
+        lines.append("Переменные детали: " + ", ".join(preview.variables)
+                     + (f"; связаны размеры: {'; '.join(preview.linked)}" if preview.linked else "; размеры не связаны"))
+    for item in preview.embodiments:
+        params = ", ".join(f"{k}={_num(v)}" for k, v in item["params"].items())
+        lines.append(f"Исполнение {item['name']} ({params}): объём {_num(item['volume_mm3'])} мм³, "
+                     f"масса {_num(item['mass_g'])} г")
     return lines
 
 

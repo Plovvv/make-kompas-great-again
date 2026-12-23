@@ -34,7 +34,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from . import gear, inspect3d, variables
+from . import embodiments, gear, inspect3d, params3d, variables
 from .edges import EdgeSelectError, select_edges
 from .expr import RecipeError
 from .model3d import ModelError, Part
@@ -58,6 +58,7 @@ class BuildResult:
     tree: list[dict]
     variables: tuple[str, ...] = ()        # параметры, ставшие внешними переменными детали (A33)
     linked: tuple[str, ...] = ()           # что связано с переменными: «операция N: depth = L»
+    embodiments: tuple[dict, ...] = ()     # исполнения: {"name", "params", "volume_mm3", "mass_g"} (A33)
 
     def close(self) -> None:
         """Закрыть созданный документ без сохранения (повторный вызов безопасен)."""
@@ -86,11 +87,13 @@ def build(recipe: dict, kompas) -> BuildResult:
         bbox = _measure_bounds(part)
         _check_expect(data.get("expect"), volume, bbox,
                       [op["plane"] for op in data["ops"] if op["op"] == "sketch"])
+        embodiments = _build_embodiments(part, data, volume)
         tree = _read_tree(part)
     except BaseException:
         _close_quietly(part)       # созданный нами документ не оставляем открытым ни при какой ошибке
         raise
-    return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree, variables=variables, linked=linked)
+    return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree, variables=variables, linked=linked,
+                       embodiments=embodiments)
 
 
 # --- операции рецепта ---------------------------------------------------------------------------------
@@ -162,6 +165,40 @@ def _expose_variables(part: Part, recipe: Mapping, data: Mapping, made: Mapping)
         if abs(after - before) > 1e-6 * max(abs(before), 1.0):
             raise RecipeError(f"после связи размеров с переменными объём изменился: {before:.4f} → {after:.4f} мм³")
     return names, tuple(linked)
+
+
+def _build_embodiments(part: Part, data: Mapping, base_volume: float) -> tuple[dict, ...]:
+    """Исполнения: таблица переменных (строка 0 основное, дальше по исполнению), запись в менеджере, замер каждого.
+
+    Значения исполнения ставятся строкой таблицы и пересборкой; объём и масса читаются при каждом и после возврата
+    к основному варианту объём должен совпасть с исходным.
+    """
+    items = data.get("embodiments")
+    if not items:
+        return ()
+    names = list(data["variables"])
+    base = {name: data["params"][name] for name in names}
+    rows = [("Основное", base)] + [(item["name"], {**base, **item["params"]}) for item in items]
+    try:
+        embodiments.build_table(part, names, rows)
+        report = []
+        for number, item in enumerate(items, 1):
+            embodiments.apply_row(part, number)
+            broken = params3d.broken_features(part.top)
+            if broken:
+                raise RecipeError(f"исполнение «{item['name']}» не построилось: {', '.join(broken)}")
+            report.append({"name": item["name"], "params": dict(item["params"]),
+                           "volume_mm3": _measure_volume(part), "mass_g": float(part.mass_g)})
+        embodiments.apply_row(part, 0)
+        back = _measure_volume(part)
+        if abs(back - base_volume) > 1e-6 * base_volume:
+            raise RecipeError(f"после возврата к основному варианту объём {back:.4f} вместо {base_volume:.4f} мм³")
+        embodiments.register_embodiments(part, [item["name"] for item in items])
+    except RecipeError:
+        raise
+    except Exception as exc:
+        raise RecipeError(f"исполнения: {_text_of(exc)}") from exc
+    return tuple(report)
 
 
 def _op_sketch(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:

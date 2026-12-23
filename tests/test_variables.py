@@ -3,7 +3,7 @@
 import math
 import unittest
 
-from mkga.core import params3d
+from mkga.core import com_iface, params3d
 from mkga.core.expr import RecipeError
 from mkga.core.fake import make_fake_kompas
 from mkga.core.recipe import evaluate, validate
@@ -69,3 +69,21 @@ class BuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmbodimentsBuildTest(unittest.TestCase):
+    def test_embodiments_measured(self):
+        r = recipe(variables=["L"], embodiments=[{"name": "-01", "params": {"L": 30}},
+                                                 {"name": "-02", "params": {"L": "L/2"}}])
+        with build(r, make_fake_kompas()) as result:
+            vol = [e["volume_mm3"] for e in result.embodiments]
+            self.assertAlmostEqual(vol[0], math.pi * 100 * 30, delta=1)
+            self.assertAlmostEqual(vol[1], math.pi * 100 * 10, delta=1)
+            self.assertEqual([e["name"] for e in result.embodiments], ["-01", "-02"])
+            self.assertAlmostEqual(result.part.volume_mm3, math.pi * 100 * 20, delta=1)   # основное вернулось
+            self.assertEqual(com_iface.get(result.part.doc, "IEmbodimentsManager", "EmbodimentCount"), 3)
+            self.assertEqual(com_iface.get(result.part.doc, "IEmbodimentsManager", "CurrentEmbodimentIndex"), 0)
+
+    def test_without_embodiments(self):
+        with build(recipe(variables=["L"]), make_fake_kompas()) as result:
+            self.assertEqual(result.embodiments, ())
