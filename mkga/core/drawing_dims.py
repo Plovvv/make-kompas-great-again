@@ -69,8 +69,9 @@ def _ordered(values: Sequence[float]) -> list[float]:
     return sorted(set(round(v, _ROUND) for v in values))
 
 
-def plan(views: Sequence[View]) -> list:
-    """Размеры для видов в порядке их перечисления (первый вид главный)."""
+def plan(views: Sequence[View], roomy: bool = False) -> list:
+    """Размеры для видов в порядке их перечисления (первый вид главный). `roomy`: цепочки отверстий стоят дальше от
+    вида, с запасом под числа тесных звеньев на полках (нужно, только когда такие звенья есть при выбранном масштабе)."""
     result: list = []
     overall_done: set[str] = set()
     positions_done: set[tuple[str, float]] = set()
@@ -95,14 +96,15 @@ def plan(views: Sequence[View]) -> list:
             interior = [v for v in values if 0 < round(v - low, _ROUND) < span
                         and (axis, round(v - low, _ROUND)) not in positions_done]
             if len(interior) >= CHAIN_MIN:
-                offset += STEP                  # место между контуром и цепочкой под числа на полках тесных звеньев
+                if roomy:
+                    offset += STEP              # место между контуром и цепочкой под числа на полках тесных звеньев
                 stops = [low, *interior]
                 for a, b in zip(stops, stops[1:]):
                     p1, p2 = ((a, y0), (b, y0)) if horizontal else ((x0, a), (x0, b))
                     result.append(Linear(view.name, p1, p2, horizontal, offset, round(b - a, _ROUND)))
                 for v in interior:
                     positions_done.add((axis, round(v - low, _ROUND)))
-                offset += STEP if horizontal else 2 * STEP      # у вертикальной цепочки полка уходит вбок, нужен запас
+                offset += (STEP if horizontal else 2 * STEP) if roomy else STEP      # у вертикальной цепочки полка уходит вбок
             for value in values:
                 distance = round(value - low, _ROUND)
                 if distance <= 0 or distance >= round(high - low, _ROUND) or (axis, distance) in positions_done:
