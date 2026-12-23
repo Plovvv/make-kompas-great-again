@@ -174,7 +174,7 @@ def _set_prefix(dim, text: str) -> None:
     line.Str = text
 
 
-def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: list) -> int:
+def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: list, stagger: bool = False) -> int:
     by_name = {item.name: item for item in items}
     count = 0
     built: list = []
@@ -207,7 +207,8 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
         value = _nominal(dim)
         if value is not None and abs(value - expected) > 1e-3:
             warnings.append(f"размер на виде {spec.view}: КОМПАС показывает {value:g}, по модели {expected:g}")
-    _stagger_chains(built, plan.scale, warnings)
+    if stagger:
+        _stagger_chains(built, plan.scale, warnings)
     return count
 
 
@@ -510,10 +511,24 @@ def build(kompas: Kompas, source: Path, spec: dict):
         sizes = {i.name: (i.box[2] - i.box[0], i.box[3] - i.box[1]) for i in items}
         planned = []
         if spec.get("dimensions", True):
-            planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
+            dim_views = [dimension_view(i, model) for i in items if i.name not in ("iso", "section")]
+            planned = dd.plan(dim_views)
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
         sheet_format, plan, demand_box, grown = settle_sheet(sizes, sheet_format, scale, ladder + 8.0, requirements,
                                                              planned, grow=auto_sheet)
+        roomy = False
+        if planned and dd.crowded(planned, plan.scale):
+            # тесные звенья цепочек: ставим цепочку дальше от вида, чтобы числам хватило места на полках; берём это,
+            # только если масштаб от этого не падает
+            wide = dd.plan(dim_views, roomy=True)
+            if wide != planned:
+                wide_ladder = max((d.offset for d in wide if isinstance(d, dd.Linear)), default=0.0)
+                try:
+                    again = settle_sheet(sizes, sheet_format, scale, wide_ladder + 8.0, requirements, wide, grow=False)
+                except dl.LayoutError:
+                    again = None
+                if again is not None and again[1].scale >= plan.scale - 1e-12:
+                    planned, (sheet_format, plan, demand_box, extra), roomy = wide, again, True
         for name in grown:
             _set_sheet(doc, name)
             notes.append(f"размеры были тесными, лист увеличен до {name}")
@@ -525,7 +540,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
                             "задайте масштаб крупнее или лист больше")
         count = 0
         if planned:
-            count = _add_dimensions(items, plan, planned, warnings)
+            count = _add_dimensions(items, plan, planned, warnings, stagger=roomy)
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
