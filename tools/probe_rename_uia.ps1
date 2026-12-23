@@ -1,4 +1,4 @@
-# Наблюдатель окон процесса КОМПАС через UI Automation (M01, проба). Параметры: -Pids "1,2" -Scenario skip|replace -NewFile путь -Seconds 40
+﻿# Наблюдатель окон процесса КОМПАС через UI Automation (M01, проба). Параметры: -Pids "1,2" -Scenario skip|replace -NewFile путь -Seconds 40
 param([string]$Pids, [string]$Scenario = "replace", [string]$NewFile = "", [int]$Seconds = 40, [switch]$IncludeExisting, [string]$MustContain = "", [switch]$ForAll)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8

@@ -1,4 +1,4 @@
-# Окно КОМПАС «Не прочитан файл компонента» (класс ReadErrorDlg) через UI Automation (M01, проба).
+﻿# Окно КОМПАС «Не прочитан файл компонента» (класс ReadErrorDlg) через UI Automation (M01, проба).
 # Окно лежит ВНУТРИ главного окна КОМПАС (оно уже есть до открытия), поэтому ищем потомка по классу, а не новое окно.
 # -Action skip|cancel|replace  -NewFile путь  -Seconds N  -MustContain текст (путь пробы, иначе окно не трогаем)  -ForAll
 param([string]$Pids, [string]$Action = "replace", [string]$NewFile = "", [int]$Seconds = 60,
