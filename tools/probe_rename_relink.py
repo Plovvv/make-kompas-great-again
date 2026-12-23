@@ -238,40 +238,71 @@ def _paths(a3d: Path) -> list[str]:
     return read_assembly_refs(a3d)
 
 
+def _try(label, func, *args):
+    try:
+        result = func(*args)
+        print(f"  {label}: {result!r}")
+        return result
+    except Exception as e:  # noqa: BLE001
+        print(f"  {label}: ОШИБКА {type(e).__name__}: {e}")
+        return None
+
+
 def probe_api5(k, folder: Path, store):
+    """API5 по номерам членов (`mkga.core.api5.Api5`): скрытый ksDocument3D, GetPart, ksPart.fileName, Update, сохранение."""
+    from mkga.core.api5 import Api5
+    from mkga.core.kompas import API5_TYPELIB
+    from mkga.core.typelib import describe_interface
+    api = Api5()
+    for iface in ("ksDocument3D", "ksPart", "ksPartCollection"):
+        with contextlib.suppress(Exception):
+            print("\n".join(describe_interface(iface, API5_TYPELIB)))
     cyl, twin, asm = build_sample(k, folder, store)
     before = read_state(k, asm)
-    doc = k.open_document(asm, visible=True)
+    print("ДО:", before)
+    kobj = api.query(k.api5, "KompasObject")
+    d3 = api.query(api.call(kobj, "Document3D"), "ksDocument3D")
+    print("Open (скрыто):", api.call(d3, "Open", str(asm), True))
+    ok = False
     try:
-        d3 = k.api5.ActiveDocument3D()
-        print("ksDocument3d:", d3, "атрибуты с File/Part:", [n for n in dir(d3) if "ile" in n or "art" in n][:40])
-        top = d3.GetPart(-1)                           # pTop_Part
-        print("атрибуты ksPart:", [n for n in dir(top) if "ile" in n or "art" in n or "pdate" in n][:60])
-        coll = top.GetPartCollection(1) if hasattr(top, "GetPartCollection") else top.PartCollection(True)
-        count = coll.GetCount()
+        top = api.query(api.call(d3, "GetPart", -1), "ksPart")       # pTop_Part
+        coll = None
+        for args in ((True,), (1,), (0,), ()):
+            raw = _try(f"GetPartCollection{args}", api.call, top, "GetPartCollection", *args)
+            if raw is not None:
+                coll = api.query(raw, "ksPartCollection")
+                break
+        if coll is None:
+            raise RuntimeError("не удалось получить коллекцию компонентов ksPart")
+        count = api.call(coll, "GetCount")
+        print("компонентов:", count)
         target = None
-        for i in range(count):
-            p = coll.GetByIndex(i)
-            print(i, "fileName:", p.fileName)
-            if Path(str(p.fileName)).name == cyl.name:
-                target = p
+        for i in range(int(count)):
+            item = api.query(api.call(coll, "GetByIndex", i), "ksPart")
+            name = api.get(item, "fileName")
+            print(" ", i, name)
+            if Path(str(name)).name == cyl.name:
+                target = item
         if target is None:
             raise RuntimeError("компонент не найден через API5")
-        target.fileName = str(twin)
-        print("fileName после записи:", target.fileName, "Update:", target.Update())
-        print("RebuildDocument:", d3.RebuildDocument(), "Changed(API7):", doc.Changed)
-        print("SaveDocument:", d3.SaveDocument())
+        print("запись fileName:", _try("put", api.put, target, "fileName", str(twin)))
+        print("fileName после:", _try("get", api.get, target, "fileName"))
+        _try("ksPart.Update", api.call, target, "Update")
+        _try("ksPart.Update у верхней", api.call, top, "Update")
+        _try("RebuildDocument", api.call, d3, "RebuildDocument")
+        print("SaveDocument:", _try("save", api.call, d3, "SaveDocument"))
+        ok = True
     finally:
-        with contextlib.suppress(Exception):
-            doc.Close(0)
+        _try("close", api.call, d3, "close")
     after = read_state(k, asm)
-    print("ПОСЛЕ:", after)
-    if not any(c["file"] == twin.name for c in after["comps"]):
-        raise RuntimeError(f"ссылка не сменилась: {after}")
+    print("ПОСЛЕ (старый файл на месте):", after)
     want = {**before, "comps": [{**c, "file": twin.name if c["file"] == cyl.name else c["file"]} for c in before["comps"]]}
-    if after != want:
-        raise RuntimeError(f"ссылка сменилась, но сборка отличается: ждали {want}, получили {after}")
-    return "ссылка новая, остальное прежнее"
+    if after == want:
+        cyl.rename(folder / "старый цилиндр.m3d")             # старого файла нет: сборка должна открыться как есть
+        gone = read_state(k, asm)
+        print("ПОСЛЕ (старого файла нет):", gone)
+        return "ссылка новая, остальное прежнее" + ("; без старого файла так же" if gone == want else "; БЕЗ старого файла иначе")
+    raise RuntimeError(f"ссылка не сменилась или сборка отличается: ждали {want}, получили {after}") if ok else RuntimeError("API5 не дошёл до записи")
 
 
 def main(argv: list[str]) -> int:
@@ -291,7 +322,7 @@ def main(argv: list[str]) -> int:
         print("КОМПАС", ".".join(map(str, k.version)))
         before = k.app7.Documents.Count
         with tempfile.TemporaryDirectory(prefix="mkga-probe-relink-", ignore_cleanup_errors=True) as tmp:
-            for name, func in (("sources2", probe_sources2),):
+            for name, func in (("api5", probe_api5),):
                 if mode in (name, "all"):
                     folder = Path(tmp) / name
                     folder.mkdir()
