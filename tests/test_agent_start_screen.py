@@ -66,6 +66,10 @@ class _FakeMenu:
     def add_separator(self):
         pass
 
+    def add_cascade(self, **kwargs):
+        self.labels.append(str(kwargs.get("label") or ""))
+        self.commands.append(None)
+
     def tk_popup(self, *args):
         pass
 
@@ -173,7 +177,9 @@ class StartScreenTests(unittest.TestCase):
         menu = _FakeMenu()
         with mock.patch.object(tk, "Menu", lambda *a, **k: menu):
             window._show_plus_menu()
-        self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде"])
+        self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде",
+                                       "Сделать автоматизацию", "Доработать автоматизацию",
+                                       "Объединить автоматизации"])
         self.assertEqual(menu.commands[0], window.attachments.choose)
 
     # ------------------------------------------------------------------ строка запроса: модель, вложения
