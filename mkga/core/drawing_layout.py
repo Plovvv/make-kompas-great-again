@@ -24,7 +24,7 @@ TITLE_W, TITLE_H = 185.0, 55.0       # основная надпись, форм
 DIM_GAP = 18.0                       # поле вокруг вида под размерные линии
 FRAME_GAP = 5.0                      # отступ от рамки
 
-VIEW_NAMES = ("front", "top", "left", "section", "iso")
+VIEW_NAMES = ("front", "top", "left", "section", "iso", "detail")
 
 
 class LayoutError(ValueError):
@@ -88,6 +88,7 @@ def _overlap(a: Box, b: Box, gap: float) -> bool:
 
 
 REQUIREMENTS_LIFT = 15.0              # от основной надписи до технических требований (как ставит сам КОМПАС на A4)
+DETAIL_PAD = (2.0, 12.0)              # подпись «А (2:1)» над выносным элементом
 SECTION_PAD = (4.0, 14.0)             # у разреза под видом пусто 4 мм, над ним подпись «A-A(1:1)» около 14 мм
 
 
@@ -134,16 +135,16 @@ def requirement_places(sheet_format: str, texts: Sequence[str], extra_rows: int 
 
 
 def layout_with_requirements(sizes, sheet_format: str, scale: float | None, gap: float, texts: Sequence[str],
-                             extra_rows: int = 0) -> tuple[Layout, Box | None]:
+                             extra_rows: int = 0, fixed=None) -> tuple[Layout, Box | None]:
     """Раскладка с местом под требования: колонка над основной надписью; слева от неё только если над надписью виды
     не помещаются или мельче AUTO_MIN_SCALE и слева выходит крупнее."""
     if not texts and not extra_rows:
-        return layout(sizes, sheet_format, scale, gap=gap), None
+        return layout(sizes, sheet_format, scale, gap=gap, fixed=fixed), None
     best: tuple[Layout, Box] | None = None
     error: LayoutError | None = None
     for box in requirement_places(sheet_format, texts, extra_rows):
         try:
-            got = layout(sizes, sheet_format, scale, gap=gap, reserved=[box])
+            got = layout(sizes, sheet_format, scale, gap=gap, reserved=[box], fixed=fixed)
         except LayoutError as exc:
             error = exc
             continue
@@ -157,11 +158,13 @@ def layout_with_requirements(sizes, sheet_format: str, scale: float | None, gap:
 
 
 def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float, gap: float,
-           shift: float, reserved: Sequence[Box] = ()) -> dict[str, Box] | None:
+           shift: float, reserved: Sequence[Box] = (), fixed: Mapping[str, tuple[float, float]] | None = None
+           ) -> dict[str, Box] | None:
     """`gap`: поле под размеры, мм; `shift`: доля свободного места, на которую главные виды отодвинуты от угла."""
     x0, y0, x1, y1 = frame(sheet_format)
     x0, y0, x1, y1 = x0 + FRAME_GAP, y0 + FRAME_GAP, x1 - FRAME_GAP, y1 - FRAME_GAP
     size = {name: (w * scale, h * scale) for name, (w, h) in sizes.items()}
+    size.update(fixed or {})              # выносной элемент: размер на листе уже задан его собственным масштабом
     boxes: dict[str, Box] = {}
 
     front_w, front_h = size["front"]
@@ -190,11 +193,11 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
         if _overlap(padded, title, 0.0) or any(_overlap(padded, other, 2.0) for other in reserved):
             return None
 
-    for name in ("section", "iso"):       # разрез и изометрия: на свободном месте, разрез ближе к основному виду
+    for name in ("section", "iso", "detail"):   # разрез, изометрия, выносной элемент: на свободном месте
         if name not in size:
             continue
         w, h = size[name]
-        below, above = SECTION_PAD if name == "section" else (0.0, 0.0)
+        below, above = SECTION_PAD if name == "section" else DETAIL_PAD if name == "detail" else (0.0, 0.0)
         step = 5.0
         y = title.y + title.h + FRAME_GAP + below
         spot = None
@@ -217,7 +220,8 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
 
 
 def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", scale: float | None = None,
-           gap: float = DIM_GAP, reserved: Sequence[Box] = ()) -> Layout:
+           gap: float = DIM_GAP, reserved: Sequence[Box] = (),
+           fixed: Mapping[str, tuple[float, float]] | None = None) -> Layout:
     """Расставить виды. `sizes`: имя вида (см. VIEW_NAMES) -> (ширина, высота) при 1:1; «front» обязателен.
 
     Без `scale` берётся самый крупный масштаб ГОСТ, при котором всё помещается без наложений.
@@ -232,7 +236,7 @@ def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", s
         gap = max(gap, DIM_GAP)
         boxes = None
         for shift in (0.4, 0.2, 0.0):          # ближе к середине листа, если помещается
-            boxes = _place(sheet_format, sizes, candidate, gap, shift, reserved)
+            boxes = _place(sheet_format, sizes, candidate, gap, shift, reserved, fixed)
             if boxes is not None:
                 break
         if boxes is not None:
@@ -255,7 +259,8 @@ _AUTO_GAP = 34.0           # поле под три размерные лини�
 
 def auto_format(dims: Sequence[float], names: Sequence[str], *, scale: float | None = None, rows: int = 0,
                 section: bool = False, min_scale: float = AUTO_MIN_SCALE,
-                depth: int | None = None, requirements: Sequence[str] = ()) -> tuple[str, float]:
+                depth: int | None = None, requirements: Sequence[str] = (),
+                fixed: Mapping[str, tuple[float, float]] | None = None) -> tuple[str, float]:
     """Подобрать лист по габариту детали (dx, dy, dz, мм): самый маленький, где виды идут в масштабе не мельче
     `min_scale`; такого нет: лист с самым крупным масштабом. Какая ось модели станет глубиной главного вида,
     до построения неизвестно, поэтому берётся худший из трёх вариантов; если `depth` (0, 1, 2) известна, считается только она. Возвращает (формат, масштаб запаса)."""
@@ -280,7 +285,7 @@ def auto_format(dims: Sequence[float], names: Sequence[str], *, scale: float | N
             if section:
                 sizes["section"] = (h, v)
             try:
-                got = layout_with_requirements(sizes, sheet, scale, _AUTO_GAP, requirements, rows)[0].scale
+                got = layout_with_requirements(sizes, sheet, scale, _AUTO_GAP, requirements, rows, fixed)[0].scale
             except LayoutError:
                 worst = None
                 break

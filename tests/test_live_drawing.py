@@ -45,11 +45,18 @@ class LiveDrawingTest(unittest.TestCase):
                            ("a3_2to1", {"scale": "2:1", "views": ["front", "top"]}),
                            ("a3_section", {"section": True, "requirements": [
                                "Острые кромки притупить.", "Неуказанные предельные отклонения по ГОСТ 30893.1."]}),
+                           ("a3_detail", {"views": ["front", "top"], "detail": {
+                               "view": "front", "center": [20, 0, 10], "radius": 14, "scale": "4:1"}}),
                            ("a4_section_1to2", {"format": "A4", "scale": "1:2", "section": {"view": "front"},
                                                 "requirements": ["Острые кромки притупить."], "views": ["front", "top"]})):
             with self.subTest(name):
                 target = out / f"{name}.cdw"
                 with drawing2d.build(kompas, part_path, spec) as (doc, report):
+                    if spec.get("detail"):         # что КОМПАС построил: вид-выносной элемент, его имя и масштаб
+                        views = doc.ViewsAndLayersManager.Views
+                        last = views.View(int(views.Count) - 1)
+                        print("выносной элемент:", repr(last.Name), last.Scale, last.X, last.Y, last.ViewType)
+                        self.assertEqual(float(last.Scale), 4.0)
                     target.unlink(missing_ok=True)
                     kompas.save_as(session, doc, target)
                 print(name, dl.scale_label(report.scale), "размеров", report.dimensions, report.warnings)
@@ -59,6 +66,8 @@ class LiveDrawingTest(unittest.TestCase):
                 self.assertGreater(report.dimensions, 3)
                 if spec.get("section"):
                     self.assertIn("section", report.views)
+                if spec.get("detail"):
+                    self.assertIn("detail", report.views)
         session.commit()
 
     def test_flat_plate_on_xoz_gets_main_view_from_its_face(self):

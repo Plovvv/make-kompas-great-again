@@ -199,6 +199,15 @@ _SCHEMA = {
             "description": "Типовые технические требования; ставятся перед requirements. Включайте только то, что верно для детали"},
         "requirements": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 300},
                          "description": "Технические требования, по пункту на строку, без номеров"},
+        "detail": {"type": "object", "additionalProperties": False, "required": ["center", "radius", "scale"],
+                   "properties": {
+                       "view": {"type": "string", "enum": ["front", "top", "left"]},
+                       "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
+                                  "description": "Точка модели x, y, z (мм), вокруг которой строится выносной элемент"},
+                       "radius": {"type": "number", "description": "Радиус окружности выноски, мм модели"},
+                       "scale": {"type": "string", "description": "Масштаб выносного элемента по ГОСТ 2.302, крупнее основного, например \"2:1\""}},
+                   "description": "Выносной элемент «А (2:1)» для мелких отверстий и пазов, которым тесно на виде. Ставится только "
+                                  "по решению человека: сначала предложите, потом включайте"},
         "general_roughness": {"type": "string", "maxLength": 20,
                               "description": "Неуказанная шероховатость в углу листа: «10» или «Ra 6,3». Ставится только если задана"},
         "dimensions": {"type": "boolean", "description": "Ставить размеры (по умолчанию да)"},
