@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -302,6 +303,28 @@ def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: li
             warnings.append("технические требования не обновились")
 
 
+_ROUGHNESS = re.compile(r"^(Ra\s*)?\d+([.,]\d+)?$")
+
+
+def check_roughness(raw) -> str | None:
+    """`general_roughness`: «10», «Ra 10» или «Ra 6,3»; пусто, если не задана (агент её сам не выдумывает)."""
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str) or not _ROUGHNESS.match(raw.strip()):
+        raise dl.LayoutError("general_roughness: число Ra в мкм, например «10» или «Ra 6,3»")
+    text = raw.strip()
+    return text if text.startswith("Ra") else f"Ra {text}"
+
+
+def _general_roughness(doc, text: str, warnings: list) -> None:
+    """Неуказанная шероховатость в правом верхнем углу листа: doc.SpecRough, Text и Update (v25, проверено на копии)."""
+    with com_errors("шероховатость"):
+        spec = doc.SpecRough
+        spec.Text = text
+        if not spec.Update():
+            warnings.append("неуказанная шероховатость не обновилась")
+
+
 def check_requirements(raw) -> list[str]:
     if raw is None:
         return []
@@ -351,6 +374,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
         raise dl.LayoutError("views: без повторов, обязателен front, допустимы " + ", ".join(PROJECTIONS))
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
     want_section, section_source = check_section(spec.get("section"))
+    roughness = check_roughness(spec.get("general_roughness"))
     requirements = dn.compose(dn.check_notes(spec.get("notes"))) + check_requirements(spec.get("requirements"))
     if len(requirements) > MAX_REQUIREMENTS:
         raise dl.LayoutError(f"технических требований не больше {MAX_REQUIREMENTS} (с пунктами из notes)")
@@ -407,6 +431,8 @@ def build(kompas: Kompas, source: Path, spec: dict):
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
+        if roughness:
+            _general_roughness(doc, roughness, warnings)
         shown = list(names) + (["section"] if want_section else [])
         yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes)
     finally:

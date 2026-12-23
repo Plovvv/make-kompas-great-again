@@ -199,6 +199,8 @@ _SCHEMA = {
             "description": "Типовые технические требования; ставятся перед requirements. Включайте только то, что верно для детали"},
         "requirements": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 300},
                          "description": "Технические требования, по пункту на строку, без номеров"},
+        "general_roughness": {"type": "string", "maxLength": 20,
+                              "description": "Неуказанная шероховатость в углу листа: «10» или «Ra 6,3». Ставится только если задана"},
         "dimensions": {"type": "boolean", "description": "Ставить размеры (по умолчанию да)"},
         "stamp": {"type": "object", "properties": {
             "name": {"type": "string", "maxLength": 200}, "designation": {"type": "string", "maxLength": 200},

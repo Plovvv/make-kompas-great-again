@@ -32,6 +32,21 @@ class NotesTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
                 dn.check_notes(bad)
 
+    def test_general_roughness_is_checked_and_optional(self):
+        self.assertIsNone(d2.check_roughness(None))
+        self.assertEqual(d2.check_roughness("10"), "Ra 10")
+        self.assertEqual(d2.check_roughness("Ra 6,3"), "Ra 6,3")
+        for bad in (10, "грубо", "Ra", "Ra 1; DROP"):
+            with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
+                d2.check_roughness(bad)
+
+    def test_general_roughness_goes_to_spec_rough(self):
+        spec = type("S", (), {"Text": "", "Update": lambda self: True})()
+        doc = type("D", (), {"SpecRough": spec})()
+        warnings = []
+        d2._general_roughness(doc, "Ra 10", warnings)
+        self.assertEqual((spec.Text, warnings), ("Ra 10", []))
+
     def test_placeholders_are_refused(self):
         for text in ("ТТ на листах...", "Заполнить позже", "Размеры уточнить…", "TODO"):
             with self.subTest(text=text), self.assertRaises(dl.LayoutError):
