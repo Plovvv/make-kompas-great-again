@@ -110,6 +110,24 @@ class ExtrusionTests(unittest.TestCase):
         self.assertEqual(blind.Direction, C.dtReverse)
         self.assertEqual(blind.calls[0][1][:3], (False, C.etBlind, 5.0))
 
+    def test_cut_both_with_different_depths_swaps_sides(self):
+        # вырез КОМПАСа в прямую сторону идёт против нормали эскиза (проверено на v25), поэтому depth на обратной
+        k, part = new_part()
+        part.extrude(circle_sketch(part, 10), 20, direction="middle")
+        part.cut_extrude(circle_sketch(part, 3), 6, direction="both", depth2=2)
+        _, cut = part.top.features("extrusion")
+        self.assertEqual([c[1][:3] for c in cut.calls if isinstance(c, tuple)],
+                         [(True, C.etBlind, 2.0), (False, C.etBlind, 6.0)])
+
+    def test_fake_volume_of_one_sided_cuts_and_both(self):
+        # тело z от 0 до 20: вырез в обе стороны снимает только то, что идёт по нормали
+        for kwargs, removed in (({}, 6), ({"direction": "both", "depth2": 2}, 6), ({"direction": "reverse"}, 0)):
+            with self.subTest(**kwargs):
+                k, part = new_part()
+                part.extrude(circle_sketch(part, 10), 20)
+                part.cut_extrude(circle_sketch(part, 3), 6, **kwargs)
+                self.assertAlmostEqual(part.volume_mm3, math.pi * (100 * 20 - 9 * removed), places=6)
+
     def test_cut_reverse_maps_to_kompas_normal(self):
         k, part = new_part()
         part.extrude(circle_sketch(part, 10), 20, direction="reverse")
