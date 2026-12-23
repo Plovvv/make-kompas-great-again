@@ -80,14 +80,14 @@ while ((Get-Date) -lt $end -and -not $handled) {
         else {
             $before = @{}; foreach ($w in (Tops)) { $before[($w.GetRuntimeId() -join ".")] = 1 }
             if (-not (InvokeById $f.win "|BtnYes")) { Log "кнопки 'Заменить' нет"; break }
-            $until = (Get-Date).AddSeconds(15); $chooser = $false
+            $until = (Get-Date).AddSeconds(25); $chooser = $false
             Log "жду окно выбора файла до 15 с"
             while ((Get-Date) -lt $until -and -not $chooser) {
                 Start-Sleep -Milliseconds 300
                 foreach ($w in (Tops)) {
                     $id = $w.GetRuntimeId() -join "."
                     if ($before.ContainsKey($id)) { continue }
-                    if ($w.Current.ClassName -eq "SysShadow") { continue }
+                    if ($w.Current.ClassName -match "^(SysShadow|tooltips_class32)$") { continue }
                     Log ("НОВОЕ ОКНО имя='{0}' класс='{1}'" -f $w.Current.Name, $w.Current.ClassName)
                     Dump $w 0 4
                     foreach ($e in (Descendants $w ([System.Windows.Automation.ControlType]::Edit))) {
@@ -100,7 +100,7 @@ while ((Get-Date) -lt $end -and -not $handled) {
                             }
                         } catch { }
                     }
-                    if (-not $chooser) { Log "в новом окне не нашёл поле имени или кнопку; закрываю окно (WindowPattern.Close)"; try { $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { } ; $chooser = $true }
+                    if (-not $chooser) { Log ("окно класса '{0}' не похоже на выбор файла (нет поля имени или кнопки «Открыть»), не закрываю" -f $w.Current.ClassName); $before[$id] = 1 }
                     break
                 }
             }
