@@ -766,7 +766,7 @@ class TranscriptRenderer:
         if not body:
             return
         actions = ("copy", "repeat") if role == "assistant" else ("copy", "repeat", "edit")
-        labels = {"copy": "Копировать", "repeat": "Повторить", "edit": "Изменить и отправить"}
+        labels = {"copy": "Копировать", "repeat": "Повторить", "edit": "Изменить"}
         time_text = message.get("time")
         if not time_text:
             time_text = self._stamp(message)

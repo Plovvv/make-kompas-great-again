@@ -200,7 +200,7 @@ class Chip(tk.Label):
         self._sync()
 
     def _sync(self) -> None:
-        text = self._var.get() or ""
+        text = (self._var.get() or "").split(" (")[0]       # «глубоко (High)» в подписи: «глубоко», полное в меню
         if len(text) > self._max_chars:
             text = text[: self._max_chars - 1] + "…"
         try:

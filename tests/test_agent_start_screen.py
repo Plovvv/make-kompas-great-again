@@ -315,7 +315,7 @@ class StartScreenTests(unittest.TestCase):
         transcript = window.text.get("1.0", "end")
         self.assertIn("Копировать", transcript)
         self.assertIn("Повторить", transcript)
-        self.assertIn("Изменить и отправить", transcript)
+        self.assertIn("Изменить", transcript)
         self.assertIn("time", user)  # время записано в сообщение и уйдёт в историю
 
     def test_copy_action_copies_text(self) -> None:
