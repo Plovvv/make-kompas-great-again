@@ -42,7 +42,11 @@ class LiveDrawingTest(unittest.TestCase):
             part.save_as(session, part_path)
 
         for name, spec in (("a3", {}), ("a4_1to2", {"format": "A4", "scale": "1:2"}),
-                           ("a3_2to1", {"scale": "2:1", "views": ["front", "top"]})):
+                           ("a3_2to1", {"scale": "2:1", "views": ["front", "top"]}),
+                           ("a3_section", {"section": True, "requirements": [
+                               "Острые кромки притупить.", "Неуказанные предельные отклонения по ГОСТ 30893.1."]}),
+                           ("a4_section_1to2", {"format": "A4", "scale": "1:2", "section": {"view": "front"},
+                                                "requirements": ["Острые кромки притупить."], "views": ["front", "top"]})):
             with self.subTest(name):
                 target = out / f"{name}.cdw"
                 with drawing2d.build(kompas, part_path, spec) as (doc, report):
@@ -52,6 +56,8 @@ class LiveDrawingTest(unittest.TestCase):
                 (out / f"{name}.png").write_bytes(api5.render_drawing(kompas, target, dpi=100))
                 self.assertEqual(report.warnings, [])
                 self.assertGreater(report.dimensions, 3)
+                if spec.get("section"):
+                    self.assertIn("section", report.views)
         session.commit()
 
 
