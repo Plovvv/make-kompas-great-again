@@ -71,7 +71,8 @@ def offer_folder(bridge, payload: dict, folder: str | None = None) -> None:
     actions.append(("Назад", lambda: bridge.show_permission(payload), False))
     note = problem or ""
     text = folder_grant.GRANT_EXPLANATION.format(folder=folder or "…")
-    card = window.render.add_actions(text, actions, note=note)
+    card = window.render.add_actions(text, actions, note=note, warning=f"⚠ {folder_grant.GRANT_WARNING}",
+                                     details=folder_grant.GRANT_DETAILS, details_label="Показать подробнее")
     bridge._cards.append(card)
     window.render.scroll_to_end()
 

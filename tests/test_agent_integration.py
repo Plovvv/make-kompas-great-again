@@ -77,7 +77,7 @@ class PermissionAutoDecisionTests(unittest.TestCase):
         self.assertEqual(answer, "once")
         kinds = [item[0] for item in window.posts]
         self.assertNotIn("acp_permission", kinds)
-        self.assertIn(("acp_note", "Разрешено автоматически: mcp__mkga__kompas_status"),
+        self.assertIn(("acp_note", "Разрешено автоматически: Смотрю состояние КОМПАС"),
                       window.posts)
 
     def test_write_tool_still_waits_for_card(self) -> None:
@@ -149,10 +149,10 @@ class AgentWindowIntegrationTests(unittest.TestCase):
                    "reply": lambda _option: None}
         with mock.patch.object(self.window, "notify_event", wraps=self.window.notify_event) as notify_event:
             self.window.acp.show_permission(payload)
-            notify_event.assert_called_once_with("permission", "kompas_status")
+            notify_event.assert_called_once_with("permission", "Агент хочет: посмотреть состояние КОМПАС")
         self.assertEqual(len(notifications), 1)
         self.assertEqual(notifications[0][0], "ИИ-агент")
-        self.assertIn("kompas_status", notifications[0][1])
+        self.assertIn("посмотреть состояние КОМПАС", notifications[0][1])
         self.assertTrue(callable(notifications[0][2]))
 
     # ------------------------------------------------------------------ A20
