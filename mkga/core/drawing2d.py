@@ -292,6 +292,36 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
     return _describe("section", view, model.bbox)
 
 
+GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных размерах автолист растёт не дальше A2
+
+
+def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, planned, grow: bool):
+    """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), пока масштаб растёт.
+    Возвращает (лист, раскладка, место ТТ, листы, на которые перешли по очереди)."""
+    plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements)
+    grown: list[str] = []
+    while grow and not scale and dd.crowded(planned, plan.scale) and sheet_format in GROW_SHEETS:
+        bigger = GROW_SHEETS[sheet_format]
+        try:
+            other, other_box = dl.layout_with_requirements(sizes, bigger, scale, gap, requirements)
+        except dl.LayoutError:
+            break
+        if other.scale <= plan.scale + 1e-12:
+            break
+        sheet_format, plan, box = bigger, other, other_box
+        grown.append(bigger)
+    return sheet_format, plan, box, grown
+
+
+def _set_sheet(doc, sheet_format: str) -> None:
+    with com_errors("формат листа"):
+        sheet = doc.LayoutSheets.Item(0)
+        sheet.Format.Format = SHEET_FORMATS[sheet_format]
+        sheet.Format.VerticalOrientation = sheet_format == "A4"
+        if not sheet.Update():
+            raise KompasError("КОМПАС не сменил формат листа")
+
+
 def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: list) -> None:
     text = "\n".join(f"{n} {t}" for n, t in enumerate(lines, 1))
     with com_errors("технические требования"):
@@ -391,19 +421,15 @@ def build(kompas: Kompas, source: Path, spec: dict):
                         "нужные виды можно задать в views")
     if main != "front":
         notes.append(f"главным видом взята проекция модели «{ORIENTATIONS[main][0][1:]}»")
-    if sheet_format == "auto":
+    auto_sheet = sheet_format == "auto"
+    if auto_sheet:
         sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, section=want_section,
                                              depth=ORIENTATIONS[main][1],
                                              requirements=requirements)
         notes.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
-        with com_errors("формат листа"):
-            sheet = doc.LayoutSheets.Item(0)
-            sheet.Format.Format = SHEET_FORMATS[sheet_format]
-            sheet.Format.VerticalOrientation = sheet_format == "A4"
-            if not sheet.Update():
-                raise KompasError("КОМПАС не сменил формат листа")
+        _set_sheet(doc, sheet_format)
         items = _add_views(kompas, doc, source, names, model, main)
         if want_section:
             base, line = section_plan(items, model, section_source)
@@ -413,9 +439,13 @@ def build(kompas: Kompas, source: Path, spec: dict):
         if spec.get("dimensions", True):
             planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
-        plan, demand_box = dl.layout_with_requirements(sizes, sheet_format, scale, ladder + 8.0, requirements)
-        _move_views(items, plan)
+        sheet_format, plan, demand_box, grown = settle_sheet(sizes, sheet_format, scale, ladder + 8.0, requirements,
+                                                             planned, grow=auto_sheet)
+        for name in grown:
+            _set_sheet(doc, name)
+            notes.append(f"размеры были тесными, лист увеличен до {name}")
         tight = dd.crowded(planned, plan.scale)
+        _move_views(items, plan)
         if tight:
             values = ", ".join(sorted({f"{d.value:g}" for d in tight}, key=float))
             warnings.append(f"размеры {values} в масштабе {dl.scale_label(plan.scale)} слишком тесные, цифры могут слипнуться: "

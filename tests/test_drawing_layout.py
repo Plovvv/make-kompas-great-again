@@ -67,10 +67,10 @@ class DrawingLayoutTest(unittest.TestCase):
                 self.assertFalse(dl._overlap(padded, dl.title_block("A3"), 0), (scale, box))
 
     def test_known_depth_picks_smaller_sheet_than_worst_case(self):
-        dims = (974, 771, 10)                       # панель: лицом листа вид (X, Y), глубина Z
+        dims = (900, 700, 10)                       # крупный лист: лицом вид (X, Y), глубина Z
         worst_sheet, _ = dl.auto_format(dims, ("front", "left"))
         sheet, scale = dl.auto_format(dims, ("front", "left"), depth=2)
-        self.assertEqual(sheet, "A3")                  # как у образца: A3
+        self.assertEqual(sheet, "A3")                  # A3 на масштабе 1:5, а не A2
         self.assertGreater(list(dl.FORMATS).index(worst_sheet), list(dl.FORMATS).index(sheet))
 
     def test_requirements_go_above_the_title_block_by_default(self):
@@ -83,9 +83,9 @@ class DrawingLayoutTest(unittest.TestCase):
     def test_second_column_beside_the_title_only_when_it_gives_a_larger_scale(self):
         req = ["*Размер.", "Неуказанные предельные отклонения размеров H14, h14, ±IT14/2.",
                "Все отверстия являются сквозными и определяются толщиной материала.", "Неуказанные радиусы скруглений 5 мм."]
-        sizes = {"front": (974, 771), "left": (10, 771)}
+        sizes = {"front": (900, 700), "left": (10, 700)}
         plan, box = dl.layout_with_requirements(sizes, "A3", None, 34.0, req)
-        self.assertEqual(plan.scale, 0.2)                          # над штампом 1:10, слева от него 1:5, как у образца
+        self.assertEqual(plan.scale, 0.2)                          # над штампом мельче 1:5, слева от него 1:5
         self.assertLess(box.x + box.w, dl.title_block("A3").x)
         small = {"front": (80, 40)}
         _plan, above = dl.layout_with_requirements(small, "A3", None, 34.0, req)      # над штампом и так 2:1
