@@ -354,7 +354,7 @@ class AgentWindowTests(unittest.TestCase):
         self._send("запиши файл")
         self.assertTrue(self._pump(10, lambda: window.acp._cards), "нет карточки разрешения")
         card = window.acp._cards[0]
-        self.assertIn("Запись файла", card.label.cget("text"))
+        self.assertIn("файл a.txt", card.label.cget("text"))
         self.assertEqual([b.cget("text") for b in card.buttons], ["Разрешить", "Отклонить", "Разрешить работу в папке…"])
         card.buttons[0].invoke()
         self.assertTrue(self._pump(10, lambda: not window._running), "ход агента не завершился")
@@ -529,7 +529,7 @@ class AgentWindowTests(unittest.TestCase):
         window = self._acp_window("permission")
         self._send("запиши файл")
         self.assertTrue(self._pump(10, lambda: window.acp._cards), "нет карточки разрешения")
-        intro = [t for t in self._card_texts(window) if t.startswith("Агент спрашивает перед каждым")]
+        intro = [t for t in self._card_texts(window) if t.startswith(account_ui.PERMISSION_NOTE)]
         self.assertEqual(len(intro), 1, "нет пояснения над первой карточкой")
         self.assertIn("Запись файлов MKGA всё равно подтверждает", intro[0])
         # набор «чтение КОМПАС всегда»: правила в .claude/settings.local.json рабочей папки, через сессию
@@ -547,7 +547,7 @@ class AgentWindowTests(unittest.TestCase):
         self._send("ещё запиши")
         self.assertTrue(self._pump(10, lambda: len(window.acp._cards) >= 1 and not window.acp._cards[-1].done),
                         "нет второй карточки")
-        intro = [t for t in self._card_texts(window) if t.startswith("Агент спрашивает перед каждым")]
+        intro = [t for t in self._card_texts(window) if t.startswith(account_ui.PERMISSION_NOTE)]
         self.assertEqual(len(intro), 1)
         reject = [b for b in window.acp._cards[-1].buttons if b.cget("text") == "Отклонить"]
         reject[0].invoke()

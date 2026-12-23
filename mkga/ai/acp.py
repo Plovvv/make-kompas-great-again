@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import acp_images, cad_guard
+from . import acp_images, answer_style, cad_guard
 
 PROTOCOL_VERSION = 1
 AUTH_REQUIRED = -32000          # код ошибки ACP «нужен вход»
@@ -103,7 +103,8 @@ AGENTS: tuple[AgentSpec, ...] = (
 #: Что добавляется к системной подсказке Claude Code в окне мода (роль и порядок работы).
 CLAUDE_APPEND_PROMPT = (
     "Ты работаешь в окне мода «ИИ-агент» MKGA рядом с КОМПАС-3D. Человек конструктор: отвечай по-русски, "
-    "коротко и по делу, без кода и без рассказа о своих инструментах. " + cad_guard.KOMPAS_ONLY_RULE +
+    "коротко и по делу, без кода и без рассказа о своих инструментах. " + answer_style.ANSWER_STYLE_RULE + " "
+    + cad_guard.KOMPAS_ONLY_RULE +
     " Инструменты MKGA называются mcp__mkga__*. "
     "Порядок: при сомнении в формате modeling_guide или recipe_example, затем recipe_preview, затем "
     "recipe_create (assembly_preview и assembly_create для сборок). Стандартные изделия бери из каталога "
@@ -113,7 +114,9 @@ CLAUDE_APPEND_PROMPT = (
     "Долгую работу из многих шагов (чертежи всех деталей сборки, пачка деталей) ставь заданием job_submit: оно идёт в "
     "фоне, пока оно идёт, записывать нельзя, а состояние читай через job_status. "
     "Не создавай файлов в рабочей папке и не запускай команды: всё нужное есть в инструментах MKGA. "
-    "Если без скрипта не обойтись, сделай один файл и запусти его один раз, а не серию мелких команд."
+    "Для чтения, поиска и расчётов скрипты не пиши. "
+    "Если без скрипта не обойтись, сделай один файл и запусти его один раз, а не серию мелких команд; "
+    "в description команды одной фразой по-русски напиши, зачем она."
 )
 
 
