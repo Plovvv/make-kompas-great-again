@@ -266,6 +266,8 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_server.register(sub)
     mcp_confirm.register(sub)
     mcp_client_config.register(sub)
+    from . import jobs_cli
+    jobs_cli.register(sub)
     from .vcs import cli as vcs_cli
     vcs_cli.register(sub)
     s = sub.add_parser("gui", help="окно хаба")

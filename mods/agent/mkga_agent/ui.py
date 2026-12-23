@@ -28,6 +28,7 @@ from mkga.ui.theme import LIGHT, Palette, palette_by_name
 
 from . import account_ui
 from . import acp_ui
+from . import jobs_ui
 from .acp_ui import AcpBridge, label_of
 from .attach_ui import AttachmentStrip
 from .clients_ui import ClientsDialog
@@ -214,6 +215,7 @@ class AgentWindow(WindowBase):
         self.root.after(60, self._show_placeholder)
         if auto_kompas:
             self.root.after(400, self.check_kompas)
+        self.root.after(3000, self._watch_jobs)
 
     # ------------------------------------------------------------------ построение
 
@@ -1525,6 +1527,32 @@ class AgentWindow(WindowBase):
 
     # ------------------------------------------------------------------ уведомления (A21)
 
+    def open_jobs(self) -> None:
+        """Окно «Фоновые задания» (A36)."""
+        existing = getattr(self, "_jobs_dialog", None)
+        try:
+            if existing is not None and existing.winfo_exists():
+                existing.lift()
+                return
+        except tk.TclError:
+            pass
+        self._jobs_dialog = jobs_ui.JobsDialog(self.root, self.theme)
+
+    def _watch_jobs(self) -> None:
+        """Раз в несколько секунд: закончившееся фоновое задание даёт уведомление (A21) и пометку на диске."""
+        try:
+            from mkga import jobs
+            store = jobs.JobStore()
+            for job in jobs.unnotified_final(store):
+                store.mark_notified(job.id)
+                self.notify_event("job", jobs.summary_line(job))
+        except Exception:  # noqa: BLE001 - слежение не должно мешать окну
+            pass
+        try:
+            self.root.after(3000, self._watch_jobs)
+        except tk.TclError:
+            pass
+
     def notify_event(self, kind, detail="") -> None:
         """Уведомить о событии, если окно не активно и настройка это разрешает."""
         if not should_notify(kind, self.notify_settings, self.notifier.is_active()):
@@ -2115,6 +2143,7 @@ class AgentWindow(WindowBase):
         menu.add_cascade(label="История…", menu=history_menu)
         menu.add_separator()
         menu.add_command(label="Подключить ИИ…", command=self.open_connect)
+        menu.add_command(label="Фоновые задания…", command=self.open_jobs)
         menu.add_command(label="Сбросить разрешения агента…", command=self.reset_agent_permissions)
         menu.add_command(label=self._beside_text(), command=self.place_beside)
         menu.add_command(label="Проверить КОМПАС", command=self.check_kompas)
