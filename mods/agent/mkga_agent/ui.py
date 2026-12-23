@@ -184,7 +184,8 @@ class AgentWindow(WindowBase):
 
         self._build()
         self.notify_settings = NotifySettings.from_dict(self.ctx.settings.get("notify", {}))
-        self.notifier = Notifier(self.root, sound=self.notify_settings.sound)
+        self.notifier = Notifier(self.root, sound=self.notify_settings.sound,
+                                 identity=self.notify_identity())
         self._turn_error = False
         self._turn_cancelled = False
         self.render = TranscriptRenderer(self.text, t)

@@ -19,8 +19,9 @@ from typing import Callable
 
 from ..core.kompas import KompasError, com_thread
 from ..core.safe_io import SafeIOError
+from ..manifest import ManifestError, load_manifest
 from ..runner import ModContext
-from . import mod_icon, split
+from . import app_identity, mod_icon, split
 from .theme import ICONS, LIGHT, Palette, Theme, apply_theme, enable_dpi_awareness, screen_size
 
 _PILL = {"ok": "PillOk.TLabel", "error": "PillError.TLabel", "muted": "PillMuted.TLabel"}
@@ -131,6 +132,16 @@ class WindowBase:
         self._arm_pump()
         if aumid_problem:
             self.log(f"Панель задач: {aumid_problem}", tag="muted")
+
+    def notify_identity(self) -> app_identity.AppIdentity:
+        """Имя и значок этого мода для уведомлений Windows (см. mkga/ui/app_identity.py)."""
+        mod_id = getattr(self.ctx, "mod_id", "") or ""
+        try:
+            name = load_manifest(self.ctx.mod_dir).name
+        except (ManifestError, OSError, TypeError):
+            name = "MKGA"
+        return app_identity.AppIdentity(app_user_model_id(mod_id), name, mod_icon.choose_for_context(self.ctx),
+                                        self.ctx.data_dir)
 
     def _set_window_icon(self) -> mod_icon.WindowIcon:
         """Значок окна, его дочерних окон и кнопки в панели задач: свой у каждого мода (поле `icon` манифеста), без
