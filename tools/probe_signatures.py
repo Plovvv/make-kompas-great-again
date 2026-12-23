@@ -12,7 +12,9 @@ def main() -> int:
     import pythoncom
     from mkga.core.typelib import _type_name
     tlb = pythoncom.LoadRegTypeLib("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 1, 0, 0)
-    wanted = {a.split(".")[0]: a.split(".")[1] for a in sys.argv[1:]}
+    wanted: dict[str, set[str]] = {}
+    for a in sys.argv[1:]:
+        wanted.setdefault(a.split(".")[0], set()).add(a.split(".")[1])
     for i in range(tlb.GetTypeInfoCount()):
         iname = tlb.GetDocumentation(i)[0]
         if iname not in wanted:
@@ -21,7 +23,7 @@ def main() -> int:
         for j in range(ti.GetTypeAttr().cFuncs):
             fd = ti.GetFuncDesc(j)
             names = ti.GetNames(fd.memid)
-            if names[0] != wanted[iname]:
+            if names[0] not in wanted[iname]:
                 continue
             params = []
             for k, p in enumerate(fd.args):
