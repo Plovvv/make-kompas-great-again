@@ -940,17 +940,19 @@ class TranscriptRenderer:
                                    font=t.font_small, anchor="w", justify="left")
         if details:
             self._add_card_details(card, frame, details, details_label)
-        # кнопки в строку, а что не влезает по ширине переписки — на следующую строку
-        limit = self._card_wrap() + t.px(20)
-        x, line = 0, 0
+        # кнопки в строку, а что не влезает по ширине переписки — на следующую строку (каждая строка своя: в общей
+        # сетке столбцы расширялись по самой широкой кнопке и карточка вылезала за край)
+        limit = self._card_wrap()
+        x, holder = 0, None
         for caption, command, primary in actions:
             button = ttk.Button(row, text=caption, style="Card.Primary.TButton" if primary else "Card.TButton",
                                 command=lambda fn=command, c=caption: card.press(fn, c))
             width = button.winfo_reqwidth() + t.px(6)
-            if x and x + width > limit:
-                x, line = 0, line + 1
-            button.grid(row=line, column=len([b for b in card.buttons if int(b.grid_info().get("row", 0)) == line]),
-                        sticky="w", padx=(0, t.px(6)), pady=(0, t.px(4)))
+            if holder is None or (x and x + width > limit):
+                x, holder = 0, tk.Frame(row, background=t.palette.surface)
+                holder.pack(fill="x", anchor="w")
+            button.pack(in_=holder, side="left", padx=(0, t.px(6)), pady=(0, t.px(4)))
+            button.lift()                     # кнопка создана раньше строки: поднимаем над ней
             x += width
             card.buttons.append(button)
         with _Writable(self.text):
