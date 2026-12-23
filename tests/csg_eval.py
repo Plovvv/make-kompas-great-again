@@ -31,10 +31,11 @@ def _dot(a, b) -> float:
 
 
 class RecSketch:
-    def __init__(self, plane: str):
+    def __init__(self, plane: str, offset: float = 0.0):
         if plane not in PLANES:
             raise ValueError(f"плоскость {plane!r}")
         self.plane = plane
+        self.offset = offset
         self.circles: list[tuple[float, float, float]] = []
         self.segments: list[tuple[float, float, float, float]] = []
         self.loops: list[list[tuple[float, float]]] = []
@@ -249,8 +250,8 @@ class RecPart:
     def paint(self, tag: str) -> None:
         self._tag = tag
 
-    def sketch(self, plane: str = "XOY") -> RecSketch:
-        return RecSketch(plane)
+    def sketch(self, plane: str = "XOY", offset: float = 0.0) -> RecSketch:
+        return RecSketch(plane, offset)
 
     def _range(self, depth, direction, depth2):
         if direction == "normal":
@@ -270,7 +271,7 @@ class RecPart:
         if depth is None or depth <= 0:
             raise ValueError("глубина выдавливания должна быть больше нуля")
         lo, hi = self._range(depth, direction, depth2)
-        self.body.ops.append(Op("extrude", sketch, False, lo, hi, tag=self._tag))
+        self.body.ops.append(Op("extrude", sketch, False, lo + sketch.offset, hi + sketch.offset, tag=self._tag))
         self._additive += 1
 
     def cut_extrude(self, sketch, depth=None, *, direction="normal", depth2=None):
@@ -279,7 +280,7 @@ class RecPart:
         if not self._additive:
             raise ValueError("вырезать пока не из чего")
         lo, hi = self._range(depth, direction, depth2)
-        self.body.ops.append(Op("extrude", sketch, True, lo, hi))
+        self.body.ops.append(Op("extrude", sketch, True, lo + sketch.offset, hi + sketch.offset))
 
     def revolve(self, sketch, *, axis="OY", angle=360.0, cut=False):
         if angle != 360.0:
@@ -295,6 +296,10 @@ class RecPart:
 
     def thread(self, radius, length=None, *, start_near=None, **kwargs):
         self.body.threads.append((radius, length, start_near))
+
+    def thread_all(self, radius):
+        self.body.threads.append((radius, None))
+        return 1
 
     def set_spec_section(self, *args, **kwargs):
         pass

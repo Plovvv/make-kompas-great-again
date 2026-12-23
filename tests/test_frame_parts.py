@@ -20,7 +20,7 @@ IDS = ("angle-alu", "plate-g", "plate-t", "plate-x", "plate-straight", "plate-u"
 
 PLATE = dict(t=2.0, hd=5.2, p1x=0, p1y=0, p2x=40, p2y=0, p3x=40, p3y=20, p4x=0, p4y=20, h1x=10, h1y=10, h2x=30, h2y=10)
 BRACKET = dict(w=37, a=18.5, b=18.5, t=2.5, ri=2.0, hd=5.1, hp=20, h0=10, nx=2, na=1, nb=1)
-FOOT = dict(d=12, P=1.75, F=60, hp=9, hc=9, dn=30, L=90)
+FOOT = dict(d=12, P=1.75, F=60, hp=9, hc=9, dn=30, L=90, s=19, m=10)
 
 
 class StandardsTests(unittest.TestCase):
@@ -136,6 +136,7 @@ class FootTests(unittest.TestCase):
         d, f, hp, hc, dn, big_l = 12, 60, 9, 9, 30, 90
         cone = math.pi * hc / 3 * ((f / 2) ** 2 + (f / 2) * (dn / 2) + (dn / 2) ** 2)
         expected = (math.pi * (f / 2) ** 2 * hp + cone + math.pi * (d / 2) ** 2 * (big_l - hp - hc))
+        expected += (math.sqrt(3) / 2 * 19 ** 2 - math.pi * (d / 2) ** 2) * 10    # гайка на шейке
         self.sh.check(FOOT, None)
         self.assertAlmostEqual(self.sh.volume(FOOT, None), expected, places=5)
 

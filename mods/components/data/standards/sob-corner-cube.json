@@ -1,0 +1,32 @@
+{
+  "category": "profiles",
+  "subcategory": "angles",
+  "aliases": [],
+  "kind_name": "Соединитель трёхсторонний",
+  "full_name": "Трёхсторонний кубический соединитель профиля",
+  "section": "other",
+  "shape": "corner_cube",
+  "verified": false,
+  "id": "sob-corner-cube",
+  "number": "СОБЕРИЗАВОД",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Куб трёхсторонний · СОБЕРИЗАВОД",
+  "material": {
+    "name": "Алюминий литейный",
+    "density": 2.7
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД E47, чертёж PDF и STEP на странице товара (файлы производителя в проект не включены): https://soberizavod.ru/catalog/3_kh_storonnie_soediniteli_seriya_40/3_kh_storonniy_kubicheskiy_soedinitel_40kh40_paz_10_e47/",
+  "notes": "Только корпус: крышка, винты и втулки из комплекта не строятся. Потайная фаска Ø8,5/Ø15,3 заменена цилиндрическим углублением глубиной 1,7 мм, фиксирующие штырьки и скругления опущены.",
+  "sizes": {
+    "40x40 паз 10 (E47)": {
+      "R": 38,
+      "t": 5,
+      "u": 20,
+      "d": 8.5,
+      "dc": 15.3,
+      "h": 1.7
+    }
+  }
+}

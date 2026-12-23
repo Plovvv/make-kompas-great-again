@@ -83,6 +83,7 @@ _BEARING_KEY = {
     "washer_tooth_int": "h",      # DIN 6798 J
     "nut_hex": "m",               # DIN 934
     "nut_nyloc": "h",             # DIN 985
+    "nut_cap": "h",               # DIN 986, DIN 1587 (колпачковые)
     "csk_screw": "k",             # DIN 7991: опора это верх головки (см. COUNTERSUNK)
     "csk_slot_screw": "k",        # DIN 963, DIN 965
 }
@@ -102,7 +103,7 @@ def _extent_special(shape: str, dims: Mapping[str, float]) -> tuple[float, float
         return 0.0, 0.0
     if shape == "nut_hex":
         return -dims["m"] / 2.0, dims["m"] / 2.0
-    if shape == "nut_nyloc":
+    if shape in ("nut_nyloc", "nut_cap"):
         return -dims["m"] / 2.0, dims["h"] - dims["m"] / 2.0
     if shape in ("t_nut", "romb_nut", "plate_nut2"):
         return -dims["h"] / 2.0, dims["h"] / 2.0
@@ -247,7 +248,7 @@ def positions(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> l
 #: Формы, у которых опорная грань только с одной стороны (снизу, у y = низ): самоконтрящаяся гайка DIN 985 опирается
 #: шестигранником, буртик с кольцом смотрит от опоры. Под плоскостью (ниже детали на плоскости) такую деталь
 #: надо перевернуть, иначе буртик упирается в стенку (замечание владельца 18.12.2026).
-_ONE_SIDED = frozenset({"nut_nyloc"})
+_ONE_SIDED = frozenset({"nut_nyloc", "nut_cap"})
 
 
 def flips(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> list[bool]:
