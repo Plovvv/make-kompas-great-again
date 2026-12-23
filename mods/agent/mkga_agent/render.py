@@ -261,10 +261,15 @@ class _Writable:
         return False
 
 
-def nametofont_bold():
-    """Жирный вариант основного шрифта для предупреждения в карточке."""
+def _bold_font(grow: int = 0):
+    """Жирный вариант основного шрифта; grow: на сколько пунктов крупнее."""
     actual = tkfont.nametofont("TkTextFont").actual()
-    return (actual["family"], actual["size"], "bold")
+    size = actual["size"]
+    return (actual["family"], size + grow if size > 0 else size - grow, "bold")
+
+
+def _headline_font():
+    return _bold_font(2)
 
 
 class ActionCard:
@@ -276,6 +281,7 @@ class ActionCard:
         self.buttons: list = []
         self.done = False
         self.on_press = on_press
+        self.status = None               # отдельная строка итога (крупный заголовок её не принимает)
         self.toggle_details = None       # раскрыть или свернуть полный текст команды (None: его нет)
         self.details_box = None
         self.mark: str | None = None     # позиция карточки в Text, для прокрутки по уведомлению (A21)
@@ -298,7 +304,13 @@ class ActionCard:
                 button.state(["disabled"])
             except tk.TclError:
                 pass
-        if note:
+        if note and self.status is not None:
+            try:
+                self.status.configure(text=note)
+                self.status.pack(fill="x", anchor="w", pady=(4, 0))
+            except tk.TclError:
+                pass
+        elif note:
             try:
                 self.label.configure(text=f"{self.label.cget('text')}\n{note}")
             except tk.TclError:
@@ -887,41 +899,47 @@ class TranscriptRenderer:
         self._follow(at)
 
     def add_actions(self, text: str, actions, *, note: str = "", warning: str = "", details: str = "",
-                    details_label: str = "Показать подробности") -> "ActionCard":
+                    details_label: str = "Показать подробности", headline: bool = False, caption: str = "",
+                    body: str = "") -> "ActionCard":
         """Карточка с кнопками прямо в переписке (запрос разрешения агента, вход, установка).
 
         actions: [(подпись, функция, главная ли кнопка)]. Нажатие вызывает функцию и гасит все кнопки карточки
         (решение принимается один раз); `ActionCard.finish(текст)` гасит их извне (отмена, конец хода).
         warning: опасное (цветом, всегда на виду). details: полный текст (команда), свёрнут под ссылкой
         details_label; открыть и закрыть его можно и после решения (`ActionCard.toggle_details`).
+        headline: text крупным заголовком; caption мелко над ним, body обычным текстом под ним.
         """
         at = self._at_bottom()
         t = self.theme
-        frame = tk.Frame(self.text, background=t.palette.surface, highlightthickness=1,
-                         highlightbackground=t.palette.border, padx=t.px(10), pady=t.px(8))
-        label = tk.Label(frame, text=str(text or ""), background=t.palette.surface, foreground=t.palette.text,
-                         font=tkfont.nametofont("TkTextFont"), justify="left", anchor="w",
-                         wraplength=self._card_wrap())
-        label.pack(fill="x", anchor="w")
-        self._card_labels.append(label)
+        from tkinter import ttk
+
+        frame = ttk.Frame(self.text, style="Card.TFrame", padding=(t.px(12), t.px(10)))  # скруглённые углы темы
+
+        def add_label(value: str, font, color: str, pady=0) -> tk.Label:
+            made = tk.Label(frame, text=value, background=t.palette.surface, foreground=color, font=font,
+                            justify="left", anchor="w", wraplength=self._card_wrap())
+            made.pack(fill="x", anchor="w", pady=pady)
+            self._card_labels.append(made)
+            return made
+
+        if caption:
+            add_label(caption, t.font_small, t.palette.muted)
+        label = add_label(str(text or ""), _headline_font() if headline else tkfont.nametofont("TkTextFont"),
+                          t.palette.text)
+        if body:
+            add_label(body, tkfont.nametofont("TkTextFont"), t.palette.text, (t.px(4), 0))
         if warning:
-            warning_label = tk.Label(frame, text=warning, background=t.palette.surface, foreground=t.palette.error,
-                                     font=nametofont_bold(), justify="left", anchor="w",
-                                     wraplength=self._card_wrap())
-            warning_label.pack(fill="x", anchor="w", pady=(t.px(4), 0))
-            self._card_labels.append(warning_label)
+            add_label(warning, _bold_font(), t.palette.error, (t.px(4), 0))
         if note:
-            note_label = tk.Label(frame, text=note, background=t.palette.surface, foreground=t.palette.muted,
-                     font=t.font_small, justify="left", anchor="w",
-                     wraplength=self._card_wrap())
-            note_label.pack(fill="x", anchor="w", pady=(t.px(2), 0))
-            self._card_labels.append(note_label)
+            add_label(note, t.font_small, t.palette.muted, (t.px(2), 0))
         row = tk.Frame(frame, background=t.palette.surface)
         row.pack(fill="x", anchor="w", pady=(t.px(6), 0))
         card = ActionCard(frame, label, on_press=self.scroll_to_end)
+        if headline:
+            card.status = tk.Label(frame, background=t.palette.surface, foreground=t.palette.muted,
+                                   font=t.font_small, anchor="w", justify="left")
         if details:
             self._add_card_details(card, frame, details, details_label)
-        from tkinter import ttk
         # кнопки в строку, а что не влезает по ширине переписки — на следующую строку
         limit = self._card_wrap() + t.px(20)
         x, line = 0, 0

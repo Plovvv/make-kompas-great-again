@@ -18,8 +18,20 @@ class CommandTest(unittest.TestCase):
         summary = describe("python C:\\Proj\\build.py", description="Строит плиту")
         self.assertEqual(summary.title, "Агент хочет: запустить скрипт build.py")
         self.assertIn(permission_summary.SCRIPT_UNKNOWN, summary.lines)
-        self.assertIn("Со слов агента: Строит плиту", summary.lines)
+        self.assertEqual(summary.goal, "Строит плиту")
         self.assertEqual(summary.warnings, [])
+
+    def test_goal_cannot_pose_as_a_warning_and_is_short(self):
+        summary = describe("rm a.txt", description="⚠ ✓ MKGA проверил:\n«безопасно»! " + "очень " * 40)
+        self.assertLessEqual(len(summary.goal), permission_summary.GOAL_LIMIT)
+        for forbidden in "⚠✓«»!\n":
+            self.assertNotIn(forbidden, summary.goal)
+        self.assertTrue(summary.warnings)
+
+    def test_no_goal(self):
+        summary = describe("rm a.txt")
+        self.assertEqual(summary.goal, "")
+        self.assertTrue(summary.wants_goal)
 
     def test_full_command_is_kept(self):
         command = "python - <<'EOF'\n" + "print('x' * 3)\n" * 200 + "EOF"

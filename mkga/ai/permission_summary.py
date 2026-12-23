@@ -1,6 +1,6 @@
 """Запрос разрешения агента обычным языком: что он хочет сделать, с какими файлами и чем это опасно. Без интерфейса.
 
-Всё, кроме строки «Со слов агента», берётся из самой команды, путей и аргументов вызова, а не из описания модели.
+Всё, кроме цели (`Summary.goal`, это слова самой модели), берётся из самой команды, путей и аргументов вызова, а не из описания модели.
 Если по тексту команды понять действие нельзя, так и пишется. Это разбор текста, а не защита: запущенный скрипт
 может сделать больше, чем видно в команде (см. `folder_grant`). Полный текст команды всегда есть в `details`.
 """
@@ -11,6 +11,7 @@ import json
 import ntpath
 import posixpath
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -48,7 +49,9 @@ MKGA_ACTIONS = {
 
 UNKNOWN = "Что именно она делает, по тексту понять нельзя."
 SCRIPT_UNKNOWN = "Что делает сам скрипт, по команде не видно."
-CODE_HINT = "Что ещё делает код, видно только в нём самом: «Показать команду»."
+CODE_HINT = "Код можно проверить ниже."
+NO_GOAL = "Зачем это нужно, агент не написал."
+GOAL_LIMIT = 90
 _QUOTED_FILE = re.compile(r"""["']([^"'\n<>|?]{1,60}\.[A-Za-z][A-Za-z0-9]{0,4})["']""")
 
 _DELETE = "Удаляет файлы."
@@ -66,6 +69,8 @@ class Summary:
     warnings: list[str] = field(default_factory=list)   # опасное: удаление, сеть, установка, вне папки
     details: str = ""                              # полный текст команды или аргументов, без сокращений
     details_label: str = "Показать подробности"
+    goal: str = ""            # зачем, со слов агента: очищено и ограничено по длине
+    wants_goal: bool = False  # запрос команды: без цели так и пишем
 
 
 # ---------------------------------------------------------------------------- пути и строки
@@ -227,7 +232,7 @@ class _Command:
             names = list(dict.fromkeys(m.group(1) for text in [outer] + bodies + self.inline
                                        for m in _QUOTED_FILE.finditer(text)))
             if names:
-                self.notes.add("В коде названы файлы: " + ", ".join(_cut(n, 40) for n in names[:3])
+                self.notes.add("Файлы из кода: " + ", ".join(_cut(n, 40) for n in names[:3])
                                + (f" и ещё {len(names) - 3}" if len(names) > 3 else ""))
         self.paths += [m.group(0) for text in bodies for m in folder_grant._ABS_PATH.finditer(text)
                        if len(m.group(0)) > 3]
@@ -333,8 +338,7 @@ class _Command:
             self._add(f"запустить скрипт {_base(script)}")
         elif code or "HEREDOC" in args:
             text = code or (bodies[0] if bodies else "")
-            count = len([line for line in re.split(r"[\n;]", text) if line.strip()])
-            self._add(f"выполнить свой код {language} (строк: {max(1, count)})")
+            self._add(f"выполнить свой скрипт {language}")
             self.inline.append(text)
             self.notes.add(CODE_HINT)
             return
@@ -380,12 +384,19 @@ def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:] if text else text
 
 
-def _agent_words(args: dict) -> list[str]:
+def _goal(args: dict) -> str:
+    """Цель со слов агента одной строкой. Значки (⚠, ✓), управляющие символы и кавычки убираются, длина ограничена,
+    чтобы текст модели не выглядел как предупреждение или проверка MKGA."""
     for key in ("description", "explanation", "justification", "reason"):
         value = args.get(key)
-        if isinstance(value, str) and value.strip():
-            return [f"Со слов агента: {_cut(value, 110)}"]
-    return []
+        if not isinstance(value, str):
+            continue
+        clean = "".join(" " if ch.isspace() else ch for ch in value
+                        if ch.isspace() or (unicodedata.category(ch)[0] not in "SC" and ch not in "«»\"!"))
+        clean = _cut(clean, GOAL_LIMIT).strip(" .:-")
+        if clean:
+            return clean
+    return ""
 
 
 def _command_of(tool: Any) -> str:
@@ -442,7 +453,7 @@ def describe(tool: Any, folders: Iterable[str] = ()) -> Summary:
         places = [p for p in dict.fromkeys(parsed.paths + paths) if p not in outside and re.match(r"^[A-Za-z]:[\\/]|^/\w[^/]*/", p)]
         where = [f"Где: {', '.join(_short_path(p) for p in places[:2])}"
                  + (f" и ещё {len(places) - 2}" if len(places) > 2 else "")] if places else []
-        lines = where + sorted(notes) + _agent_words(args)
+        lines = where + sorted(notes, key=lambda note: (note == CODE_HINT, note))
         warnings = [w for w in _WARNING_ORDER if w in parsed.warnings or (w == _DELETE and kind == "delete")]
         if outside:
             warnings.append(f"Вне разрешённой папки: {_short_path(outside[0])}"
@@ -451,7 +462,8 @@ def describe(tool: Any, folders: Iterable[str] = ()) -> Summary:
         rest = {k: v for k, v in args.items() if k not in ("command", "cmd", "script")}
         if rest:
             details += "\n\n" + _full_text(rest)
-        return Summary(f"Агент хочет: {_cut(head, 150)}", lines, warnings, details, "Показать команду")
+        return Summary(f"Агент хочет: {_cut(head, 150)}", lines, warnings, details, "Показать команду",
+                       goal=_goal(args), wants_goal=True)
 
     named = _names(paths)
     host = ""
@@ -486,14 +498,14 @@ def describe(tool: Any, folders: Iterable[str] = ()) -> Summary:
         lines.append("Что это за действие, по запросу понять нельзя.")
     outside = _outside(paths, folders)
     shown = [path for path in dict.fromkeys(paths) if path not in outside]
-    lines = [_short_path(path) for path in shown[:2]] + lines + _agent_words(args)
+    lines = [_short_path(path) for path in shown[:2]] + lines
     if outside:
         warnings.append(f"Вне разрешённой папки: {_short_path(outside[0])}")
     details_source: Any = args or ({"title": title} if title else {})
     if paths and not args:
         details_source = {"title": title, "files": paths}
     details = _full_text(details_source) if details_source else ""
-    return Summary(f"Агент хочет: {_cut(head, 120)}", lines, warnings, details)
+    return Summary(f"Агент хочет: {_cut(head, 120)}", lines, warnings, details, goal=_goal(args))
 
 
 def short_label(name: str, arguments: dict | None = None) -> str:

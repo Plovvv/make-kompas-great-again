@@ -360,7 +360,13 @@ class AcpBridge:
         if not actions:
             reply(None)
             return
-        card = self.window.render.add_actions(summary.title, actions, note="\n".join(summary.lines),
+        headline, caption, body, lines = summary.title, "", "", list(summary.lines)
+        if summary.goal:
+            headline, caption, body = f"«{summary.goal}»", "Цель со слов агента", summary.title
+        elif summary.wants_goal:
+            lines.insert(0, permission_summary.NO_GOAL)
+        card = self.window.render.add_actions(headline, actions, headline=True, caption=caption, body=body,
+                                              note="\n".join(lines),
                                               warning="\n".join(f"⚠ {text}" for text in summary.warnings),
                                               details=summary.details, details_label=summary.details_label)
         self._cards.append(card)
