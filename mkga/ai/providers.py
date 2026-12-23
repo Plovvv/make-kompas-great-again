@@ -614,6 +614,7 @@ class Client:
         self._key = (key or "").strip()
         self.timeout = float(timeout)
         self._opener = opener or urllib.request.urlopen
+        self.effort = ""          # глубина размышлений (low/medium/high), задаёт окно; "" — не передавать
 
     def __repr__(self) -> str:
         # Ключ не должен попадать даже в отладочный вывод.
@@ -671,6 +672,20 @@ class Client:
                     kind = _network_kind(exc)
                     raise self._fail(NETWORK_TEXT[kind], kind=kind) from None
         raise self._fail(NETWORK_TEXT["network"], kind="network")  # pragma: no cover
+
+    def _post_with_effort(self, url: str, body: dict, headers: dict, model: str):
+        """POST; если сервер отклонил глубину размышлений, один раз повторяет без неё (и больше её не шлёт)."""
+        spec = effort_spec(self.provider, model)
+        sent = _apply_effort(body, spec, self.effort)
+        try:
+            return self._post(url, body, headers)
+        except ProviderError as exc:
+            if not sent or not _effort_rejected(exc):
+                raise
+        self.effort = ""
+        for key in ("output_config", "reasoning", "reasoning_effort"):
+            body.pop(key, None)
+        return self._post(url, body, headers)
 
     def _post(self, url: str, body: dict, headers: dict):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -750,6 +765,47 @@ def _find_preset(preset_id: str) -> dict | None:
     return None
 
 
+EFFORT_NAMES = {"low": "быстро", "medium": "средне", "high": "глубоко"}
+
+
+def effort_spec(provider: Provider, model: str = "") -> dict | None:
+    """Описание глубины размышлений провайдера из пресета (`effort` в presets.json) или None.
+
+    None: провайдер или модель параметр не принимает, выбор в окне не показывается. У пресета без поля `effort`
+    (DeepSeek, Gemini, Qwen и др.) параметр не передаётся никогда: он может быть отклонён сервером.
+    """
+    preset = _find_preset(getattr(provider, "preset", "") or "")
+    spec = preset.get("effort") if isinstance(preset, dict) else None
+    if not isinstance(spec, dict) or not spec.get("levels"):
+        return None
+    prefixes = spec.get("models")
+    name = (model or provider.model or "").lower()
+    if prefixes and not any(name.startswith(str(prefix).lower()) for prefix in prefixes):
+        return None
+    return spec
+
+
+def _apply_effort(body: dict, spec: dict | None, level: str) -> bool:
+    """Добавить глубину размышлений в тело запроса; True, если добавили."""
+    if not spec or not level or level not in spec.get("levels", ()):
+        return False
+    param = spec.get("param")
+    if param == "output_config":
+        body["output_config"] = {"effort": level}
+    elif param == "reasoning":
+        body["reasoning"] = {"effort": level}
+    elif param == "reasoning_effort":
+        body["reasoning_effort"] = level
+    else:
+        return False
+    return True
+
+
+def _effort_rejected(exc: ProviderError) -> bool:
+    return exc.kind == "bad_request" and any(
+        word in str(exc).lower() for word in ("effort", "reasoning", "output_config"))
+
+
 # --------------------------------------------------------------------------- Anthropic-клиент
 
 
@@ -778,7 +834,7 @@ class AnthropicClient(Client):
         if specs:
             body["tools"] = specs
         url = self.provider.base_url.rstrip("/") + "/v1/messages"
-        resp = self._post(url, body, self._headers())
+        resp = self._post_with_effort(url, body, self._headers(), body["model"])
         try:
             if _is_json_response(resp):
                 raw = _read_all(resp)
@@ -905,7 +961,7 @@ class OpenAICompatibleClient(Client):
         if specs:
             body["tools"] = specs
         url = self.provider.base_url.rstrip("/") + "/chat/completions"
-        resp = self._post(url, body, self._headers())
+        resp = self._post_with_effort(url, body, self._headers(), body["model"])
         try:
             if _is_json_response(resp):
                 raw = _read_all(resp)

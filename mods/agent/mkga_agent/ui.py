@@ -33,6 +33,7 @@ from . import jobs_ui
 from .acp_ui import AcpBridge, label_of
 from .attach_ui import AttachmentStrip
 from .clients_ui import ClientsDialog
+from .compose_ui import RoundButton
 from .connect_ui import ConnectDialog
 from .knowledge_ui import KnowledgeControl
 from .providers_ui import ProvidersDialog, ask_consent
@@ -389,7 +390,9 @@ class AgentWindow(WindowBase):
 
         # выбор модели рядом с «Отправить»; когда не помещается, уезжает отдельной строкой ниже (_place_selectors)
         self.model_frame = ttk.Frame(self.input_card, style="CardInner.TFrame")
-        self.model_frame.columnconfigure(0, weight=1)
+        self.model_frame.columnconfigure(0, weight=3)
+        self.model_frame.columnconfigure(1, weight=0)
+        self.model_frame.columnconfigure(2, weight=0)
         self._model_var = tk.StringVar()
         self.model_box = ttk.Combobox(self.model_frame, textvariable=self._model_var,
                                       style="Card.TCombobox", state="readonly", width=26)
@@ -400,7 +403,7 @@ class AgentWindow(WindowBase):
         self._acp_model_var = tk.StringVar()
         self.acp_model_box = ttk.Combobox(self.model_frame, textvariable=self._acp_model_var,
                                           style="Card.TCombobox", state="readonly", width=16)
-        self.acp_model_box.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
+        self.acp_model_box.grid(row=0, column=1, sticky="ew", padx=(t.px(4), 0))
         self.acp_model_box.bind("<<ComboboxSelected>>", self._on_acp_model_selected)
         self.acp_model_note = ttk.Label(self.model_frame, text="модель выбирает агент",
                                         style="Card.Small.Muted.TLabel")
@@ -412,15 +415,16 @@ class AgentWindow(WindowBase):
         self._acp_effort_var = tk.StringVar()
         self.acp_effort_box = ttk.Combobox(self.model_frame, textvariable=self._acp_effort_var,
                                            style="Card.TCombobox", state="readonly", width=14)
-        self.acp_effort_box.grid(row=0, column=2, sticky="e", padx=(t.px(4), 0))
+        self.acp_effort_box.grid(row=0, column=2, sticky="ew", padx=(t.px(4), 0))
         self.acp_effort_box.bind("<<ComboboxSelected>>", self._on_acp_effort_selected)
         self.acp_effort_box.grid_remove()
 
-        self.send_btn = ttk.Button(self.input_card, text="Отправить",
-                                   style="Card.Primary.TButton", command=self._on_send,
-                                   state="disabled")
+        # круглая кнопка: стрелка «отправить», во время работы квадрат «стоп»; текст «Отправить»/«Стоп» остаётся
+        # для настройки и тестов (как у ttk.Button)
+        self.send_btn = RoundButton(self.input_card, t, command=self._on_send)
+        self.send_btn.configure(state="disabled")
         self.send_btn.grid(row=3, column=2, sticky="e", pady=(t.pad_small, 0))
-        self.model_frame.grid(row=3, column=1, sticky="e", padx=t.pad_small, pady=(t.pad_small, 0))
+        self.model_frame.grid(row=3, column=1, sticky="ew", padx=t.pad_small, pady=(t.pad_small, 0))
 
         self.hint = ttk.Label(self.input_card, text=HINT, style="Card.Small.Muted.TLabel",
                               wraplength=t.px(520))
@@ -722,8 +726,8 @@ class AgentWindow(WindowBase):
             self.hint.grid_remove()
 
         try:
-            self.acp_model_box.configure(width=16 if wide else 12)
-            self.acp_effort_box.configure(width=14 if wide else 10)
+            self.acp_model_box.configure(width=14 if wide else 7)
+            self.acp_effort_box.configure(width=12 if wide else 7)
         except tk.TclError:
             pass
         self._selector_state = None
@@ -733,9 +737,10 @@ class AgentWindow(WindowBase):
         self._update_usage()
 
     def _place_selectors(self, width: int = 0) -> None:
-        """Выбор модели стоит в строке кнопок; если ряд «+ · модель · Отправить» шире карточки, он ниже кнопок.
+        """Нижняя строка запроса всегда одна: «+», модель (и модель/глубина агента), круглая «Отправить».
 
-        В совсем узком окне три списка (агент, модель, глубина) встают в две строки.
+        Списки узкие по заказу и сжимаются вместе с окном (веса колонок), поэтому строка не прыгает вниз,
+        а в окне рядом с КОМПАС умещается целиком.
         """
         t = self.theme
         try:
@@ -744,31 +749,18 @@ class AgentWindow(WindowBase):
                 return
             self.hint.configure(wraplength=max(t.px(200), width - 2 * t.pad_small))
             extra = [w for w in (self.acp_model_box, self.acp_model_note, self.acp_effort_box) if w.grid_info()]
-            self.model_box.configure(width=18 if extra else (26 if self._wide else 24))
-            one_row = self.model_box.winfo_reqwidth() + sum(w.winfo_reqwidth() + t.px(4) for w in extra)
-            below = (self.plus_btn.winfo_reqwidth() + one_row + self.send_btn.winfo_reqwidth()
-                     + 4 * t.pad_small) > width
-            stacked = bool(extra) and one_row > width - 2 * t.pad_small
-            state = (below, stacked, tuple(str(w) for w in extra))
+            narrow = width < t.px(520)
+            self.model_box.configure(width=10 if narrow else (18 if extra else 26))
+            state = (narrow, tuple(str(w) for w in extra))
             if state == self._selector_state:
                 return
             self._selector_state = state
-            if below:
-                self.model_frame.grid(row=4, column=0, columnspan=3, sticky="ew", padx=0)
-            else:
-                self.model_frame.grid(row=3, column=1, columnspan=1, sticky="e", padx=t.pad_small)
-            # растягивается список агента; в две строки — пустая колонка справа, чтобы списки не разъезжались
-            self.model_frame.columnconfigure(0, weight=0 if stacked else 1)
-            self.model_frame.columnconfigure(2, weight=1 if stacked else 0)
-            if stacked:
-                self.model_box.grid(row=0, column=0, columnspan=3, sticky="ew")
-                for column, widget in enumerate(extra):
-                    widget.grid(row=1, column=column, sticky="w", padx=(0, t.px(4)), pady=(t.px(4), 0))
-            else:
-                self.model_box.grid(row=0, column=0, columnspan=1, sticky="ew")
-                for widget in extra:
-                    column = 2 if widget is self.acp_effort_box else 1
-                    widget.grid(row=0, column=column, sticky="e", padx=(t.px(4), 0), pady=0)
+            for widget in extra:
+                column = 2 if widget is self.acp_effort_box else 1
+                widget.grid(row=0, column=column, sticky="ew", padx=(t.px(4), 0), pady=0)
+            # места делят только показанные списки: пустые колонки не оставляют дыр в строке
+            self.model_frame.columnconfigure(1, weight=2 if self.acp_model_box in extra or self.acp_model_note in extra else 0)
+            self.model_frame.columnconfigure(2, weight=1 if self.acp_effort_box in extra else 0)
             self._refit_input()
         except (tk.TclError, AttributeError):
             pass
@@ -949,8 +941,20 @@ class AgentWindow(WindowBase):
         self._acp_model_name = selected
         self._update_title()
 
+    def _api_effort_key(self) -> str:
+        return "api:" + (self._provider.name if self._provider is not None else "")
+
+    def _api_effort_choices(self) -> list[tuple[str, str]]:
+        """Глубина размышлений API-провайдера: только если пресет и модель её принимают (иначе выбор не показываем)."""
+        if self._acp_spec is not None or self._provider is None:
+            return []
+        spec = providers.effort_spec(self._provider, self._model or self._provider.model)
+        if not spec:
+            return []
+        return [(level, providers.EFFORT_NAMES.get(level, level)) for level in spec["levels"]]
+
     def _refresh_acp_effort_box(self) -> None:
-        """Список «усилия» работающего агента: только если агент его дал (у Claude Code зависит от модели)."""
+        """Список «глубины» под полем: у агента ACP, если он её дал; у API-провайдера, если пресет её принимает."""
         box = getattr(self, "acp_effort_box", None)
         if box is None:
             return
@@ -960,7 +964,11 @@ class AgentWindow(WindowBase):
                 if isinstance(candidate, dict) and candidate.get("category") == "thought_level":
                     option = candidate
                     break
-        choices = acp_ui.effort_values(option)
+            choices = acp_ui.effort_values(option)
+            agent_id = self._acp_spec.id
+        else:
+            choices = self._api_effort_choices()
+            agent_id = self._api_effort_key()
         if not choices:
             box.grid_remove()
             return
@@ -972,27 +980,36 @@ class AgentWindow(WindowBase):
             self._acp_effort_names[label] = value
             labels.append(label)
         box.configure(values=labels)
-        saved = acp_ui.load_saved_effort(self.ctx, self._acp_spec.id)
+        saved = acp_ui.load_saved_effort(self.ctx, agent_id)
         values = {value for value, _name in choices}
-        current = saved if saved in values else str(option.get("currentValue") or "")
+        default = str(option.get("currentValue") or "") if option else ("medium" if "medium" in values else "")
+        current = saved if saved in values else default
         selected = next((label for label, value in self._acp_effort_names.items() if value == current),
                         labels[0])
         self._acp_effort_var.set(selected)
 
+    def _saved_api_effort(self) -> str:
+        """Выбранная глубина для API-провайдера ("" — не передавать)."""
+        values = {value for value, _name in self._api_effort_choices()}
+        saved = acp_ui.load_saved_effort(self.ctx, self._api_effort_key()) if values else ""
+        return saved if saved in values else ""
+
     def _on_acp_effort_selected(self, _event=None) -> None:
-        """Выбор «усилия» запоминается; агент получит его при следующем запуске (как и модель)."""
-        if self._acp_spec is None:
-            return
+        """Выбор глубины запоминается: агент получит её при следующем запуске (как и модель), API — со следующим вопросом."""
         label = self._acp_effort_var.get()
         value = self._acp_effort_names.get(label)
         if value is None:
             return
+        agent_id = self._acp_spec.id if self._acp_spec is not None else self._api_effort_key()
         try:
-            acp_ui.save_effort(self.ctx, self._acp_spec.id, value)
+            acp_ui.save_effort(self.ctx, agent_id, value)
         except Exception as exc:  # noqa: BLE001 - настройка не критична
             self.log(f"Глубина размышлений не сохранена: {exc}", tag="error")
             return
-        self.set_status(f"{self._acp_spec.title} · глубина «{label}»: применится при следующем запуске агента")
+        if self._acp_spec is None:
+            self.set_status(f"Глубина размышлений: {label}")
+        else:
+            self.set_status(f"{self._acp_spec.title} · глубина «{label}»: применится при следующем запуске агента")
 
     def _on_acp_model_selected(self, _event=None) -> None:
         """Выбор запоминается; агент получит его при следующем запуске (session/new)."""
@@ -1403,6 +1420,10 @@ class AgentWindow(WindowBase):
         except Exception as exc:  # noqa: BLE001 - ошибка клиента показывается в переписке
             self.render.add_error(str(exc), getattr(exc, "kind", "other"))
             return
+        try:
+            client.effort = self._saved_api_effort()
+        except Exception:  # noqa: BLE001 - глубина не критична, подставной клиент может не принимать атрибут
+            pass
         caps = ai_attachments.model_caps(provider, self._model or provider.model)
         if (ai_config.needs_consent(provider) and not getattr(self, "_knowledge_warned", False)
                 and company.cloud_warning()):

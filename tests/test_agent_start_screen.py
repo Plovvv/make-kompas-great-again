@@ -190,12 +190,44 @@ class StartScreenTests(unittest.TestCase):
         self.assertEqual(window.model_frame.master, window.input_card)
         self.assertTrue(window.model_box.winfo_ismapped())
 
-    def test_model_selector_wraps_below_buttons_when_narrow(self) -> None:
+    def test_composer_bottom_row_stays_one_row_when_narrow(self) -> None:
+        """«+», модель и круглая «Отправить» всегда в одной строке (A38): список сжимается, а не уезжает вниз."""
         window = self.window
-        window._place_selectors(10_000)
-        self.assertEqual(int(window.model_frame.grid_info()["row"]), 3)
-        window._place_selectors(window.theme.px(200))
-        self.assertEqual(int(window.model_frame.grid_info()["row"]), 4)
+        for width in (10_000, window.theme.px(200)):
+            window._place_selectors(width)
+            self.assertEqual(int(window.model_frame.grid_info()["row"]), 3)
+        self.assertEqual(int(window.send_btn.grid_info()["row"]), 3)
+        self.assertEqual(window.send_btn.cget("text"), "Отправить")
+
+    def test_effort_selector_only_for_providers_that_take_it(self) -> None:
+        """Глубина размышлений видна, только если пресет её принимает (A38); выбор запоминается."""
+        window = self.window
+        window._refresh_acp_model_box()
+        self.assertEqual(window.acp_effort_box.grid_info(), {})          # «Тест» без пресета: выбора нет
+        window._provider = Provider(name="Тест", kind="openai_compatible", base_url="http://127.0.0.1:9",
+                                    model="m1", models=["m1"], preset="openai")
+        window._refresh_acp_model_box()
+        window.root.update()
+        self.assertNotEqual(window.acp_effort_box.grid_info(), {})
+        self.assertEqual(window._saved_api_effort(), "")
+        window._acp_effort_var.set("глубоко")
+        window._on_acp_effort_selected()
+        self.assertEqual(window._saved_api_effort(), "high")
+
+    def test_user_message_is_rounded_bubble(self) -> None:
+        window = self.window
+        window._hide_start_screen()
+        message = {"role": "user", "content": [{"type": "text", "text": "Сделай втулку"}]}
+        window.render.add_user("Сделай втулку", message=message)
+        window.root.update()
+        self.assertEqual(len(window.render._bubbles), 1)
+        bubble = window.render._bubbles[0]
+        self.assertTrue(bubble.winfo_ismapped())
+        before = int(bubble.cget("width"))
+        window.root.geometry("500x700")
+        self._pump(1.0)
+        self.assertNotEqual(int(bubble.cget("width")), before)       # перерисовывается по ширине переписки
+        self.assertIn("Сделай втулку", window.text.get("1.0", "end"))
 
     def test_attachments_are_above_input(self) -> None:
         window = self.window

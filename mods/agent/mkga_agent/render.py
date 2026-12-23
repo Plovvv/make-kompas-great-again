@@ -24,6 +24,8 @@ from pathlib import Path
 from mkga.ai import result_card as result_card_mod
 from mkga.ai.attachments import describe
 
+from .compose_ui import UserBubble
+
 __all__ = [
     "TranscriptRenderer",
     "message_parts",
@@ -325,6 +327,7 @@ class TranscriptRenderer:
         self._gap_tags: set[str] = set()
         self._fonts: list = []
         self._card_labels: list = []      # надписи карточек: перенос по ширине переписки
+        self._bubbles: list = []          # пузыри сообщений человека: перерисовываются по ширине переписки
         self.attachment_loader = None     # file -> bytes копии вложения (A17); None: только подписи
         # A23: пути в ответе агента кликабельны; окно задаёт разрешённые папки и открытие в рабочем потоке.
         self.path_dirs = None             # список папок или callable -> список папок
@@ -371,7 +374,10 @@ class TranscriptRenderer:
         text.tag_configure("plan_active", foreground=p.accent)
         text.tag_configure("plan_muted", foreground=p.muted)
         text.tag_configure("plan_done", font=self._overstrike_font(), foreground=p.muted)
-        text.tag_configure("meta", font=t.font_small, foreground=p.muted, spacing1=t.px(6))
+        text.tag_configure("meta", font=t.font_small, foreground=p.muted, spacing1=t.px(4))
+        text.tag_configure("bubble", spacing1=t.px(GAP_MESSAGE))
+        text.tag_configure("bubble_text", elide=True)
+        text.tag_configure("meta_user", justify="right")
         text.tag_bind("plan_title", "<Enter>", lambda _e: text.configure(cursor="hand2"))
         text.tag_bind("plan_title", "<Leave>", lambda _e: text.configure(cursor=""))
         self._update_margins(self._content + 2 * t.px(8))
@@ -433,6 +439,9 @@ class TranscriptRenderer:
                                rmargin=right + pad)
             text.tag_configure("user_label", lmargin1=base + pad, lmargin2=base + pad,
                                rmargin=right)
+            text.tag_configure("bubble", lmargin1=base, lmargin2=base, rmargin=right)
+            text.tag_configure("meta", lmargin1=base, lmargin2=base, rmargin=right)
+            text.tag_configure("meta_user", lmargin1=base, lmargin2=base, rmargin=right)
         except tk.TclError:
             pass
         self._configure_margin_colors()
@@ -464,6 +473,28 @@ class TranscriptRenderer:
                 except tk.TclError:
                     pass
             self._card_labels = alive
+            column = self._column_width(width)
+            bubbles = []
+            for bubble in self._bubbles:
+                try:
+                    if bubble.winfo_exists():
+                        bubble.redraw(column)
+                        bubbles.append(bubble)
+                except tk.TclError:
+                    pass
+            self._bubbles = bubbles
+
+    def _column_width(self, width: int | None = None) -> int:
+        """Ширина колонки текста по центру переписки (как в `_update_margins`)."""
+        t = self.theme
+        if width is None:
+            try:
+                width = self.text.winfo_width()
+            except tk.TclError:
+                width = 0
+        if width <= 1:
+            width = self._content + 2 * t.px(8)
+        return max(t.px(120), min(self._content, max(1, width - 2 * t.px(8))))
 
     def _card_wrap(self) -> int:
         """Ширина переноса текста карточки: не шире переписки и не шире колонки текста."""
@@ -589,6 +620,7 @@ class TranscriptRenderer:
         self._plan_key = None
         self._plan_collapsed = None
         self._card_labels = []
+        self._bubbles = []
 
     def append_delta(self, delta: str) -> None:
         """Дописать кусок потокового ответа модели (как есть, без разметки)."""
@@ -695,11 +727,15 @@ class TranscriptRenderer:
         body = str(text or "").strip("\n")
         with _Writable(self.text):
             self._ensure_newline()
-            start = self.text.index(self._end())
-            self.text.insert(self._end(), "Вы\n", ("user_label",))
-            self._apply_gap(start, GAP_MESSAGE)
             if body.strip():
-                self._insert_blocks(body, ("user",), gap=GAP_BODY)
+                bubble = UserBubble(self.text, self.theme, body, column=self._column_width())
+                self._bubbles.append(bubble)
+                first = self.text.index(self._end())
+                self.text.window_create(first, window=bubble, padx=0, pady=self.theme.px(2))
+                # тот же текст скрыт в самой переписке: поиск и разбор текста переписки видят сообщение
+                self.text.insert(self._end(), body, ("bubble_text",))
+                self.text.insert(self._end(), "\n")
+                self.text.tag_add("bubble", first, self.text.index(self._end()))
             self._ensure_newline()
             for block in images or []:
                 self._insert_image(block)
@@ -725,15 +761,16 @@ class TranscriptRenderer:
         if not time_text:
             time_text = self._stamp(message)
         at = self._at_bottom()
+        line = ("meta_user",) if role == "user" else ()
         with _Writable(self.text):
             self._ensure_newline()
-            self.text.insert(self._end(), str(time_text), ("meta",))
-            self.text.insert(self._end(), " · ", ("meta",))
+            self.text.insert(self._end(), str(time_text), ("meta", *line))
+            self.text.insert(self._end(), " · ", ("meta", *line))
             for index, action in enumerate(actions):
                 if index:
-                    self.text.insert(self._end(), " · ", ("meta",))
-                self.text.insert(self._end(), labels[action], ("meta", self._action_link(message, action)))
-            self.text.insert(self._end(), "\n", ("meta",))
+                    self.text.insert(self._end(), " · ", ("meta", *line))
+                self.text.insert(self._end(), labels[action], ("meta", *line, self._action_link(message, action)))
+            self.text.insert(self._end(), "\n", ("meta", *line))
         self._follow(at)
 
     def _stamp(self, message) -> str:
@@ -749,14 +786,17 @@ class TranscriptRenderer:
         """Кликабельный тег действия над сообщением (Копировать / Повторить / Изменить и отправить)."""
         self._counter += 1
         tag = f"msg_action_{self._counter}"
+        palette = self.theme.palette
         try:
-            self.text.tag_configure(tag, foreground=self.theme.palette.accent)
+            self.text.tag_configure(tag, foreground=palette.muted)
         except tk.TclError:
             pass
         callback = self.message_actions_callback
         self.text.tag_bind(tag, "<Button-1>", lambda _e, m=message, a=action: callback(m, a))
-        self.text.tag_bind(tag, "<Enter>", lambda _e: self.text.configure(cursor="hand2"))
-        self.text.tag_bind(tag, "<Leave>", lambda _e: self.text.configure(cursor=""))
+        self.text.tag_bind(tag, "<Enter>", lambda _e: (self.text.configure(cursor="hand2"),
+                                                       self.text.tag_configure(tag, foreground=palette.accent)))
+        self.text.tag_bind(tag, "<Leave>", lambda _e: (self.text.configure(cursor=""),
+                                                       self.text.tag_configure(tag, foreground=palette.muted)))
         return tag
 
     def add_error(self, text: str, kind: str = "other") -> None:
