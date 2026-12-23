@@ -61,7 +61,7 @@ class LatchTests(unittest.TestCase):
         from mkga_components.shapes import ShapeError
         std = self.standards()[0]
         dims = std.dims(std.size_labels[0])
-        for change in ({"H": 10}, {"p": 10}, {"E": 20}, {"zl": 3}, {"Dk": 5}, {"hs": 49}):
+        for change in ({"p": 10}, {"E": 20}, {"p": 5}):
             with self.subTest(change=change), self.assertRaisesRegex(ShapeError, "[а-яА-Я]"):
                 std.shape_obj.check({**dims, **change}, None)
 

@@ -15,7 +15,15 @@ import math
 
 from .shapes import Shape, ShapeError, _need, _positive
 
-NAMES = ("E", "p", "W", "H", "hs", "dh", "t", "ws", "ts", "Dl", "zl", "dp", "Dn", "zp", "hn", "ds", "Dk", "zk", "hk")
+NAMES = ("E", "p")
+# общие для всей серии размеры (чертежи A493-A495 совпадают): накладка W x H, отверстия dh через hs, толщины t и ts,
+# засов шириной ws, левый штифт Dl высотой zl, штифт засова dp с головкой Dn x hn высотой zp, винт ds с головкой Dk x hk высотой zk
+FIXED = {"W": 20.0, "H": 49.1, "hs": 35.0, "dh": 5.6, "t": 1.8, "ws": 16.0, "ts": 1.8, "Dl": 10.0, "zl": 6.95, "dp": 7.0,
+         "Dn": 10.0, "zp": 14.95, "hn": 3.35, "ds": 6.0, "Dk": 11.1, "zk": 17.3, "hk": 3.35}
+
+
+def _full(dims):
+    return {**FIXED, **dims}
 
 
 def _obround_area(width: float, length: float) -> float:
@@ -25,7 +33,8 @@ def _obround_area(width: float, length: float) -> float:
 
 def check(dims, length):
     _need(dims, NAMES, "защёлка")
-    _positive(dims, NAMES)
+    dims = _full(dims)
+    _positive(dims, tuple(dims))
     if dims["H"] <= dims["W"]:
         raise ShapeError("высота накладки H должна быть больше её ширины W")
     if dims["hs"] + dims["dh"] >= dims["H"]:
@@ -46,7 +55,7 @@ def check(dims, length):
 
 
 def volume(dims, length):
-    d = dims
+    d = _full(dims)
     tb = d["t"] + d["ts"]
     plates = 2.0 * d["t"] * (_obround_area(d["W"], d["H"]) - 2.0 * math.pi * (d["dh"] / 2.0) ** 2)
     strap = d["ts"] * _obround_area(d["ws"], d["E"] + d["ws"])
@@ -73,7 +82,7 @@ def _obround_v(sk, xc, c, r):
 
 
 def build(part, dims, length):
-    d = dims
+    d = _full(dims)
     t, ts = d["t"], d["ts"]
     c, r = d["H"] / 2.0 - d["W"] / 2.0, d["W"] / 2.0
     for xc in (0.0, d["p"]):
@@ -111,7 +120,7 @@ def build(part, dims, length):
 def draw(dims, length=None):
     """Вид на лицевую сторону: накладки, засов, головки."""
     from .drawing import Circle, Line, OUTLINE, _finish, _poly, dim_h, dim_v, num
-    d = dims
+    d = _full(dims)
     r, c = d["W"] / 2.0, d["H"] / 2.0 - d["W"] / 2.0
     steps = 24
 
@@ -139,11 +148,4 @@ def draw(dims, length=None):
 
 SHAPES = {"latch_bolt": Shape("latch_bolt", "Защёлка-засов с двумя накладками", NAMES, False, "", check, volume, build)}
 DRAWERS = {"latch_bolt": draw}
-LEGENDS = {"latch_bolt": [
-    ("E", "засов: между центрами концов", "E"), ("p", "между центрами накладок", "p"), ("W", "ширина накладки", "W"),
-    ("H", "высота накладки", "H"), ("hs", "между отверстиями", "hs"), ("dh", "диаметр отверстий", "dh"),
-    ("t", "толщина накладки", "t"), ("ws", "ширина засова", "ws"), ("ts", "толщина засова", "ts"),
-    ("Dl", "головка левого штифта", "Dl"), ("zl", "высота левого штифта", "zl"), ("dp", "стержень штифта", "dp"),
-    ("Dn", "головка штифта", "Dn"), ("zp", "высота штифта", "zp"), ("hn", "толщина головки штифта", "hn"),
-    ("ds", "стержень винта", "ds"), ("Dk", "головка винта", "Dk"), ("zk", "высота винта", "zk"),
-    ("hk", "толщина головки винта", "hk")]}
+LEGENDS = {"latch_bolt": [("E", "засов: между центрами концов", "E"), ("p", "между центрами накладок", "p")]}
