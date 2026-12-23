@@ -33,9 +33,17 @@ class PlanTest(unittest.TestCase):
         holes = tuple(dd.Circle(-60 + 30 * i, 0, 3) for i in range(5))
         front = dd.View("front", (-80, -20, 80, 20), "x", "y", holes)
         horizontal = [d for d in dd.plan([front]) if isinstance(d, dd.Linear) and d.horizontal]
-        chain = [d for d in horizontal if d.offset == dd.FIRST_OFFSET]
+        chain_offset = dd.FIRST_OFFSET + dd.STEP       # место под числа на полках у тесных звеньев
+        chain = [d for d in horizontal if d.offset == chain_offset]
         self.assertEqual([d.value for d in chain], [20, 30, 30, 30, 30])
-        self.assertEqual(sorted({d.offset for d in horizontal}), [dd.FIRST_OFFSET, dd.FIRST_OFFSET + dd.STEP])
+        self.assertEqual(sorted({d.offset for d in horizontal}), [chain_offset, chain_offset + dd.STEP])
+
+    def test_vertical_chain_leaves_room_for_shelf_text(self):
+        holes = tuple(dd.Circle(0, -30 + 15 * i, 3) for i in range(5))
+        front = dd.View("front", (-20, -40, 20, 40), "x", "y", holes)
+        vertical = [d for d in dd.plan([front]) if isinstance(d, dd.Linear) and not d.horizontal]
+        self.assertEqual(sorted({d.offset for d in vertical}),
+                         [dd.FIRST_OFFSET + dd.STEP, dd.FIRST_OFFSET + 3 * dd.STEP])
 
     def test_few_holes_keep_positions_from_edge(self):
         front = dd.View("front", (-40, -20, 40, 20), "x", "y", (dd.Circle(-20, 0, 6), dd.Circle(20, 0, 6)))

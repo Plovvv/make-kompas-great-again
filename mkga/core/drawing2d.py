@@ -195,6 +195,7 @@ def _set_prefix(dim, text: str) -> None:
 def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: list) -> int:
     by_name = {item.name: item for item in items}
     count = 0
+    built: list = []
     for spec in dims:
         item = by_name[spec.view]
         with com_errors(f"размер на виде {spec.view}"):
@@ -219,10 +220,78 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
                 warnings.append(f"размер {expected:g} на виде {spec.view} не построился")
                 continue
         count += 1
+        if isinstance(spec, dd.Linear):
+            built.append((spec, dim))
         value = _nominal(dim)
         if value is not None and abs(value - expected) > 1e-3:
             warnings.append(f"размер на виде {spec.view}: КОМПАС показывает {value:g}, по модели {expected:g}")
+    _stagger_chains(built, plan.scale, warnings)
     return count
+
+
+SHELF_LENGTH = 3.0         # длина полки у числа тесного звена цепочки, мм листа
+SHELF_LIFT = 7.0           # на сколько полка поднята над размерной линией (высота цифры около 7 мм, проверено)
+SHELF_SIDE = 4.0           # у вертикальной цепочки полка уходит влево на столько
+
+
+def _text_width(dim, value: float) -> float:
+    try:
+        width = float(com_iface.get(dim, "IDimensionText", "Width"))
+        if width > 0:
+            return width
+    except Exception:      # noqa: BLE001 - запасной расчёт по числу знаков
+        pass
+    return dd.TEXT_CHAR_W * len(f"{value:g}")
+
+
+def stagger_plan(lengths: Sequence[float], widths: Sequence[float]) -> list[int]:
+    """Какие звенья цепочки (по порядку вдоль неё) вынести на полку: в каждой серии подряд идущих тесных звеньев
+    (длина линии на листе короче числа плюс 2 мм) выносится каждое второе, начиная со второго."""
+    out: list[int] = []
+    run = 0
+    for i, (length, width) in enumerate(zip(lengths, widths)):
+        if length < width + 2.0:
+            run += 1
+            if run % 2 == 0:
+                out.append(i)
+        else:
+            run = 0
+    return out
+
+
+def _stagger_chains(built: list, scale: float, warnings: list) -> None:
+    """Тесные звенья цепочки: числа соседних звеньев на полку выше и ниже, чтобы не слипались. Набор свойств найден
+    живой пробой v25 (TextType 2 «на полке», ShelfDirection, ShelfLength, затем сдвиг ShelfX/ShelfY и ещё Update).
+    Ссылки на размеры живут только до сохранения: вызывать до save_as и render."""
+    groups: dict[tuple, list] = {}
+    for spec, dim in built:
+        groups.setdefault((spec.view, spec.horizontal, spec.offset), []).append((spec, dim))
+    for (_view, horizontal, _offset), chain in groups.items():
+        if len(chain) < dd.CHAIN_MIN:
+            continue
+        chain.sort(key=lambda sd: sd[0].p1[0] if horizontal else sd[0].p1[1])
+        widths = [_text_width(dim, spec.value) for spec, dim in chain]
+        lengths = [abs(spec.value) * scale for spec, _dim in chain]
+        for index in stagger_plan(lengths, widths):
+            try:
+                _to_shelf(chain[index][1], horizontal)
+            except Exception:      # noqa: BLE001 - числа остаются на линии, предупреждение о тесноте уже есть
+                warnings.append(f"число размера {chain[index][0].value:g} не удалось вынести на полку")
+
+
+def _to_shelf(dim, horizontal: bool) -> None:
+    put = lambda member, value: com_iface.put(dim, "IDimensionParams", member, value)      # noqa: E731
+    put("TextType", 2)                                   # ksDTPOnShelf
+    put("ShelfDirection", 1 if horizontal else -1)
+    put("ShelfLength", SHELF_LENGTH)
+    if not dim.Update():
+        raise KompasError("КОМПАС не обновил размер с полкой")
+    if horizontal:
+        dim.ShelfY = dim.ShelfY + SHELF_LIFT
+    else:
+        dim.ShelfX = dim.ShelfX - SHELF_SIDE
+    if not dim.Update():
+        raise KompasError("КОМПАС не обновил размер после сдвига полки")
 
 
 def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: str, warnings: list) -> None:
@@ -318,8 +387,16 @@ def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, plan
     """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), и только если на нём тесных
     размеров не остаётся (а масштаб не крупнее 1:1): иначе лист остаётся, предупреждение сохраняется.
     Возвращает (лист, раскладка, место ТТ, листы, на которые перешли по очереди)."""
-    plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements)
     grown: list[str] = []
+    while True:
+        try:
+            plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements)
+            break
+        except dl.LayoutError:             # лесенка размеров шире оценки автолиста: берём следующий лист
+            if not (grow and not scale and sheet_format in GROW_SHEETS):
+                raise
+            sheet_format = GROW_SHEETS[sheet_format]
+            grown.append(sheet_format)
     while grow and not scale and dd.crowded(planned, plan.scale) and sheet_format in GROW_SHEETS:
         bigger = GROW_SHEETS[sheet_format]
         try:

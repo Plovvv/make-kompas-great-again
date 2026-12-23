@@ -95,13 +95,14 @@ def plan(views: Sequence[View]) -> list:
             interior = [v for v in values if 0 < round(v - low, _ROUND) < span
                         and (axis, round(v - low, _ROUND)) not in positions_done]
             if len(interior) >= CHAIN_MIN:
+                offset += STEP                  # место между контуром и цепочкой под числа на полках тесных звеньев
                 stops = [low, *interior]
                 for a, b in zip(stops, stops[1:]):
                     p1, p2 = ((a, y0), (b, y0)) if horizontal else ((x0, a), (x0, b))
                     result.append(Linear(view.name, p1, p2, horizontal, offset, round(b - a, _ROUND)))
                 for v in interior:
                     positions_done.add((axis, round(v - low, _ROUND)))
-                offset += STEP
+                offset += STEP if horizontal else 2 * STEP      # у вертикальной цепочки полка уходит вбок, нужен запас
             for value in values:
                 distance = round(value - low, _ROUND)
                 if distance <= 0 or distance >= round(high - low, _ROUND) or (axis, distance) in positions_done:
