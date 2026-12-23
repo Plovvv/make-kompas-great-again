@@ -1596,4 +1596,6 @@ def _load_extra() -> None:
 
 
 EXTRA_MODULES += ("shape_angle_inner_rsi", "shape_corner_gusset", "shape_inner_threaded", "shape_corner_cube")
+EXTRA_MODULES += ("shape_slot_block", "shape_slot_cap", "shape_end_cap", "shape_hinge", "shape_handle",
+                  "shape_handle_tube")
 _load_extra()

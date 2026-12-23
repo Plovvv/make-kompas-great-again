@@ -1,0 +1,125 @@
+{
+  "id": "sz-slot-cover",
+  "category": "profiles",
+  "subcategory": "caps",
+  "number": "(в паз 6, 8, 10)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Заглушка в паз 6-10",
+  "aliases": [],
+  "kind_name": "Заглушка паза",
+  "full_name": "Заглушка для паза профильной системы",
+  "section": "other",
+  "shape": "slot_cap",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "чёрная",
+        "color": "#202124",
+        "specularity": 0.35,
+        "shininess": 0.35
+      },
+      {
+        "name": "белая",
+        "color": "#EDEDED",
+        "specularity": 0.3,
+        "shininess": 0.3
+      },
+      {
+        "name": "серая",
+        "color": "#8C9096",
+        "specularity": 0.3,
+        "shininess": 0.3
+      },
+      {
+        "name": "красная",
+        "color": "#C62828",
+        "specularity": 0.35,
+        "shininess": 0.35
+      },
+      {
+        "name": "синяя",
+        "color": "#1E5FBF",
+        "specularity": 0.35,
+        "shininess": 0.35
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "Пластмасса",
+    "density": 0.9
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): Z15 https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_6_mm_chernaya_z15/, Z04 https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_8_mm_chernaya_z04/, Z02 https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_10_mm_chernaya_z02/",
+  "verified": false,
+  "notes": "Сечение снято с модели производителя (скругления заменены отрезками, толщина и размеры сверены с чертежом). Длина любая: продаётся погонными метрами. Плотность пластмассы принята 0,9, масса приблизительная.",
+  "length_free": {
+    "min": 10,
+    "max": 3000,
+    "default": 1000,
+    "presets": [
+      100,
+      500,
+      1000,
+      2000
+    ]
+  },
+  "sizes": {
+    "паз 6": {
+      "A": 5.1,
+      "W": 7.1,
+      "t": 0.7,
+      "rt": 0.45,
+      "H": 4.5,
+      "N": 6.1,
+      "E": 7.08,
+      "yb": 1.37,
+      "T": 7.04,
+      "yt": 1.24,
+      "G": 5.7,
+      "V": 5.18,
+      "yv": 0.5,
+      "U": 5.84,
+      "yu": 1.39,
+      "I": 4.88
+    },
+    "паз 8": {
+      "A": 8.35,
+      "W": 9.4,
+      "t": 1.0,
+      "rt": 0.5,
+      "H": 6.3,
+      "N": 8.3,
+      "E": 9.6,
+      "yb": 2.4,
+      "T": 8.67,
+      "yt": 0.37,
+      "G": 7.47,
+      "V": 6.73,
+      "yv": 0.6,
+      "U": 7.53,
+      "yu": 2.4,
+      "I": 6.4
+    },
+    "паз 10": {
+      "A": 12,
+      "W": 12,
+      "t": 1.0,
+      "rt": 0,
+      "H": 7.75,
+      "N": 10,
+      "E": 11.5,
+      "yb": 1.25,
+      "T": 11.5,
+      "yt": 1.25,
+      "G": 10,
+      "V": 8.28,
+      "yv": 0.51,
+      "U": 9.42,
+      "yu": 1.46,
+      "I": 7.98
+    }
+  }
+}

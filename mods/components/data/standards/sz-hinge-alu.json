@@ -1,0 +1,69 @@
+{
+  "id": "sz-hinge-alu",
+  "category": "profiles",
+  "subcategory": "hinges",
+  "number": "(алюминиевая)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Петля алюминиевая 20-40",
+  "aliases": [],
+  "kind_name": "Петля алюминиевая",
+  "full_name": "Петля алюминиевая для профиля",
+  "section": "other",
+  "shape": "hinge",
+  "material": {
+    "name": "Алюминиевый сплав",
+    "density": 2.7
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): H42 https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_serii_20/petlya_alyuminievaya_20_20_h42/, A815 https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_seriya_30/petlya_alyuminievaya_30_30_a815/, A817 https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_seriya_40/petlya_alyuminievaya_40_40_a817/",
+  "verified": false,
+  "notes": "Показана раскрытой на 180°, створки не поворачиваются. Гнёзда под винты ступенчатые вместо конуса, скругления и рёбра не моделируются, шарнир разделён двумя прорезями. Масса настоящей петли выше: в ней стальная ось.",
+  "sizes": {
+    "20x20": {
+      "W": 37.2,
+      "H": 30,
+      "t": 3.8,
+      "za": 3.85,
+      "Dk": 7.7,
+      "g": 0.8,
+      "dp": 4,
+      "Lp": 31.6,
+      "hx": 20,
+      "hy": 15.5,
+      "d": 4.5,
+      "D": 8,
+      "cs": 1.7
+    },
+    "30x30": {
+      "W": 55.6,
+      "H": 48,
+      "t": 6.2,
+      "za": 8,
+      "Dk": 16,
+      "g": 0.8,
+      "dp": 6,
+      "Lp": 54.2,
+      "hx": 31.4,
+      "hy": 25,
+      "d": 6.5,
+      "D": 13,
+      "cs": 3
+    },
+    "40x40": {
+      "W": 75.7,
+      "H": 48,
+      "t": 8,
+      "za": 8,
+      "Dk": 16,
+      "g": 0.8,
+      "dp": 6,
+      "Lp": 54.2,
+      "hx": 40,
+      "hy": 25,
+      "d": 8.5,
+      "D": 16.5,
+      "cs": 4
+    }
+  }
+}
