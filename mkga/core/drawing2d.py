@@ -4,6 +4,11 @@
 1 главный, 3 сверху, 5 слева, 7 изометрия), `GetProjectionPoint` (координаты вида в мм модели относительно его
 начала), линейные и диаметральные размеры при 1:1, 1:2 и 2:1, ячейки штампа 1, 2, 3, 5, 6, картинка листа.
 
+Разрез и технические требования (этап 2, 23.12.2026, проверены на v25 пробой; код вызывается из `build`):
+линия разреза `view.CutLines.Add()` с плоским `Points`, сам разрез `Views.Add(7)` (vt_Section) со свойствами
+`SourceFileName`, `BaseView`, `BaseObject`, `Section`, `ProjectionLink`; технические требования
+`doc.TechnicalDemand.Text.Str` + `Update()`.
+
 Окружности берутся из рёбер модели (центр и ось), а не из объектов вида. Документ чертежа скрытый и наш.
 """
 
@@ -215,6 +220,90 @@ def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: s
             warnings.append("основная надпись не обновилась")
 
 
+SECTION_NAME = "A"
+SECTION_VIEW_TYPE = 7          # LtViewType.vt_Section
+MAX_REQUIREMENTS = 12
+REQUIREMENTS_TITLE = "Технические требования"
+
+
+def section_plan(items: list[_View], model: ModelData, source: str | None = None):
+    """Где провести линию разреза: (вид, (x1, y1, x2, y2) в координатах вида при 1:1).
+
+    Разрез горизонтальный, по центру самой крупной окружности, видимой на виде в лицо (ось отверстия лежит в
+    плоскости разреза); нет окружности: по середине вида. Линия выступает за габарит на 5 мм (ГОСТ 2.305).
+    """
+    candidates = [i for i in items if i.name in ("front", "top", "left") and (source is None or i.name == source)]
+    if not candidates:
+        raise dl.LayoutError("для разреза нужен вид front, top или left" + (f" ({source})" if source else ""))
+    best = None
+    for item in candidates:
+        view = dimension_view(item, model)
+        if view.circles:
+            circle = max(view.circles, key=lambda c: c.r)
+            if best is None or circle.r > best[2]:
+                best = (item, circle.y, circle.r)
+    if best is None:
+        item = candidates[0]
+        best = (item, (item.box[1] + item.box[3]) / 2, 0.0)
+    item, y, _r = best
+    return item, (item.box[0] - 5.0, y, item.box[2] + 5.0, y)
+
+
+def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) -> _View:
+    """Линия разреза на виде `base` и вид-разрез «A-A». Пока без места на листе: его задаёт расстановка."""
+    with com_errors("разрез"):
+        views = doc.ViewsAndLayersManager.Views
+        cut = base.view.CutLines.Add()
+        cut.Points = tuple(float(v) for v in line)        # только плоский кортеж: X1..Y2 напрямую не ставятся
+        cut.Text.Str = SECTION_NAME
+        if not cut.Update():
+            raise KompasError("КОМПАС не построил линию разреза")
+        view = views.Add(SECTION_VIEW_TYPE)
+        view.SourceFileName = str(source)
+        view.BaseView = base.view
+        view.BaseObject = cut
+        view.Section = True
+        view.ProjectionLink = False        # со связью КОМПАС ставит разрез на место проекции, поверх других видов
+        view.X, view.Y, view.Scale = 100.0, 100.0, 1.0
+        view.Name = f"{SECTION_NAME}-{SECTION_NAME}"
+        if not view.Update():
+            raise KompasError("КОМПАС не построил вид-разрез")
+    return _describe("section", view, model.bbox)
+
+
+def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: list) -> None:
+    text = "\n".join([REQUIREMENTS_TITLE] + [f"{n}. {t}" for n, t in enumerate(lines, 1)])
+    with com_errors("технические требования"):
+        demand = doc.TechnicalDemand
+        demand.Text.Str = text
+        demand.AutoPlacement = False                 # проверено: с авторазмещением при разрезе блок уходит за рамку
+        demand.BlocksGabarits = (box.x, box.y, box.x + box.w, box.y + box.h)    # плоский кортеж x1, y1, x2, y2
+        if not demand.Update():
+            warnings.append("технические требования не обновились")
+
+
+def check_requirements(raw) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, (list, tuple)) or not all(isinstance(t, str) for t in raw):
+        raise dl.LayoutError("requirements: список строк")
+    lines = [t.strip() for t in raw if t.strip()]
+    if len(lines) > MAX_REQUIREMENTS or any(len(t) > 300 or "\n" in t for t in lines):
+        raise dl.LayoutError(f"requirements: не больше {MAX_REQUIREMENTS} пунктов по одной строке до 300 знаков")
+    return lines
+
+
+def check_section(raw) -> tuple[bool, str | None]:
+    """`section`: false/нет, true или {"view": "front|top|left"} -> (нужен, вид)."""
+    if not raw:
+        return False, None
+    if raw is True:
+        return True, None
+    if isinstance(raw, dict) and set(raw) <= {"view"} and raw.get("view", "front") in ("front", "top", "left"):
+        return True, raw.get("view")
+    raise dl.LayoutError('section: true или {"view": "front" | "top" | "left"}')
+
+
 @contextlib.contextmanager
 def build(kompas: Kompas, source: Path, spec: dict):
     """Построить чертёж детали `source` в НОВОМ скрытом документе; после блока он закрывается без сохранения.
@@ -230,6 +319,10 @@ def build(kompas: Kompas, source: Path, spec: dict):
     if "front" not in names or any(n not in PROJECTIONS for n in names) or len(set(names)) != len(names):
         raise dl.LayoutError("views: без повторов, обязателен front, допустимы " + ", ".join(PROJECTIONS))
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
+    want_section, section_source = check_section(spec.get("section"))
+    requirements = check_requirements(spec.get("requirements"))
+    if section_source and section_source not in names:
+        raise dl.LayoutError(f"разрез на виде {section_source}, а его нет в views")
     model = read_model(kompas, source)
     warnings: list[str] = []
     doc = kompas.new_document(C.ksDocumentDrawing, False)
@@ -241,17 +334,29 @@ def build(kompas: Kompas, source: Path, spec: dict):
             if not sheet.Update():
                 raise KompasError("КОМПАС не сменил формат листа")
         items = _add_views(kompas, doc, source, names, model)
+        if want_section:
+            base, line = section_plan(items, model, section_source)
+            items.append(_add_section(doc, source, base, line, model))
         sizes = {i.name: (i.box[2] - i.box[0], i.box[3] - i.box[1]) for i in items}
         planned = []
         if spec.get("dimensions", True):
-            planned = dd.plan([dimension_view(i, model) for i in items if i.name != "iso"])
+            planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
-        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0)
+        reserved = []
+        demand_box = None
+        if requirements:
+            rows = 1 + sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
+            demand_box = dl.requirements_box(sheet_format, rows)
+            reserved.append(demand_box)
+        plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
         _move_views(items, plan)
         count = 0
         if planned:
             count = _add_dimensions(items, plan, planned, warnings)
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
-        yield doc, Report(sheet_format, plan.scale, list(names), count, warnings)
+        if requirements:
+            _technical_requirements(doc, requirements, demand_box, warnings)
+        shown = list(names) + (["section"] if want_section else [])
+        yield doc, Report(sheet_format, plan.scale, shown, count, warnings)
     finally:
         kompas.close_document(doc)
