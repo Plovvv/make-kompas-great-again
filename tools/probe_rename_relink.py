@@ -158,7 +158,7 @@ def read_state(k, path: Path) -> dict:
             doc.Close(0)
 
 
-def build_sample(k, folder: Path, store):
+def build_sample(k, folder: Path, store, twice: bool = False):
     """Сборка: брусок (фиксирован) и цилиндр со смещением и простым сопряжением; рядом копия цилиндра под новым именем."""
     from mkga.core import constants as C
     from probe_assembly_api import sample_parts
@@ -171,6 +171,8 @@ def build_sample(k, folder: Path, store):
     a = top.Parts.AddFromFile(str(box), True, False)
     a.Fixed = True
     b = top.Parts.AddFromFile(str(cyl), True, False)
+    if twice:
+        top.Parts.AddFromFile(str(cyl), True, False)          # второе вхождение той же детали
     from mkga.core import assembly
     consts = {kind: assembly._mate_constant(k, name) for kind, (_g, _v, name) in assembly.MATES.items()
               if kind in ("coaxial", "distance")}
