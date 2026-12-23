@@ -186,5 +186,19 @@ def main() -> int:
                     return "ссылка сохранилась"
                 return run
 
+            if step("build: сборка из двух деталей", build):
+                if step("filename: запись IPart7.FileName", filename):
+                    step("keep: состав, положения, масса после смены", keep)
+                with __import__("contextlib").suppress(Exception):
+                    state["doc"].Close(0)
             for name in ("plain", "rebuild", "update", "placement", "save", "changed_flag", "rename_comp"):
                 step(f"variant {name}", variant(name))
+        print("\nДокументов до и после:", before, k.app7.Documents.Count)
+    print("\nИтог (перенесите в docs/RENAME.md):")
+    for name, status, detail in RESULTS:
+        print(f"  {status:7} {name}: {detail}")
+    return 0 if all(status == "ОК" for _n, status, _d in RESULTS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
