@@ -1,6 +1,6 @@
 {
   "category": "profiles",
-  "subcategory": "angles",
+  "subcategory": "angles-inner",
   "aliases": [],
   "kind_name": "Соединитель внутренний",
   "full_name": "Внутренний угловой соединитель профиля",
@@ -10,7 +10,7 @@
   "id": "sob-corner-inner",
   "number": "СОБЕРИЗАВОД",
   "vendor": "СОБЕРИЗАВОД",
-  "tree_name": "Внутр. уголок · СОБЕРИЗАВОД",
+  "tree_name": "Уголок внутр. · СОБЕРИЗАВОД",
   "material": {
     "name": "Цинковый сплав литейный",
     "density": 6.6

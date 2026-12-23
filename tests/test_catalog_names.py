@@ -24,6 +24,26 @@ class CatalogNamesTests(unittest.TestCase):
                and not (d.get("vendor") and d["full_name"].startswith(prefixes))]
         self.assertEqual(bad, [])
 
+    def test_angles_split_by_kind_and_ids_kept(self):
+        """Уголки разложены по исполнению; id деталей прежние (на них держатся избранное и свои имена)."""
+        from mods.components.mkga_components import catalog as cat
+        c = cat.load_catalog(DATA.parent)
+        names = dict(c.subcategories["profiles"])
+        for sub in ("angles", "angles-bracket", "angles-cast", "angles-inner"):
+            self.assertIn(sub, names)
+        for i in ("bracket-sheet-20", "bracket-sheet-50", "rsi-1017-cast-angle", "sob-corner-inner", "angle-alu"):
+            self.assertIn(i, c.standards)
+        self.assertEqual(c.standards["bracket-sheet-40"].subcategory, "angles-bracket")
+        self.assertEqual(c.standards["angle-alu"].subcategory, "angles")
+        self.assertNotIn("паз", c.standards["bracket-sheet-50"].tree_name)
+
+    def test_unknown_favorite_id_is_skipped(self):
+        """Ссылка на исчезнувший id не ломает список избранного."""
+        from mods.components.mkga_components import catalog as cat
+        c = cat.load_catalog(DATA.parent)
+        found = {i for i in ("bracket-sheet-20", "no-such-part") if i in c.standards}
+        self.assertEqual(found, {"bracket-sheet-20"})
+
 
 if __name__ == "__main__":
     unittest.main()

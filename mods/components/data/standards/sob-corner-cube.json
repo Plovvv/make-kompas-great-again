@@ -1,6 +1,6 @@
 {
   "category": "profiles",
-  "subcategory": "angles",
+  "subcategory": "angles-cast",
   "aliases": [],
   "kind_name": "Соединитель трёхсторонний",
   "full_name": "Трёхсторонний кубический соединитель профиля",
@@ -10,7 +10,7 @@
   "id": "sob-corner-cube",
   "number": "СОБЕРИЗАВОД",
   "vendor": "СОБЕРИЗАВОД",
-  "tree_name": "Куб трёхсторонний · СОБЕРИЗАВОД",
+  "tree_name": "Куб 3-сторонний 40, паз 10",
   "material": {
     "name": "Алюминий литейный",
     "density": 2.7
