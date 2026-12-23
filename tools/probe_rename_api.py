@@ -10,8 +10,9 @@
   1. filename: можно ли записать `IPart7.FileName` компонента открытой сборки (запись, чтение обратно, ошибка);
   2. keep: после смены файла те же состав, положение, фиксация, масса;
   3. save: сохранить сборку на то же место, открыть заново, ссылка указывает на новый файл;
-  4. dialogs: сколько документов открыто, не появилось ли блокирующее окно (скрипт его не видит: смотрите на экран;
-     блокирующее окно повесит вызов, поэтому прогон идёт с таймером из журнала времени шагов).
+  4. variants: 23.12.2026 живая проба показала: запись FileName работает, но doc.Changed остаётся False и SaveAs
+     ссылку не сохраняет. Варианты «пометить изменённой» (RebuildModel, Update, UpdatePlacement, Save, запись
+     Changed, переименование компонента) пробуются на свежих сборках, каждый печатает результат.
 
 Результат перенести в docs/RENAME.md (раздел «Проба API») и обновить `mkga/core/rename.py`, если запись FileName
 не разрешена (тогда запасной путь придётся искать отдельно: правка `Sources` в `.a3d` запрещена).
@@ -126,20 +127,64 @@ def main() -> int:
                 doc.Close(0)
                 return f"сборка открылась без старого файла, компонентов {count} (если был диалог, он блокировал вызов)"
 
-            if step("build: сборка из двух деталей", build):
-                if step("filename: запись IPart7.FileName", filename):
-                    step("keep: состав, положения, масса после смены", keep)
-                    if step("save: сохранить и открыть заново", save):
-                        step("old_removed: открытие без старого файла", old_removed)
-                    else:
-                        with __import__("contextlib").suppress(Exception):
-                            state["doc"].Close(0)
-        print("\nДокументов до и после:", before, k.app7.Documents.Count)
-    print("\nИтог (перенесите в docs/RENAME.md):")
-    for name, status, detail in RESULTS:
-        print(f"  {status:7} {name}: {detail}")
-    return 0 if all(status == "ОК" for _n, status, _d in RESULTS) else 1
+            def variant(name):
+                """Свежая сборка: смена FileName, затем способ «пометить изменённой», затем сохранение и повторное открытие."""
+                def run():
+                    src = folder / f"{name}-src.m3d"
+                    src.write_bytes(cyl.read_bytes())
+                    dst = folder / f"{name}-новый.m3d"
+                    dst.write_bytes(cyl.read_bytes())
+                    path = folder / f"{name}.a3d"
+                    doc = k.new_document(C.ksDocumentAssembly, False)
+                    doc.TopPart.Parts.AddFromFile(str(box), True, False)
+                    doc.TopPart.Parts.AddFromFile(str(src), True, False)
+                    with store.begin("probe-rename", name) as session:
+                        k.save_as(session, doc, path)
+                    k.close_document(doc)
+                    doc = k.open_document(path, visible=False)
+                    top = doc.TopPart
+                    comp = next(top.Parts.Part(i) for i in range(top.Parts.Count)
+                                if Path(str(top.Parts.Part(i).FileName)).name == src.name)
+                    comp.FileName = str(dst)
+                    print("Changed после записи FileName:", doc.Changed)
+                    size0 = path.stat().st_size
+                    saved_by = "SaveAs"
+                    if name == "plain":
+                        pass
+                    elif name == "rebuild":
+                        top.RebuildModel(True)
+                        print("Changed после RebuildModel:", doc.Changed)
+                    elif name == "update":
+                        print("top.Update:", top.Update())
+                        print("Changed после Update:", doc.Changed)
+                    elif name == "placement":
+                        comp.UpdatePlacement(True)
+                        print("Changed после UpdatePlacement:", doc.Changed)
+                    elif name == "save":
+                        saved_by = "Save"
+                    elif name == "changed_flag":
+                        doc.Changed = True
+                        print("Changed после записи флага:", doc.Changed)
+                    elif name == "rename_comp":
+                        comp.Name = comp.Name + "_"
+                        comp.Name = comp.Name[:-1]
+                        print("Changed после переименования компонента:", doc.Changed)
+                    with store.begin("probe-rename", name + "-save") as session:
+                        if saved_by == "Save":
+                            session.track(path)
+                            print("Save:", doc.Save())
+                        else:
+                            k.save_as(session, doc, path)
+                    print("размер файла до и после:", size0, path.stat().st_size)
+                    doc.Close(0)
+                    doc = k.open_document(path, visible=False)
+                    names = [Path(str(doc.TopPart.Parts.Part(i).FileName)).name for i in range(doc.TopPart.Parts.Count)]
+                    doc.Close(0)
+                    print("после повторного открытия:", names)
+                    if dst.name not in names or src.name in names:
+                        raise RuntimeError(f"ссылка не сохранилась: {names}")
+                    return "ссылка сохранилась"
+                return run
 
-
-if __name__ == "__main__":
-    sys.exit(main())
+            for name in ("plain", "rebuild", "update", "placement", "save", "changed_flag", "rename_comp"):
+                step(f"variant {name}", variant(name))
