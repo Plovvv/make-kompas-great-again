@@ -1142,6 +1142,12 @@ class AgentWindow(WindowBase):
             self._model = ""
         self.on_providers_changed()
 
+    def manage_agent_folders(self) -> None:
+        """Папки, где агент работает без вопросов, и отзыв разрешений (A22)."""
+        from . import folder_ui
+
+        folder_ui.manage_folders(self)
+
     def reset_agent_permissions(self) -> None:
         """Меню: «Сбросить разрешения агента» (A14), через сессию отката."""
         if self._running:
@@ -2247,6 +2253,7 @@ class AgentWindow(WindowBase):
         menu.add_command(label="Подключить ИИ…", command=self.open_connect)
         menu.add_command(label="Фоновые задания…", command=self.open_jobs)
         menu.add_command(label="Сбросить разрешения агента…", command=self.reset_agent_permissions)
+        menu.add_command(label="Папки агента…", command=self.manage_agent_folders)
         menu.add_command(label=self._beside_text(), command=self.place_beside)
         menu.add_command(label="Проверить КОМПАС", command=self.check_kompas)
         notify_menu = tk.Menu(menu, tearoff=0)

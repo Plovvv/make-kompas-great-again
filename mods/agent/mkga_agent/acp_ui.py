@@ -22,7 +22,7 @@ from mkga.ai import acp
 from mkga.ai import attachments as ai_attachments
 from mkga.ai import cad_guard
 from mkga.ai import paths as ai_paths
-from mkga.ai import permission_policy
+from mkga.ai import folder_grant, permission_policy
 
 __all__ = [
     "AcpBridge", "LABEL_SUFFIX", "MODEL_KEY_PREFIX", "label_of", "load_saved_model",
@@ -312,6 +312,12 @@ class AcpBridge:
             if permission_policy.is_mkga_read_tool(tool):
                 self.window.post("acp_note", f"Разрешено автоматически: {tool.title or tool.kind}")
             return option_id
+        agent = self._key[1] if self._key else None
+        folders = folder_grant.active_folders(self.session_allow, folder_grant.load_always(agent) if agent else [])
+        option_id, note = folder_grant.decide(tool, options, folders)
+        if option_id is not None:
+            self.window.post("acp_note", f"{note}")      # человек видит каждое решение без карточки
+            return option_id
         answer: dict = {}
         chosen = threading.Event()
 
@@ -349,6 +355,10 @@ class AcpBridge:
                 reply(permission_policy.auto_decision(tool, payload.get("options") or [],
                                                       self.session_allow))
             actions.append(("Разрешать чтение файлов в этом разговоре", allow_mkga_read, False))
+        if folder_grant.offered(tool):
+            from . import folder_ui          # folder_ui сам импортирует этот модуль
+
+            actions.append(("Разрешить работу в папке…", lambda: folder_ui.offer_folder(self, payload), False))
         if not actions:
             reply(None)
             return

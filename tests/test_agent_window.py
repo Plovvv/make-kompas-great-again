@@ -355,7 +355,7 @@ class AgentWindowTests(unittest.TestCase):
         self.assertTrue(self._pump(10, lambda: window.acp._cards), "нет карточки разрешения")
         card = window.acp._cards[0]
         self.assertIn("Запись файла", card.label.cget("text"))
-        self.assertEqual([b.cget("text") for b in card.buttons], ["Разрешить", "Отклонить"])
+        self.assertEqual([b.cget("text") for b in card.buttons], ["Разрешить", "Отклонить", "Разрешить работу в папке…"])
         card.buttons[0].invoke()
         self.assertTrue(self._pump(10, lambda: not window._running), "ход агента не завершился")
         transcript = window.text.get("1.0", "end")
@@ -549,7 +549,8 @@ class AgentWindowTests(unittest.TestCase):
                         "нет второй карточки")
         intro = [t for t in self._card_texts(window) if t.startswith("Агент спрашивает перед каждым")]
         self.assertEqual(len(intro), 1)
-        window.acp._cards[-1].buttons[-1].invoke()
+        reject = [b for b in window.acp._cards[-1].buttons if b.cget("text") == "Отклонить"]
+        reject[0].invoke()
         self.assertTrue(self._pump(10, lambda: not window._running))
 
     def test_reset_permissions_and_undo(self) -> None:
