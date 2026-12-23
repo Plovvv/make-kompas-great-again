@@ -48,7 +48,8 @@ def make_part(kompas, session, path, variant):
             part.doc.RebuildDocument()
         except Exception:  # noqa: BLE001
             pass
-        part.save_as(session, path)
+        # второй раз в ТОЙ ЖЕ сессии файл уже отслежен (safe_io откажет): берём новую сессию
+        part.save_as(BackupStore(path.parent / "backups2").begin("probe", "пересохранение"), path)
 
 
 def count_lines(view) -> str:
