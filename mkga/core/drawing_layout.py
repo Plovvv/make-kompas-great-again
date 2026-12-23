@@ -178,3 +178,56 @@ def layout(sizes: Mapping[str, tuple[float, float]], sheet_format: str = "A3", s
             return Layout(sheet_format, candidate, boxes)
     what = f"в масштабе {scale_label(scale)}" if scale else "ни в одном масштабе"
     raise LayoutError(f"виды не помещаются на {sheet_format} {what}: возьмите больший формат или меньше видов")
+
+
+FLAT_RATIO = 0.25          # толщина не больше четверти второго по малости размера: листовая деталь, изометрия ей не нужна
+
+
+def is_flat(dims: Sequence[float]) -> bool:
+    thin, mid, _big = sorted(dims)
+    return thin > 0 and thin <= FLAT_RATIO * mid
+
+
+AUTO_MIN_SCALE = 1 / 5     # на таком масштабе мелкие детали ещё читаются; мельче берём лист побольше
+_AUTO_GAP = 34.0           # поле под три размерные линии с запасом
+
+
+def auto_format(dims: Sequence[float], names: Sequence[str], *, scale: float | None = None, rows: int = 0,
+                section: bool = False, min_scale: float = AUTO_MIN_SCALE) -> tuple[str, float]:
+    """Подобрать лист по габариту детали (dx, dy, dz, мм): самый маленький, где виды идут в масштабе не мельче
+    `min_scale`; такого нет: лист с самым крупным масштабом. Какая ось модели станет глубиной главного вида,
+    до построения неизвестно, поэтому берётся худший из трёх вариантов. Возвращает (формат, масштаб запаса)."""
+    if len(dims) != 3 or any(d <= 0 for d in dims):
+        raise LayoutError("у детали нулевой габарит: чертёж строить не из чего")
+    best: tuple[str, float] | None = None
+    for sheet in FORMATS:
+        reserved = [requirements_box(sheet, rows)] if rows else []
+        worst: float | None = None
+        for depth in range(3):
+            h, v = (dims[i] for i in range(3) if i != depth)
+            d = dims[depth]
+            sizes = {"front": (h, v)}
+            if "top" in names:
+                sizes["top"] = (h, d)
+            if "left" in names:
+                sizes["left"] = (d, v)
+            if "iso" in names:
+                a, b, c = sorted(dims, reverse=True)
+                sizes["iso"] = (0.87 * (a + b), 0.5 * (a + b) + c)       # изометрия с осью Z вверх, с запасом
+            if section:
+                sizes["section"] = (h, v)
+            try:
+                got = layout(sizes, sheet, scale, gap=_AUTO_GAP, reserved=reserved).scale
+            except LayoutError:
+                worst = None
+                break
+            worst = got if worst is None else min(worst, got)
+        if worst is None:
+            continue
+        if scale or worst >= min_scale - 1e-12:
+            return sheet, worst
+        if best is None or worst > best[1]:
+            best = (sheet, worst)
+    if best is None:
+        raise LayoutError("деталь не помещается ни на один лист A4-A0: уменьшите число видов или задайте масштаб")
+    return best

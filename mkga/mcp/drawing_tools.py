@@ -80,7 +80,7 @@ def _lines(path: Path, report: drawing2d.Report) -> list[str]:
     lines = [f"Чертёж детали «{path.stem}»: лист {report.sheet_format}, масштаб {dl.scale_label(report.scale)}, "
              f"виды: {', '.join(report.views)}, размеров: {report.dimensions}."]
     lines += [f"Внимание: {w}." for w in report.warnings]
-    lines.append("Допуски, шероховатость и фамилии не заполняются, технические требования только заданные: "
+    lines.append("Шероховатость и фамилии не заполняются, технические требования только заданные (общие допуски и радиусы через notes): "
                  "проверьте чертёж в КОМПАС.")
     return lines
 
@@ -173,7 +173,8 @@ _SCHEMA = {
     "properties": {
         "path": {"type": "string", "maxLength": 1000,
                  "description": "Полный путь к детали .m3d; без него берётся деталь, активная в КОМПАС"},
-        "format": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "A0"], "description": "Лист, по умолчанию A3"},
+        "format": {"type": "string", "enum": ["auto", "A4", "A3", "A2", "A1", "A0"],
+                   "description": "Лист; по умолчанию auto: самый маленький, где виды идут в масштабе не мельче 1:5"},
         "scale": {"type": "string", "maxLength": 20, "description": "Масштаб ГОСТ 2.302, например 1:2; без него "
                                                                    "самый крупный из помещающихся"},
         "views": {"type": "array", "items": {"type": "string", "enum": ["front", "top", "left", "iso"]},
@@ -182,6 +183,13 @@ _SCHEMA = {
                                    "через ось самого крупного отверстия, виден в лицо на выбранном виде",
                     "oneOf": [{"type": "boolean"}, {"type": "object", "properties": {
                         "view": {"type": "string", "enum": ["front", "top", "left"]}}, "additionalProperties": False}]},
+        "notes": {"type": "object", "additionalProperties": False, "properties": {
+            "reference_sizes": {"type": "boolean", "description": "«*Размеры для справок.»"},
+            "general_tolerances": {"type": "boolean", "description": "«Неуказанные предельные отклонения размеров H14, h14, ±IT14/2.»"},
+            "fillet_radius": {"type": "number", "description": "«Неуказанные радиусы скруглений N мм», радиус задаёт человек"},
+            "through_holes": {"type": "boolean", "description": "«Все отверстия являются сквозными и определяются толщиной материала.» (листовая деталь)"},
+            "bend_radius": {"type": "number", "description": "«Радиусы гибки всех сгибов N мм, углы 90°±1°.» (гнутая деталь)"}},
+            "description": "Типовые технические требования; ставятся перед requirements. Включайте только то, что верно для детали"},
         "requirements": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 300},
                          "description": "Технические требования, по пункту на строку, без номеров"},
         "dimensions": {"type": "boolean", "description": "Ставить размеры (по умолчанию да)"},

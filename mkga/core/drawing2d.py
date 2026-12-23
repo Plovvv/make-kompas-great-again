@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
-from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl
+from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl, drawing_notes as dn
 from .inspect3d import read_bounds
 from .kompas import Kompas, KompasError, com_errors
 
@@ -211,6 +211,9 @@ def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: s
              1: stamp.get("name") or (model.title if model.title != "Деталь" else "") or source_name, 2: stamp.get("designation") or model.marking,
              3: stamp.get("material") or model.material,
              5: f"{model.mass_g / 1000:.3g}".replace(".", ",") if model.mass_g > 0 else ""}
+    for cell, what in ((1, "наименование"), (2, "обозначение"), (3, "материал"), (5, "масса")):
+        if not cells[cell]:
+            warnings.append(f"в основной надписи пусто поле «{what}»: заполните его в детали или передайте в stamp")
     with com_errors("основная надпись"):
         block = doc.LayoutSheets.Item(0).Stamp
         for cell, text in cells.items():
@@ -223,7 +226,6 @@ def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: s
 SECTION_NAME = "A"
 SECTION_VIEW_TYPE = 7          # LtViewType.vt_Section
 MAX_REQUIREMENTS = 12
-REQUIREMENTS_TITLE = "Технические требования"
 
 
 def section_plan(items: list[_View], model: ModelData, source: str | None = None):
@@ -272,7 +274,7 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
 
 
 def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: list) -> None:
-    text = "\n".join([REQUIREMENTS_TITLE] + [f"{n}. {t}" for n, t in enumerate(lines, 1)])
+    text = "\n".join(f"{n} {t}" for n, t in enumerate(lines, 1))
     with com_errors("технические требования"):
         demand = doc.TechnicalDemand
         demand.Text.Str = text
@@ -288,6 +290,7 @@ def check_requirements(raw) -> list[str]:
     if not isinstance(raw, (list, tuple)) or not all(isinstance(t, str) for t in raw):
         raise dl.LayoutError("requirements: список строк")
     lines = [t.strip() for t in raw if t.strip()]
+    dn.reject_placeholders(lines)
     if len(lines) > MAX_REQUIREMENTS or any(len(t) > 300 or "\n" in t for t in lines):
         raise dl.LayoutError(f"requirements: не больше {MAX_REQUIREMENTS} пунктов по одной строке до 300 знаков")
     return lines
@@ -308,23 +311,34 @@ def check_section(raw) -> tuple[bool, str | None]:
 def build(kompas: Kompas, source: Path, spec: dict):
     """Построить чертёж детали `source` в НОВОМ скрытом документе; после блока он закрывается без сохранения.
 
-    `spec`: format (A4-A0, по умолчанию A3), scale (строка ГОСТ или нет), views, dimensions (bool), stamp (dict).
+    `spec`: format (auto, A4-A0; по умолчанию auto: самый маленький лист, где масштаб не мельче 1:5), notes (типовые ТТ), scale (строка ГОСТ или нет), views, dimensions (bool), stamp (dict).
     Отдаёт (документ, Report); сохраняет вызывающий через `kompas.save_as` в своей сессии.
     """
-    sheet_format = spec.get("format") or "A3"
-    if sheet_format not in SHEET_FORMATS:
-        raise dl.LayoutError(f"формата {sheet_format} нет: есть A4, A3, A2, A1, A0")
+    sheet_format = spec.get("format") or "auto"
+    if sheet_format != "auto" and sheet_format not in SHEET_FORMATS:
+        raise dl.LayoutError(f"формата {sheet_format} нет: есть auto, A4, A3, A2, A1, A0")
     scale = dl.parse_scale(spec["scale"]) if spec.get("scale") else None
+    explicit_views = bool(spec.get("views"))
     names = tuple(spec.get("views") or DEFAULT_VIEWS)
     if "front" not in names or any(n not in PROJECTIONS for n in names) or len(set(names)) != len(names):
         raise dl.LayoutError("views: без повторов, обязателен front, допустимы " + ", ".join(PROJECTIONS))
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
     want_section, section_source = check_section(spec.get("section"))
-    requirements = check_requirements(spec.get("requirements"))
+    requirements = dn.compose(dn.check_notes(spec.get("notes"))) + check_requirements(spec.get("requirements"))
+    if len(requirements) > MAX_REQUIREMENTS:
+        raise dl.LayoutError(f"технических требований не больше {MAX_REQUIREMENTS} (с пунктами из notes)")
     if section_source and section_source not in names:
         raise dl.LayoutError(f"разрез на виде {section_source}, а его нет в views")
     model = read_model(kompas, source)
     warnings: list[str] = []
+    dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
+    if not explicit_views and "iso" in names and dl.is_flat(dims3):
+        names = tuple(n for n in names if n != "iso")
+        warnings.append("деталь плоская (лист): изометрия не строится; добавьте её в views, если она нужна")
+    if sheet_format == "auto":
+        rows = sum(-(-len(t) // 55) for t in requirements)
+        sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, rows=rows, section=want_section)
+        warnings.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
         with com_errors("формат листа"):
@@ -345,7 +359,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
         reserved = []
         demand_box = None
         if requirements:
-            rows = 1 + sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
+            rows = sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
             demand_box = dl.requirements_box(sheet_format, rows)
             reserved.append(demand_box)
         plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
