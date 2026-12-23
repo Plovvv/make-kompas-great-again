@@ -274,8 +274,8 @@ def probe_api5(k, folder: Path, store):
         target = api.query(target_raw, "ksPart")
         print("ksPart по индексу", index, "(порядок как в API7):", target_raw)
         done = False
-        for label, args in (("SetPartFromFileEx", (str(twin), target, True, True)),
-                            ("SetPartFromFile", (str(twin), target, True))):
+        for label, args in (("SetPartFromFileEx", (str(twin), target_raw, True, True)),
+                            ("SetPartFromFile", (str(twin), target_raw, True))):
             result = _try(label, api.call, d3, label, *args)
             if result:
                 done = True
