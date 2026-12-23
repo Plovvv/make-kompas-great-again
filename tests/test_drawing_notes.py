@@ -74,6 +74,11 @@ class NotesTest(unittest.TestCase):
         self.assertIn(("detail", "Scale", 4.0), calls)
         self.assertIn(("detail", "X", 116.0), calls)         # центр круга выносного элемента в центре места
 
+
+    def test_wide_flat_plate_gets_its_thickness_view_below(self):
+        self.assertEqual(d2.flat_views((320, 130, 8), 2, None, [], None, False), ("front", "top"))
+        self.assertEqual(d2.flat_views((300, 300, 8), 2, None, [], None, False), ("front", "left"))
+
     def test_general_roughness_is_checked_and_optional(self):
         self.assertIsNone(d2.check_roughness(None))
         self.assertEqual(d2.check_roughness("10"), "Ra 10")

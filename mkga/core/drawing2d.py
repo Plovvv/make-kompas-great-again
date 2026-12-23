@@ -342,6 +342,25 @@ def _add_detail(doc, base: _View, letter: str, center: tuple, radius: float, sca
         view.Update()
 
 
+def flat_views(dims, depth: int, section_source, requirements, scale, section: bool) -> tuple:
+    """Виды листовой детали: толщина сбоку (обычно) или снизу, смотря где масштаб на листе выходит крупнее
+    (широкая пластина на книжном A4 лучше со второй проекцией под главным видом)."""
+    if section_source in ("top", "left"):
+        return ("front", section_source)
+    best = None
+    for names in (("front", "left"), ("front", "top")):
+        if section_source and section_source not in names:
+            continue
+        try:
+            sheet, got = dl.auto_format(dims, names, scale=scale, section=section, depth=depth, requirements=requirements)
+        except dl.LayoutError:
+            continue
+        key = (list(dl.FORMATS).index(sheet), -got)                  # лист поменьше, затем масштаб покрупнее
+        if best is None or key < best[0]:
+            best = (key, names)
+    return best[1] if best else ("front", "left")
+
+
 GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных размерах автолист растёт не дальше A2
 
 
@@ -472,9 +491,11 @@ def build(kompas: Kompas, source: Path, spec: dict):
     dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
     main = main_orientation(dims3, check_main_view(spec.get("main_view")))
     if not explicit_views and dl.is_flat(dims3):
-        names = ("front", "left")
-        notes.append("деталь плоская (лист): главный вид лицом листа и вид сбоку, изометрия не строится; "
-                        "нужные виды можно задать в views")
+        names = (flat_views(dims3, ORIENTATIONS[main][1], section_source, requirements, scale, want_section)
+                 if sheet_format == "auto" else ("front", "left"))
+        side = "сбоку" if "left" in names else "снизу"
+        notes.append(f"деталь плоская (лист): главный вид лицом листа и вид с толщиной {side}, изометрия не строится; "
+                     "нужные виды можно задать в views")
     if main != "front":
         notes.append(f"главным видом взята проекция модели «{ORIENTATIONS[main][0][1:]}»")
     fixed = {"detail": (2 * detail["radius"] * detail["scale"],) * 2} if detail else None
