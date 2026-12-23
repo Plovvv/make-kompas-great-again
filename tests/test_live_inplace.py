@@ -93,6 +93,7 @@ class LiveInPlaceTests(unittest.TestCase):
             self.assertAlmostEqual(_origin(cover)[2], 10.0, places=3)         # на верхней грани
             self.assertEqual(int(top.Parts.Count), 2)
             self.assertGreaterEqual(int(top.MateConstraints.Count), 3)
+            self.assertAlmostEqual(_axes(cover)[2][2], 1.0, places=6)         # Z накладки вверх: тело над гранью
             print("накладка:", _origin(cover), _axes(cover))
         finally:
             doc.Close(0)

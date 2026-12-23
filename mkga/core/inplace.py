@@ -222,6 +222,9 @@ def check_pose(items: Sequence[Mapping[str, Any]], mates: Sequence[InMate], orig
             if abs(abs(_dot(n, mine)) - 1.0) > TOL_COS:
                 problems.append(f"{m.part} не параллельна грани to={m.to}")
                 continue
+            if _dot(n, mine) < 0:
+                problems.append(f"нормаль {m.part} смотрит против нормали грани to={m.to}: деталь перевёрнута")
+                continue
             if m.type == "parallel":
                 continue
             dist = abs(_dot(n, tuple(origin[i] - item["point"][i] for i in range(3))))
@@ -284,6 +287,10 @@ def add_in_place(kompas, doc, part_path, mates: Sequence[InMate], *, rebuild: bo
                 mate.BaseObject1, mate.BaseObject2 = target, mine     # distance: BaseObject2 на +value по нормали
                 if m.type == "distance":
                     mate.ParamValue = float(m.value)
+                if m.type in _PLANE_TYPES:
+                    # сонаправленно: тело детали снаружи материала (живой v25 23.12.2026: Alignment 0 переворачивал
+                    # накладку внутрь основания)
+                    mate.Alignment = 1
                 mate.Update()
         if rebuild:
             _rebuild(top)

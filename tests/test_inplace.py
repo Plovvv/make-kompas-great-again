@@ -117,6 +117,7 @@ class PoseTests(unittest.TestCase):
         self.assertEqual(inplace.check_pose(items, ms, (8, 5, 13), axes), [])
         self.assertEqual(len(inplace.check_pose(items, ms, (8, 5, 12), axes)), 1)     # не та высота
         self.assertEqual(len(inplace.check_pose(items, ms, (8.5, 5, 13), axes)), 1)   # мимо оси
+        self.assertTrue(inplace.check_pose(items, ms, (8, 5, 13), ((1, 0, 0), (0, -1, 0), (0, 0, -1))))   # против нормали
         flipped = ((1, 0, 0), (0, 0, 1), (0, 1, 0))
         self.assertTrue(inplace.check_pose(items, ms, (8, 5, 13), flipped))           # плоскость не параллельна
 
