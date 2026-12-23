@@ -17,6 +17,7 @@ from . import profile_section as _ps
 
 # виды линий
 OUTLINE, THIN, CENTER, HIDDEN, DIM = "outline", "thin", "center", "hidden", "dim"
+FILL = "fill"                                      # Poly без контура (боковые грани на общем виде)
 
 
 @dataclass(frozen=True)
@@ -1060,7 +1061,7 @@ def to_svg(drawing: Drawing, width_px: int = 760, height_px: int | None = None) 
             out.append(f'<line x1="{pr.x1:.1f}" y1="{pr.y1:.1f}" x2="{pr.x2:.1f}" y2="{pr.y2:.1f}" '
                        f'stroke="{color}" stroke-width="{wd}"{d}/>')
         elif isinstance(pr, Poly):
-            color, wd, _ = _SVG_STYLE[pr.kind]
+            color, wd, _ = (pr.fill, 0.8, "") if pr.kind == FILL else _SVG_STYLE[pr.kind]
             pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in pr.points)
             fill = "white" if pr.hole or pr.fill == MASK else (pr.fill or "none")
             stroke = "none" if pr.fill == MASK else color
@@ -1107,7 +1108,7 @@ def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, 
             kw = {"dash": dash} if dash else {}
             canvas.create_line(pr.x1, pr.y1, pr.x2, pr.y2, fill=color, width=wd, **kw)
         elif isinstance(pr, Poly):
-            color, wd, _ = style[pr.kind]
+            color, wd, _ = (pr.fill, 1, None) if pr.kind == FILL else style[pr.kind]
             coords = [c for point in pr.points for c in point]
             fill = palette.surface if pr.hole or pr.fill == MASK else (pr.fill or "")
             canvas.create_polygon(coords, fill=fill, outline="" if pr.fill == MASK else color, width=wd)

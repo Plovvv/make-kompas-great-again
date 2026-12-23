@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 
+from . import general_view as gv
 from .shapes import Shape, ShapeError, _need, _positive, _revolve_profile, internal_minor_diameter
 
 # Число отрезков, которыми четверть-окружность вершины крыла заменяется в ломаной (условно, для гладкости).
@@ -114,8 +115,27 @@ def _wing_build(part, dims, length):
     part.thread(bore / 2.0)
 
 
+def _general(dims, shift):
+    """Общий вид: два крыла и ступица с отверстием (по одним проекциям барашек не узнаётся)."""
+    d, d2, g, h, m = (dims[x] for x in ("d", "d2", "g", "h", "m"))
+    r, v = d2 / 2.0, h - m
+    pts = _wing_points(dims)
+    meet = math.sqrt(r * r - g * g / 4.0)
+    right = [(meet, -h)] + pts[1:pts.index((r, -v))] + [(meet, -v)]
+    left = [(-x, y) for x, y in reversed(right)]
+    up = lambda u, w, y: (u, y, -w)                        # контур в плане, выдавливание вверх
+    start = math.asin(-g / 2.0 / r)
+    front = [(r * math.cos(a), r * math.sin(a)) for a in
+             (-math.pi - start + (math.pi + 2 * start) * i / 24 for i in range(25))]
+    prims = gv.prism(left, -g / 2, g / 2, shift=shift)
+    prims += gv.prism(gv.circle(0.0, 0.0, r), -h, -v, up, shift, holes=(gv.circle(0.0, 0.0, d / 2.0),))
+    prims += gv.prism(right, -g / 2, g / 2, shift=shift)
+    prims += gv.prism(front, -h, -v, up, shift)
+    return prims
+
+
 def draw_wing_nut(dims, length=None):
-    """Упрощённый чертёж: вид сбоку (контур крыльев, ступица и отверстие скрытыми) и вид сверху."""
+    """Вид сбоку (контур крыльев, ступица и отверстие скрытыми), вид сверху и общий вид."""
     # Импорт внутри функции: drawing при загрузке сам обходит EXTRA_MODULES и не должен видеть этот модуль недогруженным.
     from .drawing import (HIDDEN, THIN, Circle, Line, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num)
     d, p, d2, e, h, g, m = (dims[x] for x in ("d", "P", "d2", "e", "h", "g", "m"))
@@ -151,7 +171,13 @@ def draw_wing_nut(dims, length=None):
     dim_h(prims, cx - d2 / 2, cx + d2 / 2, cy, cy + g / 2 + gap, f"d2 {num(d2)}", text)
     dim_v(prims, cy - g / 2, cy + g / 2, cx - e / 2, cx - e / 2 - gap, f"g {num(g)}", text)
     top = (cx - e / 2 - gap * 1.6, cy - g / 2 - gap * 1.4, cx + e / 2 + gap * 1.6, cy + g / 2 + gap * 2.4)
-    return _finish(prims, [side, top], (("Вид сбоку", "слева"), ("Вид сверху", "справа")))
+    look = _general(dims, (0.0, 0.0))
+    x0, y0, x1, y1 = gv.bounds(look)
+    move = (top[2] + gap * 1.5 - x0, -h / 2.0 - (y0 + y1) / 2.0)
+    prims += _general(dims, move)
+    general = (x0 + move[0] - gap, y0 + move[1] - gap, x1 + move[0] + gap, y1 + move[1] + gap)
+    return _finish(prims, [side, top, general], (("Вид сбоку", "слева"), ("Вид сверху", "в середине"),
+                                                 ("Общий вид", "справа")))
 
 
 SHAPES = {

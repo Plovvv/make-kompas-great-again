@@ -321,19 +321,55 @@ def draw_bushing(d, length=None):
     return finish(prims, [region], (("Разрез", "по оси"),))
 
 
-def draw_coupling(d, length=None):
-    from .drawing import Circle, Line, OUTLINE, dim_h, num
+def beam_outline(R: float, L: float, slits) -> list[Point]:
+    """Контур муфты сбоку: цилиндр с поперечными прорезями до оси, поочерёдно справа и слева."""
+    cuts = sorted(slits, key=lambda s: -s[0])
+    right = [(R, 0.0)]
+    for y, width, sign in cuts:
+        if sign > 0:
+            right += [(R, y + width), (0.0, y + width), (0.0, y), (R, y)]
+    right.append((R, -L))
+    left = [(-R, -L)]
+    for y, width, sign in reversed(cuts):
+        if sign < 0:
+            left += [(-R, y), (0.0, y), (0.0, y + width), (-R, y + width)]
+    left.append((-R, 0.0))
+    return right + left
 
-    prims, region, gap, text, finish = _axial(_coupling_profile(d), d["D"], d["L"], [f"D {num(d['D'])}", f"L {num(d['L'])}"])
-    R = d["D"] / 2.0
-    for y, width, sign in _slits(d):
-        for yy in (y, y + width):
-            prims.append(Line(0.0, yy, sign * R, yy, OUTLINE))
-    if d.get("m", 0.0) > 0:
-        for y in (-d["e"], -d["L"] + d["e"]):
-            prims.append(Circle(0.0, y, _screw_radius(d["m"])))
-    dim_h(prims, -d["d1"] / 2.0, d["d1"] / 2.0, -d["L"], -d["L"] - gap, f"d1 {num(d['d1'])} / d2 {num(d['d2'])}", text)
-    return finish(prims, [region], (("Разрез", "по оси"),))
+
+def draw_coupling(d, length=None):
+    """Вид снаружи и с торца: в разрезе муфта распадалась на отдельные прямоугольники."""
+    from .drawing import Circle, HIDDEN, Line, Poly, _center_h, _center_v, _finish, dim_h, dim_v, num
+
+    bores = f"d1 {num(d['d1'])} / d2 {num(d['d2'])}"
+    D, L = d["D"], d["L"]
+    R = D / 2.0
+    screws = (-d["e"], -L + d["e"]) if d.get("m", 0.0) > 0 else ()
+    gap = 0.18 * max(D, L)
+    text = gap * 0.3
+    prims = [Poly(tuple(beam_outline(R, L, _slits(d))), "#D6D8DB")]
+    step = -L / 2.0
+    for side in (-1, 1):
+        for bore, y0, y1 in ((d["d1"], 0.0, step), (d["d2"], step, -L)):
+            prims.append(Line(side * bore / 2.0, y0, side * bore / 2.0, y1, HIDDEN))
+    prims += [Circle(0.0, y, _screw_radius(d["m"])) for y in screws]
+    _center_v(prims, 0.0, gap * 0.4, -L - gap * 0.4)
+    dim_h(prims, -R, R, 0.0, gap, f"D {num(D)}", text)
+    dim_v(prims, -L, 0.0, -R, -R - gap, f"L {num(L)}", text)
+    dim_h(prims, -d["d1"] / 2.0, d["d1"] / 2.0, -L, -L - gap, bores, text)
+    side_view = (-R - gap * 2.0, -L - gap * 1.6, R + gap, gap * 1.8)
+    cx, cy = side_view[2] + R + gap, -L / 2.0
+    prims += [Circle(cx, cy, R), Circle(cx, cy, d["d1"] / 2.0)]
+    if screws:                                             # два установочных винта под 90°
+        a = _screw_radius(d["m"])
+        for off in (-a, a):
+            prims.append(Line(cx + off, cy + d["d1"] / 2.0, cx + off, cy + R, HIDDEN))
+            prims.append(Line(cx + d["d1"] / 2.0, cy + off, cx + R, cy + off, HIDDEN))
+    _center_h(prims, cx - R - gap * 0.3, cx + R + gap * 0.3, cy)
+    _center_v(prims, cx, cy - R - gap * 0.3, cy + R + gap * 0.3)
+    end_view = (cx - R - gap * 0.6, cy - R - gap * 0.6, cx + R + gap * 0.6, cy + R + gap * 0.6)
+    caption = "С торца: два винта под 90°" if screws else "С торца"
+    return _finish(prims, [side_view, end_view], (("Вид сбоку", "слева"), (caption, "справа")))
 
 
 def draw_double(d, length=None):
