@@ -196,7 +196,7 @@ def _extrusion_offsets(shape: "FakeShape") -> tuple[float, float]:
     if direction == C.dtBoth:
         return -reverse, normal
     if direction == C.dtReverse:
-        return -normal, 0.0
+        return -reverse, 0.0
     if direction == C.dtMiddlePlane:
         return -normal / 2.0, normal / 2.0
     return 0.0, normal
@@ -1204,7 +1204,7 @@ class FakePart7:
                 normal_axis, sign = axes[2]
                 area = sketch.area_mm2
                 offsets = _extrusion_offsets(item)
-                if item.OperationResult == 2 and item.Direction in (C.dtNormal, C.dtReverse):
+                if item.OperationResult == 2 and item.Direction in (C.dtNormal, C.dtReverse, C.dtBoth):
                     offsets = tuple(-v for v in offsets)   # вырез КОМПАСа «вперёд» идёт против нормали
                 low, high = sorted(sign * (v + offset) for v in offsets)
                 if item.OperationResult == 2:            # вырез: уменьшает объём, габарит не меняет
