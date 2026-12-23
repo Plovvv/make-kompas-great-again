@@ -365,8 +365,8 @@ GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных разме
 
 
 def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, planned, grow: bool, fixed=None):
-    """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), пока масштаб растёт, тесных
-    размеров становится меньше, а масштаб не крупнее 1:1.
+    """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), и только если на нём тесных
+    размеров не остаётся (а масштаб не крупнее 1:1): иначе лист остаётся, предупреждение сохраняется.
     Возвращает (лист, раскладка, место ТТ, листы, на которые перешли по очереди)."""
     plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements, fixed=fixed)
     grown: list[str] = []
@@ -378,8 +378,8 @@ def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, plan
             break
         if other.scale <= plan.scale + 1e-12 or other.scale > 1.0:
             break
-        if len(dd.crowded(planned, other.scale)) >= len(dd.crowded(planned, plan.scale)):
-            break                          # лист побольше не расцепляет цифры (шаг мелкий): зря не растим
+        if dd.crowded(planned, other.scale):
+            break                          # и на листе побольше тесно (мелкий шаг, тонкая деталь): зря не растим
         sheet_format, plan, box = bigger, other, other_box
         grown.append(bigger)
     return sheet_format, plan, box, grown

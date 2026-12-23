@@ -94,7 +94,7 @@ class LiveDrawingTest(unittest.TestCase):
             kompas.save_as(session, doc, target)
         print("flat_xoz", report.sheet_format, dl.scale_label(report.scale), report.views, report.warnings, report.notes)
         (out / "flat_xoz.png").write_bytes(api5.render_drawing(kompas, target, dpi=100))
-        self.assertEqual(report.views, ["front", "left"])
+        self.assertIn(report.views, (["front", "left"], ["front", "top"]))      # толщина сбоку или снизу: где масштаб крупнее
         self.assertTrue(any("Сверху" in n for n in report.notes), report.notes)
         self.assertGreater(report.dimensions, 2)
         session.commit()
