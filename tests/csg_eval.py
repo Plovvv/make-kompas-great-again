@@ -296,6 +296,10 @@ class RecPart:
     def thread(self, radius, length=None, *, start_near=None, **kwargs):
         self.body.threads.append((radius, length, start_near))
 
+    def thread_all(self, radius):
+        self.body.threads.append((radius, None))
+        return 1
+
     def set_spec_section(self, *args, **kwargs):
         pass
 
