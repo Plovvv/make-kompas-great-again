@@ -164,7 +164,7 @@ def build(part, d, length):
 # --- чертёж --------------------------------------------------------------------------------------------
 def draw(d, length=None):
     """Осевой разрез со ступенчатой посадкой, поперечными и зажимными прорезями и зажимными винтами."""
-    from .drawing import Circle, _poly, _finish, _center_v, dim_h, dim_v, num
+    from .drawing import Circle, _poly, _wall, _finish, _center_v, dim_h, dim_v, num
     D, L, a, b, h = (d[k] for k in KEYS)
     R = D / 2.0
     c = center_bore(d)
@@ -177,13 +177,13 @@ def draw(d, length=None):
         inner_step = [(middle, -h), (start, -h)]
         for y, width, sign in slots(d):
             if side == sign:
-                prims += _poly(outline + [(outer, y + width), (middle, y + width)] + inner_step)
+                prims += _wall(outline + [(outer, y + width), (middle, y + width)] + inner_step)
                 inner_step = []
                 outline = [(middle, y), (outer, y)]
         outline.extend([(outer, -L), (end, -L)])
         if end != middle:
             outline.extend([(end, h - L), (middle, h - L)])
-        prims += _poly(outline)
+        prims += _wall(outline)
     # зажимные прорези и винты на стороне +X
     for bore, slit_y, y_mid in ((a, -h, -h / 2.0), (b, -L, -L + h / 2.0)):
         bore_r = bore / 2.0

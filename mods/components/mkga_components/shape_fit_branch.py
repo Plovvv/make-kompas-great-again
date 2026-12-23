@@ -423,7 +423,7 @@ def draw_cross(dims: Mapping[str, float], length: float | None = None):
     dim_h(prims, -r, r, -big_l / 2.0, -big_l / 2.0 - gap, f"D {num(D)}", text)
     dim_h(prims, -a, a, big_l, big_l + gap, f"t {num(t)}", text)
     dim_v(prims, -big_l, 0.0, -r, -r - gap, f"L {num(big_l)}", text)
-    dim_h(prims, 0.0, big_l, -big_l, -big_l - gap, f"L {num(big_l)}", text)
+    dim_h(prims, 0.0, big_l, 0.0, -big_l - gap, f"L {num(big_l)}", text)
     dim_v(prims, big_l - e, big_l, -a, -a - gap, f"ins {num(e)}", text)
     region = (-big_l - gap * 3.0, -big_l - gap * 3.0, big_l + gap * 3.0, big_l + gap * 3.0)
     return _finish(prims, [region], (("Вид сбоку (четыре плеча)", "слева"), ("Кольца цанги условно", "справа")))

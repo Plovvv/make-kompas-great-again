@@ -240,7 +240,7 @@ def _build_double(part, dims: Mapping[str, float], length: float | None) -> None
 # --- чертёж --------------------------------------------------------------------------------------------
 def _draw(dims: Mapping[str, float], double: bool):
     """Осевой разрез со ступицами и пакетом дисков, вид с торца с прорезью, винтом и крепёжными отверстиями."""
-    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
+    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, _wall, dim_h, dim_v, num
 
     D, L, d1, d2, d3, hub = (dims[k] for k in KEYS)
     dp = _neck_od(dims)
@@ -252,7 +252,7 @@ def _draw(dims: Mapping[str, float], double: bool):
     profile = _base_profile(dims, double)
     prims: list = []
     for sign in (-1, 1):
-        prims += _poly([(sign * x, y) for x, y in profile])
+        prims += _wall([(sign * x, y) for x, y in profile])
     prims += [Line(-d1 / 2.0, 0.0, d1 / 2.0, 0.0, THIN), Line(-d2 / 2.0, -L, d2 / 2.0, -L, THIN)]
     _center_v(prims, 0.0, gap * 0.5, -L - gap * 0.5)
     dim_h(prims, -D / 2.0, D / 2.0, 0.0, 2 * gap, f"D {num(D)}", text)

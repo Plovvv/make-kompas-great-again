@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Mapping
 
 from .shapes import Point, Shape, ShapeError, _need, _positive, _revolve_profile, revolved_volume
@@ -65,16 +66,18 @@ def _bearing_build(part, dims: Mapping[str, float], length: float | None) -> Non
 
 def draw_bearing_ball(dims: Mapping[str, float], length: float | None = None):
     """Подшипник: разрез по оси (кольца с выточкой) и вид с торца (кольца и проточка)."""
-    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
+    from .drawing import Circle, HIDDEN, Line, THIN, _center_h, _center_v, _finish, _wall, dim_h, dim_v, num
 
     d, big_d, width = dims["d"], dims["D"], dims["B"]
     profile = _bearing_profile(dims)
     gap = 0.18 * big_d
     text = 0.03 * big_d + 0.3
     prims: list = []
+    r_i, r_io, r_oi, r_o = _bearing_params(dims)[:4]
+    ball_r, ball_c = min(0.55 * (r_oi - r_io), 0.3 * width), (r_i + r_o) / 2.0      # шарики условно: в модели их нет
     for sign in (-1, 1):
-        prims += _poly([(sign * x, y) for x, y in profile])
-    prims += [Line(-d / 2, 0, d / 2, 0, THIN), Line(-d / 2, -width, d / 2, -width, THIN)]
+        prims += _wall([(sign * x, y) for x, y in profile])
+        prims.append(Circle(sign * ball_c, -width / 2, ball_r, HIDDEN))
     _center_v(prims, 0, gap * 0.5, -width - gap * 0.5)
     dim_h(prims, -big_d / 2, big_d / 2, 0, gap, f"D {num(big_d)}", text)
     dim_h(prims, -d / 2, d / 2, -width, -width - gap, f"d {num(d)}", text)
@@ -85,11 +88,14 @@ def draw_bearing_ball(dims: Mapping[str, float], length: float | None = None):
     # вид с торца: наружный диаметр, проточка под щиток (две окружности) и отверстие
     prims += [Circle(cx, cy, big_d / 2), Circle(cx, cy, profile[4][0]), Circle(cx, cy, profile[1][0]),
               Circle(cx, cy, d / 2)]
+    for k in range(8):                                 # шарики условно
+        angle = math.pi * (k + 0.5) / 4
+        prims.append(Circle(cx + ball_c * math.cos(angle), cy + ball_c * math.sin(angle), ball_r, HIDDEN))
     _center_h(prims, cx - big_d / 2 - gap * 0.5, cx + big_d / 2 + gap * 0.5, cy)
     _center_v(prims, cx, cy - big_d / 2 - gap * 0.5, cy + big_d / 2 + gap * 0.5)
     end = (cx - big_d / 2 - gap * 0.6, cy - big_d / 2 - gap * 0.6,
            cx + big_d / 2 + gap * 0.6, cy + big_d / 2 + gap * 0.6)
-    return _finish(prims, [side, end], (("Разрез по оси", "слева"), ("Вид с торца", "справа")))
+    return _finish(prims, [side, end], (("Разрез по оси", "слева"), ("Вид с торца (шарики условно)", "справа")))
 
 
 SHAPES: dict[str, Shape] = {

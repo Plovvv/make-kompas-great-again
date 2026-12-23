@@ -35,7 +35,7 @@ class StandardsTests(unittest.TestCase):
                     std.shape_obj.check(dims, length)
                     self.assertGreater(std.shape_obj.volume(dims, length), 0)
                     dr = drawing.draw(std.shape, dims, length)
-                    self.assertGreater(len(dr.prims), 5)
+                    self.assertGreater(len(dr.prims), 3)   # контур и размеры: каждый размер это один примитив
 
     def test_ldo_idler_preserves_drawing_dimensions_and_volume(self):
         std = CAT.standards["ldo-gt2-toothed-idler"]

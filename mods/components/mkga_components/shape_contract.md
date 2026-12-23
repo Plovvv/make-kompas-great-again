@@ -43,6 +43,11 @@ from .drawing import Drawing, Line, Circle, Poly, OUTLINE, THIN, CENTER, HIDDEN,
 Упрощённый 2D-чертёж: вид сбоку и при необходимости вид с торца, размерные линии с буквами как в стандарте
 (образцы `draw_pin`, `draw_lead_screw`, `draw_bolt` в drawing.py). Заканчивается `_finish(prims, regions, caption)`.
 
+Модуль формы задаёт только геометрию и что измерить (`dim_h`, `dim_v`: между какими точками и с какой стороны вида).
+Где пройдут размерные линии, где встанут числа и где будет разрыв длинной детали, решает `layout.py`; подбирать отступы
+не нужно. Каждый вид это свой прямоугольник в `regions`. Разрезанный материал заливайте (`_wall`), длинную деталь рисуйте
+в настоящую длину. Наложения по всему каталогу проверяет `tests/test_drawing_overlaps.py`.
+
 ## Данные
 
 `../data/standards/<id>.json` по образцу соседних файлов и [`../docs/ADDING_PARTS.md`](../docs/ADDING_PARTS.md): `id`, `category`, `subcategory`, `number`,

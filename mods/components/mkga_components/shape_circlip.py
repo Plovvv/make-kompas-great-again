@@ -172,7 +172,7 @@ def _draw_circlip(dims, length=None, outward: bool = True) -> Drawing:
     prims: list = []
     for sign in (-1, 1):
         x_in, x_out = sign * r_i, sign * r_o
-        prims += _poly([(x_in, 0.0), (x_out, 0.0), (x_out, -s), (x_in, -s)])
+        prims += _wall([(x_in, 0.0), (x_out, 0.0), (x_out, -s), (x_in, -s)])
     prims += [Line(-r_i, 0.0, r_i, 0.0, THIN), Line(-r_i, -s, r_i, -s, THIN)]
     _center_v(prims, 0.0, off * 0.5, -s - off * 0.5)
     dim_h(prims, -r_o, -r_i, -s, -s - off, f"b {num(b)}", text)
@@ -223,4 +223,4 @@ LEGENDS: dict = {
 
 # drawing импортируется после словарей: shapes и drawing подгружают модули форм друг из друга, и такой порядок
 # не оставляет этот модуль без DRAWERS/LEGENDS в момент, когда drawing обходит EXTRA_MODULES.
-from .drawing import (Drawing, Line, Circle, THIN, dim_h, dim_v, num, _poly, _center_h, _center_v, _finish)  # noqa: E402
+from .drawing import (_wall, Drawing, Line, Circle, THIN, dim_h, dim_v, num, _poly, _center_h, _center_v, _finish)  # noqa: E402

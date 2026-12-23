@@ -43,10 +43,10 @@ def _stud_build(part, dims, length):
 
 
 def draw_stud(dims, length=None) -> Drawing:
-    """Вид сбоку: шпилька с фасками; длинная шпилька рисуется укороченной с линией обрыва (размер l настоящий)."""
+    """Вид сбоку: шпилька с фасками и резьбой по всей длине."""
     d, p = float(dims["d"]), float(dims["P"])
     real_length = float(length or 100.0)
-    shown = min(real_length, 12.0 * d)
+    shown = real_length                       # длинную шпильку укорачивает с разрывом `layout`
     c = min(p, shown / 2.0)
     r = d / 2.0
     gap = 0.9 * d
@@ -54,9 +54,9 @@ def draw_stud(dims, length=None) -> Drawing:
     prims: list = []
     prims += _poly([(0.0, -(r - c)), (c, -r), (shown - c, -r), (shown, -(r - c)),
                     (shown, r - c), (shown - c, r), (c, r), (0.0, r - c)])
-    if shown < real_length:                 # линия обрыва, как у ходового винта
-        x = shown * 0.55
-        prims += [Line(x - 0.3 * d, r, x, -0.2 * d, THIN), Line(x, -0.2 * d, x + 0.3 * d, -r, THIN)]
+    minor = r - 0.541266 * p                  # резьба условно: тонкие линии по внутреннему диаметру
+    prims += [Line(c, -minor, shown - c, -minor, THIN), Line(c, minor, shown - c, minor, THIN),
+              Line(c, -r, c, r, THIN), Line(shown - c, -r, shown - c, r, THIN)]
     _center_h(prims, -gap * 0.4, shown + gap * 0.4, 0.0)
     dim_h(prims, 0.0, shown, -r, -r - gap, f"l {num(real_length)}", text)
     dim_v(prims, -r, r, shown, shown + gap, f"d {num(d)}", text)
