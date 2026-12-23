@@ -142,6 +142,7 @@ class ConfirmWindow:
         self.proposal = proposal
         self.timeout = max(0.0, float(timeout))
         self.result = False
+        self._values: dict[str, str] = {}
         self._closed = False
         self._timer: str | None = None
         self._deadline = time.monotonic() + self.timeout
@@ -194,6 +195,7 @@ class ConfirmWindow:
         left.columnconfigure(0, weight=1)
 
         self._build_changes(left)
+        self._build_fields(left)
         self._build_note(left)
         if self.proposal.get("image_png_base64"):
             self._build_image(body)
@@ -245,6 +247,25 @@ class ConfirmWindow:
                 card, text=REPLACE_CONFIRM, variable=self.replace_var,
                 style="Card.TCheckbutton", command=self._update_allow)
             self.replace_check.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+
+    def _build_fields(self, parent: tk.Misc) -> None:
+        """Поля, которые человек может поправить до записи (выбор из вариантов или свой текст)."""
+        self.field_vars: dict[str, tk.StringVar] = {}
+        fields = self.proposal.get("fields") or []
+        if not fields:
+            return
+        t = self.theme
+        card = t.card(parent)
+        card.pack(fill="x", pady=(t.pad_small, 0))
+        card.columnconfigure(0, weight=1)
+        ttk.Label(card, text="Можно поправить", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        for number, item in enumerate(fields):
+            var = tk.StringVar(master=self.root, value=item["value"])
+            self.field_vars[item["key"]] = var
+            ttk.Label(card, text=item["label"], style="Card.Muted.TLabel").grid(
+                row=1 + 2 * number, column=0, sticky="w", pady=(t.pad_small, t.px(2)))
+            ttk.Combobox(card, textvariable=var, values=item.get("choices") or [], style="Card.TCombobox",
+                         width=44, font=t.font_small).grid(row=2 + 2 * number, column=0, sticky="ew")
 
     def _build_note(self, parent: tk.Misc) -> None:
         note = str(self.proposal.get("note") or "").strip()
@@ -360,6 +381,7 @@ class ConfirmWindow:
         if self.allow_button.instate(["disabled"]):
             return
         self.result = True
+        self._values = {key: var.get() for key, var in self.field_vars.items()}
         self.close()
 
     def _refuse(self) -> None:
@@ -372,9 +394,10 @@ class ConfirmWindow:
         if not self.result:
             return Decision(False)
         current = bool(self.open_var.get())
+        values = self._values or None
         if self.open_changed or current != self._open_requested:
-            return Decision(True, current)
-        return Decision(True)
+            return Decision(True, current, values)
+        return Decision(True, None, values)
 
     def close(self) -> None:
         if self._closed:

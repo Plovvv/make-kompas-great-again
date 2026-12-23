@@ -12,7 +12,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..core import api5, constants as C, drawing2d, drawing_layout as dl
+from ..core import api5, constants as C, drawing2d, drawing_layout as dl, sheet_material as sm
 from ..core.kompas import KompasError
 from ..core.safe_io import BackupStore, SafeIOError
 from .create_tools import _confirm_answer, _temp_dir
@@ -95,7 +95,30 @@ def _result(lines: list[str], image: bytes, data: dict) -> ToolResult:
 def _data(path: Path, report: drawing2d.Report) -> dict:
     return {"source": str(path), "format": report.sheet_format, "scale": dl.scale_label(report.scale),
             "views": report.views, "dimensions": report.dimensions, "warnings": report.warnings,
+            "material": report.material,
             "notes": report.notes}
+
+
+def _sheet_fields(report: drawing2d.Report) -> list[dict]:
+    """Поля окна подтверждения: человек поправляет сортамент и марку до записи."""
+    plan = report.sheet
+    if plan is None or not plan.denominator:
+        return []
+    return [{"key": "sheet_top", "label": "Материал: сортамент (пусто: только марка)", "value": plan.numerator,
+             "choices": plan.numerators},
+            {"key": "sheet_bottom", "label": "Материал: марка и стандарт", "value": plan.denominator,
+             "choices": plan.denominators}]
+
+
+def _edited_material(fields: list[dict], values) -> str | None:
+    """Новый текст графы, если человек изменил поля; None: оставить как построено."""
+    if not fields or not isinstance(values, dict):
+        return None
+    before = {f["key"]: f["value"] for f in fields}
+    after = {key: sm.clean_part(values.get(key, value)) for key, value in before.items()}
+    if after == before or not after["sheet_bottom"]:
+        return None
+    return sm.compose(after["sheet_top"], after["sheet_bottom"])
 
 
 def _prepare(env: ToolEnv, arguments: dict):
@@ -141,8 +164,12 @@ def drawing_create(env: ToolEnv, arguments: dict) -> ToolResult:
     }
     if built.image:
         proposal["image_png_base64"] = base64.b64encode(built.image).decode("ascii")
+    fields = _sheet_fields(built.report)
+    if fields:
+        proposal["fields"] = fields
     try:
-        allowed, _open = _confirm_answer(env.confirm(proposal))
+        answer = env.confirm(proposal)
+        allowed, _open = _confirm_answer(answer)
     except Exception as e:  # noqa: BLE001 - сломанное окно это отказ
         out = error_result(f"Окно подтверждения не ответило: {e}. Ничего не записано")
         out.log.update(decision="refused", files=[])
@@ -151,6 +178,14 @@ def drawing_create(env: ToolEnv, arguments: dict) -> ToolResult:
         out = text_result("Пользователь отклонил создание чертежа. Ничего не записано.")
         out.log.update(decision="refused", files=[])
         return out
+    material = _edited_material(fields, getattr(answer, "values", None))
+    if material is not None:
+        stamp = {k: v for k, v in (arguments.get("stamp") or {}).items() if k != "sheet"}
+        try:
+            built = _build(env, kompas, path, {**arguments, "stamp": {**stamp, "material": material}})
+        except (dl.LayoutError, KompasError, OSError) as e:
+            return error_result(f"Чертёж с исправленным материалом не построился: {e}. Ничего не записано")
+        lines = _lines(path, built.report) + ["Материал исправлен человеком в окне подтверждения."]
     try:
         session = env.backups().begin("mcp", f"Чертёж детали {path.stem}")
         try:
@@ -204,7 +239,13 @@ _SCHEMA = {
         "dimensions": {"type": "boolean", "description": "Ставить размеры (по умолчанию да)"},
         "stamp": {"type": "object", "properties": {
             "name": {"type": "string", "maxLength": 200}, "designation": {"type": "string", "maxLength": 200},
-            "material": {"type": "string", "maxLength": 200}}, "additionalProperties": False,
+            "material": {"type": "string", "maxLength": 200},
+            "sheet": {"type": "object", "additionalProperties": False, "properties": {
+                "thickness": {"type": "number", "description": "Толщина листа, мм; у листового тела берётся из модели"},
+                "rolled": {"type": "string", "enum": ["hot", "cold"], "description": "Горячекатаный (ГОСТ 19903) или "
+                           "холоднокатаный (ГОСТ 19904); по модели не различить, спрашивайте человека"}},
+                "description": "Деталь из листа: графа «Материал» пишется дробью «Лист толщина ГОСТ / марка ГОСТ». "
+                               "Для листового тела это делается само; material отменяет"}}, "additionalProperties": False,
             "description": "Основная надпись; пустые поля берутся из детали"},
         "replace": {"type": "boolean", "description": "Заменить существующий чертёж с тем же именем"},
     },

@@ -90,6 +90,33 @@ class LiveDrawingTest(unittest.TestCase):
         self.assertGreater(report.dimensions, 2)
         session.commit()
 
+    def test_sheet_body_gets_material_fraction(self):
+        """Листовое тело: толщина из модели, материал дробью в графе 3 (глазами по картинке)."""
+        from mkga.core.kompas import connect
+        from mkga.core.model3d import Part
+
+        kompas = connect()
+        out = Path(os.environ.get("MKGA_LIVE_OUT") or tempfile.mkdtemp(prefix="mkga-a29-"))
+        out.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="mkga-a29-work-"))
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        session = BackupStore(work / "backups").begin("test", "A29 sheet material")
+        part_path = work / "sheet_metal.m3d"
+        with Part.new(kompas) as part:
+            with part.sketch("XOY") as sk:
+                sk.rect(-60, -30, 120, 60)
+            part.sheet_body(sk, 4.0, 2.0)
+            part.set_properties(material="Ст3сп ГОСТ 380-2005", density=7.85)
+            part.set_title("Пластина пробная")
+            part.save_as(session, part_path)
+        target = out / "sheet_material.cdw"
+        with drawing2d.build(kompas, part_path, {"stamp": {"sheet": {"rolled": "hot"}}}) as (doc, report):
+            target.unlink(missing_ok=True)
+            kompas.save_as(session, doc, target)
+        (out / "sheet_material.png").write_bytes(api5.render_drawing(kompas, target, dpi=200))
+        self.assertEqual(report.material, "Лист $d4 ГОСТ 19903-2015;Ст3сп ГОСТ 380-2005$", report.warnings)
+        session.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

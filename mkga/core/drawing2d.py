@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
-from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl, drawing_notes as dn
+from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl, drawing_notes as dn, sheet_material as sm
 from .inspect3d import read_bounds
 from .kompas import Kompas, KompasError, com_errors
 
@@ -46,6 +46,7 @@ class ModelData:
     marking: str = ""
     material: str = ""
     mass_g: float = 0.0
+    sheet_thickness: float = 0.0       # толщина листового тела; 0: деталь не листовая
 
 
 @dataclass
@@ -56,6 +57,26 @@ class Report:
     dimensions: int
     warnings: list
     notes: list = field(default_factory=list)       # что агент решил сам (лист, виды): не замечания
+    material: str = ""                              # что записано в графу «Материал»
+    sheet: sm.Plan | None = None                    # запись листа: варианты для окна подтверждения
+
+
+def read_sheet_thickness(top) -> float:
+    """Толщина листового тела детали; 0, если листовых тел нет или толщины у них разные."""
+    try:
+        bodies = com_iface.get(top, "ISheetMetalContainer", "SheetMetalBodies")
+        count = int(bodies.Count)
+    except Exception:  # noqa: BLE001 - не листовая деталь (или старая версия без листовых тел)
+        return 0.0
+    found = set()
+    for index in range(count):
+        for member in ("SheetMetalBody", "Item"):
+            try:
+                found.add(round(float(getattr(bodies, member)(index).Thickness), 3))
+                break
+            except Exception:  # noqa: BLE001 - имя свойства коллекции зависит от версии
+                continue
+    return found.pop() if len(found) == 1 else 0.0
 
 
 def read_model(kompas: Kompas, path: Path) -> ModelData:
@@ -71,7 +92,8 @@ def read_model(kompas: Kompas, path: Path) -> ModelData:
             top = part.top
             data = ModelData(bbox=tuple(read_bounds(top)), title=str(getattr(top, "Name", "") or ""),
                              marking=str(getattr(top, "Marking", "") or ""),
-                             material=str(getattr(top, "Material", "") or ""), mass_g=float(part.mass_g))
+                             material=str(getattr(top, "Material", "") or ""), mass_g=float(part.mass_g),
+                             sheet_thickness=read_sheet_thickness(top))
             for edge in part.edges():
                 if edge.kind != "circle":
                     continue
@@ -223,6 +245,51 @@ def _add_dimensions(items: list[_View], plan: dl.Layout, dims: list, warnings: l
         if value is not None and abs(value - expected) > 1e-3:
             warnings.append(f"размер на виде {spec.view}: КОМПАС показывает {value:g}, по модели {expected:g}")
     return count
+
+
+def check_sheet(raw) -> dict:
+    """`stamp.sheet`: {"thickness": мм, "rolled": "hot"|"cold"}; оба поля необязательны."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"thickness", "rolled"}:
+        raise dl.LayoutError("stamp.sheet: объект с полями thickness и rolled")
+    thickness = raw.get("thickness")
+    if thickness is not None and (isinstance(thickness, bool) or not isinstance(thickness, (int, float))
+                                  or not 0 < thickness <= 1000):
+        raise dl.LayoutError("stamp.sheet.thickness: число больше 0, мм")
+    if raw.get("rolled") not in (None, sm.HOT, sm.COLD):
+        raise dl.LayoutError("stamp.sheet.rolled: hot (горячекатаный) или cold (холоднокатаный)")
+    return dict(raw)
+
+
+def sheet_record(model: ModelData, stamp: dict, warnings: list, notes: list) -> sm.Plan | None:
+    """Запись листа для графы «Материал». `stamp.material` от человека всегда важнее."""
+    spec = check_sheet(stamp.get("sheet"))
+    if stamp.get("material"):
+        return None
+    dims = [model.bbox[i + 3] - model.bbox[i] for i in range(3)]
+    thickness = model.sheet_thickness
+    if "thickness" in spec:
+        if thickness and abs(spec["thickness"] - thickness) > 1e-3:
+            warnings.append(f"толщина листового тела {sm.number(thickness)} мм, а задана {sm.number(spec['thickness'])} мм")
+        thickness = spec["thickness"]
+    if not thickness:
+        if not spec and dl.is_flat(dims):
+            notes.append(f"деталь плоская, но не листовое тело: если она из листа толщиной {sm.number(min(dims))} мм, "
+                         "передайте stamp.sheet (спросите человека)")
+        if not spec:
+            return None
+        if not dl.is_flat(dims):
+            raise dl.LayoutError("stamp.sheet: деталь не листовая, передайте sheet.thickness")
+        thickness = min(dims)
+    try:
+        plan = sm.plan(model.material, thickness, spec.get("rolled"))
+    except sm.SheetError as e:
+        raise dl.LayoutError(str(e)) from e
+    if plan is not None:
+        notes.extend(plan.notes)
+        warnings.extend(plan.warnings)
+    return plan
 
 
 def _fill_stamp(doc, model: ModelData, stamp: dict, scale: float, source_name: str, warnings: list) -> None:
@@ -477,12 +544,18 @@ def build(kompas: Kompas, source: Path, spec: dict):
         count = 0
         if planned:
             count = _add_dimensions(items, plan, planned, warnings)
-        _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
+        stamp = dict(spec.get("stamp") or {})
+        sheet = sheet_record(model, stamp, warnings, notes)
+        if sheet is not None and sheet.text:
+            stamp["material"] = sheet.text
+            notes.append(f"материал записан дробью: лист {sheet.numerator}, {sheet.denominator}")
+        _fill_stamp(doc, model, stamp, plan.scale, source.stem, warnings)
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
         if roughness:
             _general_roughness(doc, roughness, warnings)
         shown = list(names) + (["section"] if want_section else [])
-        yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes)
+        yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes,
+                          stamp.get("material") or model.material, sheet)
     finally:
         kompas.close_document(doc)

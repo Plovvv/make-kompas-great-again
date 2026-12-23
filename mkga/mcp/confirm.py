@@ -42,6 +42,7 @@ class Decision:
 
     allowed: bool
     open_after: bool | None = None
+    values: dict | None = None       # поля предложения после правки человеком
 
     def __bool__(self) -> bool:
         return bool(self.allowed)
@@ -111,6 +112,20 @@ def validate_proposal(data: Any) -> dict:
         value = data.get(key)
         if value is not None and not isinstance(value, str):
             raise ProposalError(f"предложение: поле '{key}' должно быть строкой")
+    fields = data.get("fields")
+    if fields is not None:
+        if not isinstance(fields, list):
+            raise ProposalError("предложение: поле 'fields' должно быть списком")
+        for number, item in enumerate(fields, 1):
+            where = f"предложение.fields[{number}]"
+            if not isinstance(item, dict):
+                raise ProposalError(f"{where}: ожидается объект")
+            _text(item, "key", where)
+            _text(item, "label", where)
+            choices = item.get("choices", [])
+            if not isinstance(item.get("value"), str) or not isinstance(choices, list) \
+                    or not all(isinstance(c, str) for c in choices):
+                raise ProposalError(f"{where}: 'value' строка, 'choices' список строк")
     return data
 
 
@@ -221,7 +236,8 @@ def _decision_from_file(path: Path) -> Decision | None:
         open_after = None
     if decision.get("allowed") is False:
         return Decision(False)
-    return Decision(True, open_after)
+    values = decision.get("values")
+    return Decision(True, open_after, values if isinstance(values, dict) else None)
 
 
 def request_confirmation(proposal: dict, work_dir: Path | None = None,
@@ -294,7 +310,8 @@ def _coerce_decision(answer: Any) -> Decision:
     if hasattr(answer, "allowed") or hasattr(answer, "allow"):
         allowed = getattr(answer, "allowed", getattr(answer, "allow", False))
         open_after = getattr(answer, "open_after", None)
-        return Decision(bool(allowed), open_after if isinstance(open_after, bool) else None)
+        return Decision(bool(allowed), open_after if isinstance(open_after, bool) else None,
+                        getattr(answer, "values", None))
     return Decision(bool(answer))
 
 
@@ -304,7 +321,7 @@ def _store_decision(path: Path, decision: Decision) -> None:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict):
             return
-        data["decision"] = {"allowed": True, OPEN_AFTER_KEY: decision.open_after}
+        data["decision"] = {"allowed": True, OPEN_AFTER_KEY: decision.open_after, "values": decision.values}
         path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     except (OSError, ValueError):
         pass  # код выхода 0 уже разрешает запись, а open_after останется None
