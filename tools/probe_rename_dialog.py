@@ -200,7 +200,119 @@ def run_open(k, path: Path, visible: bool, scenario: str, new_file: Path | None,
     return doc
 
 
+def uia_watcher(pids: set[int], scenario: str, new_file: Path | None, seconds: int = 45):
+    """Запустить наблюдателя UI Automation (PowerShell) в фоне; вывод пишется в журнал по окончании."""
+    import subprocess
+    script = ROOT / "tools" / "probe_rename_uia.ps1"
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Pids",
+           ",".join(map(str, sorted(pids))), "-Scenario", scenario, "-NewFile", str(new_file or ""), "-Seconds", str(seconds)]
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                            creationflags=0x08000000)       # CREATE_NO_WINDOW
+
+
+def finish_uia(proc) -> None:
+    try:
+        out, _ = proc.communicate(timeout=90)
+    except Exception:  # noqa: BLE001
+        proc.kill()
+        out, _ = proc.communicate()
+    for line in (out or "").splitlines():
+        log("UIA " + line)
+
+
+def main_uia() -> int:
+    """Режим `uia`: сообщения приложения показаны, открытие через API и через os.startfile, дерево окна через UI Automation."""
+    import os
+    from mkga.console import ensure_utf8_output
+    ensure_utf8_output()
+    import probe_rename_relink as relink
+    from mkga.core.kompas import API7_TYPELIB, com_thread, connect
+    from mkga.core.safe_io import BackupStore
+    LOG.write_text("", encoding="utf-8")
+    results = []
+    with com_thread():
+        k = connect()
+        pids = kompas_pids()
+        log(f"КОМПАС {'.'.join(map(str, k.version))}, процессы: {sorted(pids)}")
+        try:
+            from mkga.core import typelib
+            for name, members in typelib.read_enums(API7_TYPELIB).items():
+                if "essage" in name:
+                    log(f"enum {name}: {members}")
+        except Exception as e:  # noqa: BLE001
+            log(f"enum не прочитан: {e}")
+        old_hide = None
+        try:
+            old_hide = k.app7.HideMessage
+            log(f"HideMessage сейчас: {old_hide!r}")
+        except Exception as e:  # noqa: BLE001
+            log(f"HideMessage не читается: {e}")
+        before = k.app7.Documents.Count
+        with tempfile.TemporaryDirectory(prefix="mkga-probe-uia-", ignore_cleanup_errors=True) as tmp:
+            for name in ("api-open", "startfile"):
+                folder = Path(tmp) / name
+                folder.mkdir()
+                store = BackupStore(folder / "backups", trash=lambda p: p.unlink())
+                log(f"=== {name} ===")
+                try:
+                    cyl, twin, asm = relink.build_sample(k, folder, store, twice=True)
+                    state = relink.read_state(k, asm)
+                    log(f"ДО: {state}")
+                    twin.unlink()
+                    gone = folder / "лежит-под-новым-именем.m3d"
+                    cyl.rename(gone)
+                    gone.rename(twin)
+                    try:
+                        k.app7.HideMessage = 0           # показывать сообщения (значение 0 проверяется по enum выше)
+                        log(f"HideMessage поставлен в 0, читается: {k.app7.HideMessage!r}")
+                    except Exception as e:  # noqa: BLE001
+                        log(f"HideMessage не записался: {e}")
+                    proc = uia_watcher(pids, "replace", twin)
+                    time.sleep(2.0)
+                    docs0 = k.app7.Documents.Count
+                    if name == "api-open":
+                        doc = k.open_document(asm, visible=True)
+                    else:
+                        os.startfile(str(asm))                                    # как из Проводника
+                        doc = None
+                        for _ in range(40):
+                            time.sleep(0.5)
+                            if k.app7.Documents.Count > docs0:
+                                doc = k.app7.Documents.Item(k.app7.Documents.Count - 1)
+                                break
+                        log(f"после startfile процессы КОМПАС: {sorted(kompas_pids())} (были {sorted(pids)})")
+                    finish_uia(proc)
+                    if doc is None:
+                        results.append((name, "ОШИБКА", "документ не открылся"))
+                        continue
+                    names = [Path(str(doc.TopPart.Parts.Part(i).FileName)).name for i in range(doc.TopPart.Parts.Count)]
+                    log(f"ссылки в открытой сборке: {names}, масса {doc.TopPart.Mass}, Changed={doc.Changed}")
+                    with store.begin("probe-uia", "сохранение") as session:
+                        k.save_as(session, doc, asm)
+                    doc.Close(0)
+                    after = relink.read_state(k, asm)
+                    log(f"ПОСЛЕ повторного открытия: {after}")
+                    want = {**state, "comps": [{**c, "file": twin.name if c["file"] == cyl.name else c["file"]}
+                                                for c in state["comps"]]}
+                    results.append((name, "ОК" if after == want else "ОШИБКА", f"ждали {want}"))
+                except Exception as e:  # noqa: BLE001
+                    traceback.print_exc()
+                    results.append((name, "ОШИБКА", f"{type(e).__name__}: {e}"))
+        if old_hide is not None:
+            try:
+                k.app7.HideMessage = old_hide
+                log(f"HideMessage возвращён: {k.app7.HideMessage!r}")
+            except Exception as e:  # noqa: BLE001
+                log(f"HideMessage не вернулся: {e}")
+        log(f"Документов до и после: {before} {k.app7.Documents.Count}")
+    for name, status, detail in results:
+        log(f"ИТОГ {status} {name}: {detail}")
+    return 0 if all(r[1] == "ОК" for r in results) else 1
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["uia"]:
+        return main_uia()
     from mkga.console import ensure_utf8_output
     ensure_utf8_output()
     import probe_rename_relink as relink
