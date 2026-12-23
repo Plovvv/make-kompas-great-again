@@ -7,7 +7,6 @@
   "license": "MIT",
   "kind": "app",
   "entry": "main.py",
-  "icon": "icon.png",
   "kompas_versions": [25],
   "tags": ["автоматизация", "скрипты", "ИИ"],
   "requires": ["pywin32"]
