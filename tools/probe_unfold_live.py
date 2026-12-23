@@ -135,6 +135,43 @@ def straighten(kompas):
         part.close()
 
 
+def enum_values(pattern: str) -> list[tuple[str, int]]:
+    import pythoncom
+    tlb = pythoncom.LoadRegTypeLib("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 1, 0, 0)
+    out = []
+    for i in range(tlb.GetTypeInfoCount()):
+        ti = tlb.GetTypeInfo(i)
+        attr = ti.GetTypeAttr()
+        for j in range(attr.cVars):
+            vd = ti.GetVarDesc(j)
+            name = ti.GetNames(vd.memid)[0]
+            if re.search(pattern, name, re.I):
+                out.append((name, vd.value))
+    return out
+
+
+def straighten2(kompas):
+    """Add у ISheetMetalBendedStraightens требует параметр: перебор констант типа объекта."""
+    found = enum_values("straighten|unfold")
+    print("константы:", found)
+    for name, value in found:
+        part = new_bent(kompas)
+        try:
+            coll = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens")
+            item = coll.Add(value)
+            print(f"Add({name}={value}) ->", item, "Count", coll.Count)
+            try:
+                print("  FoldLinesEnabled:", item.FoldLinesEnabled)
+            except Exception as exc:  # noqa: BLE001
+                print("  FoldLinesEnabled нет:", str(exc)[:80])
+            print("  Update:", item.Update(), "Valid:", item.Valid)
+            report(part, "после")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Add({name}={value}) не вышло:", str(exc)[:200])
+        finally:
+            part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -142,7 +179,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
