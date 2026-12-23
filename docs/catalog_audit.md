@@ -5,6 +5,17 @@
 Живая проверка 22.12.2026: падение КОМПАС на `festo-qsy-union-y` не повторилось (все Y-тройники и полный тест каталога прошли); объём шкивов GT2 расходится на величину до 1,2e-4 из-за расчёта массы в КОМПАС, модель верна.
 Решения: оставить, переименовано, форма исправлена, исправить форму, спорно (решает владелец).
 
+**Итог на 23.12.2026 (каталог 0.21.14):** у всех файлов есть решение; «исправить форму» и «убрать» не осталось, ни одна деталь не удалена,
+поэтому миграция избранного и своих имён не нужна. PR №46 и №47 (уголок Р.С.И. 2029, уши KFL) слиты в main. Порядок в дереве: сначала СОБЕРИЗАВОД, потом остальные
+(`catalog.py`, сортировка по `vendor`). Листы-галереи сняты до 0.21.7; детали, добавленные позже (пневматика SMC KJ/KK130/KM, изделия СОБЕРИЗАВОД
+из PR №75 и №83), в них отсутствуют: нужны снимки из КОМПАС.
+
+**Спорное для владельца:**
+1. Подкатегория «Уголки» (10 файлов от разных производителей): оставить одним списком или разбить по серии профиля (20/30/40/60) с подписью «паз N».
+2. Купол гаек DIN 986 и DIN 1587 и размеры вставок и Т-гаек типовые, не из стандарта; `verified` везде «нет» до сверки с оригиналами (C03, нужны PDF стандартов).
+3. Не получены источники: PISCO HVFF (PDF пустой), Festo QSM (403); эти детали не добавлены.
+4. На чертеже `bracket-sheet-50` (A606) паз не указан, в названии паза нет.
+
 
 ## inserts
 
@@ -13,6 +24,8 @@
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
 | `insert-heatset` | insert_knurled | Вставка под вплавление |  | Наружный диаметр | 9f34dd0 | нет | переименовано |  |
+| `soberizavod-spacer` | sleeve | Втулка дистанционная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
+| `soberizavod-thread-bushing` | thread_bushing | Втулка резьбовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 
 ## nuts
 
@@ -64,6 +77,10 @@
 | `smc-kq2e-bulkhead-union` | fit_bulkhead | SMC KQ2E · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qsc-cap` | fit_cap | Festo QSC · Колпачок | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2006/EN/QS_EN.PDF) | 6c897d2 | нет | переименовано |  |
 | `pisco-ppf-cap` | fit_cap | PISCO PPF · Колпачок | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 4c745c2 | нет | переименовано |  |
+| `smc-kk130-plug-female` | coupler_plug_female | SMC KK130P · Штекер | SMC | [ссылка](https://static.smc.eu/pdf/KK130-B_EU.pdf) | cb71208 | нет | оставить |  |
+| `smc-kk130-plug-male` | coupler_plug_male | SMC KK130P · Штекер | SMC | [ссылка](https://static.smc.eu/pdf/KK130-B_EU.pdf) | cb71208 | нет | оставить |  |
+| `smc-kk130-socket-female` | coupler_socket_female | SMC KK130S · Розетка | SMC | [ссылка](https://static.smc.eu/pdf/KK130-B_EU.pdf) | cb71208 | нет | оставить |  |
+| `smc-kk130-socket-male` | coupler_socket_male | SMC KK130S · Розетка | SMC | [ссылка](https://static.smc.eu/pdf/KK130-B_EU.pdf) | cb71208 | нет | оставить |  |
 | `camozzi-6600-cross` | fit_cross | Camozzi 6600 · Крестовина | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-pza-cross` | fit_cross | Pneumatics-Pro PZA · Крестовина | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qsx-cross` | fit_cross | Festo QSX · Крестовина | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
@@ -77,17 +94,26 @@
 | `festo-qsl-union-elbow` | fit_elbow_union | Festo QSL · Угольник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `pisco-plf-female-elbow` | fit_elbow_female | PISCO PLF · Угольник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
 | `pisco-pv-union-elbow` | fit_elbow_union | PISCO PV · Угольник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
+| `smc-kj-male-elbow` | fit_elbow_male | SMC KJL · Угольник | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
+| `smc-kj-union-elbow` | fit_elbow_union | SMC KJL · Угольник | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kq2l-male-elbow` | fit_elbow_male | SMC KQ2L · Угольник | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 | `smc-kq2l-union-elbow` | fit_elbow_union | SMC KQ2L · Угольник | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
+| `pisco-pkd-manifold` | fit_manifold_male | PISCO PKD · Гребёнка | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | b820528 | нет | оставить |  |
 | `pisco-pkg-manifold` | fit_manifold_union | PISCO PKG · Гребёнка | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
+| `pisco-pkj-manifold` | fit_manifold_plug | PISCO PKJ · Гребёнка | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | b820528 | нет | оставить |  |
+| `smc-km13-manifold` | fit_manifold_union | SMC KM13 · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KM_EU.pdf) | cb71208 | нет | оставить |  |
+| `smc-km16-manifold` | fit_manifold_union | SMC KM16 · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KM_EU.pdf) | cb71208 | нет | оставить |  |
 | `pisco-pp-plug` | pneumatic_plug | PISCO PP · Штекер | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf#page=53) | d0097d6 | нет | переименовано |  |
 | `smc-kq2p-plug` | plug_shoulder | SMC KQ2P · Штекер | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf#page=32) | 7d1367b | нет | переименовано |  |
+| `smc-as-inline` | fit_speed_inline | SMC AS · Дроссель | SMC | [ссылка](https://static.smc.eu/pdf/AS2F_A.pdf) | b820528 | нет | оставить |  |
 | `wolun-sl-speed-elbow` | fit_speed_elbow | Wolun SL · Дроссель | Wolun | [ссылка](https://www.woluntech.com/product/sc-control-out-throttle-valve/) | 05e9e9e | нет | переименовано |  |
 | `camozzi-6000-male` | fit_male_straight | Camozzi 6512, S6510, C6510 · Штуцер | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-pc-male` | fit_male_straight | Pneumatics-Pro PC · Штуцер | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qs-male` | fit_male_straight | Festo QS · Штуцер | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `festo-qsf-female` | fit_female_straight | Festo QSF · Штуцер | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2006/EN/QS_EN.PDF) | 5004654 | нет | переименовано |  |
 | `pisco-pcf-female` | fit_female_straight | PISCO PCF · Штуцер | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
+| `smc-kj-female` | fit_female_straight | SMC KJF · Штуцер | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
+| `smc-kj-male` | fit_male_straight | SMC KJH · Штуцер | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kq2h-male` | fit_male_straight | SMC KQ2H · Штуцер | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 | `camozzi-6000-male-branch-tee` | fit_tee_male | Camozzi S6430, C6430 · Тройник | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `camozzi-6540-union-tee` | fit_tee_union | Camozzi 6540 · Тройник | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
@@ -96,19 +122,24 @@
 | `festo-qst-male-branch-tee` | fit_tee_male | Festo QST · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `festo-qst-union-tee` | fit_tee_union | Festo QST · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `pisco-pe-union-tee` | fit_tee_union | PISCO PE · Тройник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
+| `smc-kj-male-branch-tee` | fit_tee_male | SMC KJT · Тройник | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
+| `smc-kj-union-tee` | fit_tee_union | SMC KJT · Тройник | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kq2t-male-branch-tee` | fit_tee_male | SMC KQ2T · Тройник | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 | `smc-kq2t-union-tee` | fit_tee_union | SMC KQ2T · Тройник | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 | `camozzi-6580-union` | fit_union_straight | Camozzi 6580 · Соединитель | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-pu-union` | fit_union_straight | Pneumatics-Pro PU · Соединитель | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qs-union` | fit_union_straight | Festo QS · Соединитель | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `pisco-pu-union` | fit_union_straight | PISCO PU · Соединитель | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
+| `smc-kj-union` | fit_union_straight | SMC KJH · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kq2h-union` | fit_union_straight | SMC KQ2H · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
+| `smc-vhk-valve` | fit_hand_valve | SMC VHK · Кран | SMC | [ссылка](https://static.smc.eu/pdf/VHK-A_EU.pdf) | b820528 | нет | оставить |  |
 | `camozzi-6560-union-y` | fit_y_union | Camozzi 6560 · Тройник | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-py-union-y` | fit_y_union | Pneumatics-Pro PY · Тройник | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qsy-male-y` | fit_y_male | Festo QSY · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fa1f404 | нет | переименовано |  |
 | `festo-qsy-union-y` | fit_y_union | Festo QSY · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `pisco-px-male-y` | fit_y_male | PISCO PX · Тройник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
 | `pisco-py-union-y` | fit_y_union | PISCO PY · Тройник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
+| `smc-kj-union-y` | fit_y_union | SMC KJU · Тройник | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kq2u-union-y` | fit_y_union | SMC KQ2U · Тройник | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 
 ## profiles
@@ -121,15 +152,22 @@
 | `bracket-sheet-20` | angle_bracket | Уголок крепёжный 20, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | форма исправлена | углы полок скруглены по чертежу |
 | `bracket-sheet-30` | angle_bracket | Уголок крепёжный 30, паз 8 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_30/ugolok_30kh30l_e13/) | fa1f404 | нет | форма исправлена | углы полок скруглены по чертежу |
 | `bracket-sheet-40` | angle_bracket | Уголок крепёжный 40, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_40/ugolok_40kh40l_e18/) | fa1f404 | нет | форма исправлена | углы полок скруглены по чертежу |
+| `bracket-sheet-50` | angle_bracket | Уголок крепёжный 50 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_50/ugolok_50kh50l_a606/) | #75 | нет | оставить |  |
 | `bracket-sheet-60` | angle_bracket | Уголок крепёжный 60, паз 10 | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_60/ugolok_60kh60l_paz_10_c24/) | fa1f404 | нет | форма исправлена | углы полок скруглены по чертежу |
 | `profile-inner-slot-angles` | angle_inner_slot | Уголок внутр., паз 6 и 8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/upload/iblock/736/3kkrixvlgyjidcjxq6f1ym9aqxmm67tz/A104-Vnutrenniy-uglovoy-soedinitel_-paz-6.pdf) | 6767335 | нет | форма исправлена | Р.С.И. 2029 уточнён по STEP (PR 46) |
 | `purelogic-cast-angle` | angle_cast | Уголок литой · PURELOGIC | PURELOGIC | [ссылка](https://spb.purelogic.ru/docs/mekhanika/uglovye_soediniteli_la_lat_e20_e30_e40_e45_e50_dke_manual.pdf) | 10f0f32 | нет | переименовано |  |
 | `rsi-1017-cast-angle` | angle_cast | Уголок литой, паз 8 · РСИ 1017 | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/corner/1017.pdf) | 10f0f32 | нет | переименовано |  |
 | `rsi-2033-slot-angle` | angle_rsi_slot | Уголок внутр., паз 10 · РСИ 2033 | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/corner/2033.pdf) | fa57673 | нет | переименовано |  |
 | `rsi-inner-flat-angle` | angle_rsi_flat | Уголок плоский, паз 8 · РСИ | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/vnutrennie-uglovye-soediniteli/325.1200A.01.pdf) | 6767335 | нет | переименовано |  |
+| `sob-corner-cast` | corner_gusset | Уголок литой · СОБЕРИЗАВОД | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/uglovye_soediniteli/) | #75 | нет | оставить |  |
+| `sob-corner-cube` | corner_cube | Куб трёхсторонний · СОБЕРИЗАВОД | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/3_kh_storonnie_soediniteli_seriya_40/3_kh_storonniy_kubicheskiy_soedinitel_40kh40_paz_10_e47/) | #75 | нет | оставить |  |
+| `sob-corner-inner` | inner_threaded | Внутр. уголок · СОБЕРИЗАВОД | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/vnutrennie_uglovye_soediniteli/) | #75 | нет | оставить |  |
+| `sz-end-cap` | end_cap | Заглушка торцевая 20-40 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_20_h17/) | a0d4bf7 | нет | оставить |  |
+| `sz-slot-cover` | slot_cap | Заглушка в паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_6_mm_chernaya_z15/) | a0d4bf7 | нет | оставить |  |
 | `ldo-gt2-toothed-idler` | pulley_gt2 | Ролик натяжной GT2 · LDO | LDO | [ссылка](https://ooznest.co.uk/wp-content/uploads/2020/02/2GT-Toothed-Idler-20-Tooth-5mm-Bore-6mm-Belt-Drawing.pdf) | 10e4c12 | нет | переименовано |  |
 | `lead-screw` | lead_screw | Винт ходовой Tr | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0775060 | нет | переименовано |  |
 | `pulley-gt2` | pulley_gt2 | Шкив GT2 (шаг 2 мм) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0775060 | нет | переименовано |  |
+| `soberizavod-idler` | pulley | Ролик натяжной для ремня | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `profile-15` | tslot_profile | Профиль серии 15 (паз 3) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
 | `profile-20` | tslot_profile | Профиль серии 20 (паз 6) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
 | `profile-20v` | tslot_profile | Профиль 20 V-паз (паз 6) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
@@ -137,17 +175,29 @@
 | `profile-40` | tslot_profile | Профиль серии 40 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
 | `profile-45` | tslot_profile | Профиль серии 45 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
 | `profile-50` | tslot_profile | Профиль серии 50 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | ac52ac1 | нет | переименовано |  |
+| `profile-60` | tslot_profile | Профиль серии 60 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `leveling-foot` | leveling_foot | Опора регулируемая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `soberizavod-rubber-foot` | rubber_foot | Резиновая ножка | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
+| `soberizavod-swivel-foot` | swivel_foot | Опора шарнирная резьбовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
+| `sz-handle-plastic` | handle_u | Ручка-скоба пластиковая 90-140 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_plastikovaya_90_mm_a813/) | a0d4bf7 | нет | оставить |  |
+| `sz-handle-tube` | handle_tube | Ручка из трубы 200-400 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_alyuminievaya_200_mm_a344/) | a0d4bf7 | нет | оставить |  |
+| `sz-hinge-alu` | hinge | Петля алюминиевая 20-40 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_serii_20/petlya_alyuminievaya_20_20_h42/) | a0d4bf7 | нет | оставить |  |
+| `sz-hinge-plastic` | hinge | Петля пластиковая 30-40 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_seriya_30/petlya_plastikovaya_30_30_t33/) | a0d4bf7 | нет | оставить |  |
+| `soberizavod-latch-bolt` | latch_bolt | Защёлка-засов | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #83 | нет | оставить |  |
 | `plate-g` | plate_poly | Пластина Г-образная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
 | `plate-straight` | plate_poly | Пластина прямая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
 | `plate-t` | plate_poly | Пластина Т-образная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
 | `plate-u` | plate_poly | Пластина под углом | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
 | `plate-x` | plate_poly | Пластина крестовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | a24a9fb | нет | переименовано |  |
+| `roller-double` | roller_double | Ролик V-образный двойной | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `roller-plain` | roller_wheel | Ролик гладкий, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0298ebf | нет | переименовано |  |
+| `roller-plate` | roller_plate | Пластина роликовой каретки | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `roller-v` | roller_wheel | Ролик V-образный, паз 6 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 0298ebf | нет | переименовано |  |
 | `plate-nut2` | plate_nut2 | Т-гайка плоская двойная | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 | `romb-nut` | romb_nut | Ромб-гайка, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 | `romb-sukhar` | romb_nut | Ромб-сухарь, паз 6 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
+| `sz-nut-square-slot` | slot_block | Гайка квадратная, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/gayka_kvadratnaya_m4_paz_6_f27/) | a0d4bf7 | нет | оставить |  |
+| `sz-sukhar-slot` | slot_block | Сухарь пазовый, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m3_paz_6_a131/) | a0d4bf7 | нет | оставить |  |
 | `t-bolt` | t_bolt | Болт Т-образный, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
 | `t-nut-profile` | t_nut_swivel | Т-гайка поворотная, паз 6-10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 9f34dd0 | нет | форма исправлена | поворотная гайка B802-B809 вместо бруска McMaster |
 | `tnut-slot` | hammer_nut | Т-гайка молоток | СОБЕРИЗАВОД | СОБЕРИЗАВОД | bc6dc01 | нет | переименовано |  |
@@ -196,6 +246,9 @@
 | `misumi-cpdw-disc` | coupling_disc2 | Муфта 2-дисковая · CPDW | MISUMI | [ссылка](https://pt.misumi-ec.com/files/images/products/docs/flexibleshaftcouplings.pdf#page=10) | 3fedc3d | нет | форма исправлена | два диска и проставка вместо сплошного цилиндра |
 | `misumi-cpjc-jaw` | coupling_jaw_seats | Муфта кулачковая · CPJC | MISUMI | [ссылка](https://my.misumi-ec.com/vona2/detail/110300125940/) | 1717feb | нет | переименовано |  |
 | `misumi-slit-long` | coupling_slit | Муфта щелевая · MISUMI | MISUMI | [ссылка](https://my.misumi-ec.com/vona2/detail/110302557220/) | aeae071 | нет | переименовано |  |
+| `soberizavod-coupling-clamp` | coupling_slit | Муфта зажимная · СОБЕРИЗАВОД | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
+| `soberizavod-coupling-rigid` | coupling_setscrew | Муфта жёсткая · СОБЕРИЗАВОД | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
+| `soberizavod-coupling-spiral` | coupling_setscrew | Муфта спиральная · СОБЕРИЗАВОД | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `hiwin-hgh-block` | linear_block | Каретка HGH узкая · HIWIN | HIWIN | [ссылка](https://s3.amazonaws.com/www.motionusa.com/hiwin/2025/HG%20Series_2025.pdf) | fa1f404 | нет | переименовано |  |
 | `hiwin-hgr-rail` | linear_rail | Рельс HGR · HIWIN | HIWIN | [ссылка](https://s3.amazonaws.com/www.motionusa.com/hiwin/2025/HG%20Series_2025.pdf) | fa1f404 | нет | переименовано |  |
 | `hiwin-hgw-block` | linear_block | Каретка HGW фланцевая · HIWIN | HIWIN | [ссылка](https://s3.amazonaws.com/www.motionusa.com/hiwin/2025/HG%20Series_2025.pdf) | fa1f404 | нет | переименовано |  |
@@ -209,8 +262,8 @@
 | `lead-nut-t8-flange` | lead_nut_flange | Гайка ходовая Tr8x8 фланцевая |  | [ссылка](https://handsontec.com/dataspecs/linear%20motion/T8-Copper-Nut.pdf) | fa1f404 | нет | переименовано |  |
 | `shaft-support-shf` | shaft_support_shf | Опора вала фланцевая SHF |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SHF_supports_technical_specification.pdf) | fa1f404 | нет | форма исправлена | прорезь зажима, отверстия под зажимной винт и ромбовидный фланец по чертежу; размеры прорези и гнезда условные |
 | `shaft-support-sk` | shaft_support_sk | Опора вала на лапах SK |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SK_supports_technical_specification.pdf) | fa1f404 | нет | форма исправлена | прорезь зажима и отверстия под зажимной винт с гнездом по чертежу; размеры прорези и гнезда условные |
+| `tbi-bf-support-unit` | screw_support_bf | Опора ШВП BF (плав.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011178_-_TBI_Support_Unit_BF_Series.pdf) | 0155503 | нет | форма исправлена | перерисована по чертежу TBI, таблица TBI |
 | `tbi-bk-support-unit` | screw_support_bk | Опора ШВП BK (фикс.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011175_-_TBI_Support_Unit_BK_Series.pdf) | fa1f404 | нет | форма исправлена | перерисована по чертежу TBI |
-| `tbi-bf-support-unit` | screw_support_bf | Опора ШВП BF (плав.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011178_-_TBI_Support_Unit_BF_Series.pdf) | fa1f404 | нет | форма исправлена | перерисована по чертежу TBI, таблица TBI |
 
 ## washers
 
