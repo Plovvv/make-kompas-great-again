@@ -172,6 +172,34 @@ def straighten2(kompas):
             part.close()
 
 
+def straighten3(kompas):
+    """Add(параметр): сначала неподвижная плоская грань, потом числа 0..2. Каждый вариант в новой детали."""
+    count = None
+    for variant in ("face0", "face1", "int0", "int1", "int2"):
+        part = new_bent(kompas)
+        try:
+            planes = [f for f in part.faces() if getattr(f, "IsPlanar", False)]
+            if count is None:
+                count = len(planes)
+                print("плоских граней:", count, [round(float(f.Area), 1) for f in planes])
+            coll = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens")
+            arg = {"face0": lambda: planes[0], "face1": lambda: planes[1], "int0": lambda: 0, "int1": lambda: 1,
+                   "int2": lambda: 2}[variant]()
+            item = coll.Add(arg)
+            print(f"Add({variant}) ->", item, "Count", coll.Count)
+            try:
+                if variant.startswith("face"):
+                    item.FixedFace = arg
+            except Exception as exc:  # noqa: BLE001
+                print("  FixedFace не записан:", str(exc)[:100])
+            print("  Update:", item.Update(), "Valid:", item.Valid)
+            report(part, "после")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Add({variant}) не вышло:", str(exc)[:200])
+        finally:
+            part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -179,7 +207,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
