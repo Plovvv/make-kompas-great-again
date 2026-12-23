@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
-from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl, drawing_notes as dn
+from . import com_iface, constants as C, drawing_dims as dd, drawing_layout as dl, drawing_notes as dn, unfold
 from .inspect3d import read_bounds
 from .kompas import Kompas, KompasError, com_errors
 
@@ -84,39 +84,8 @@ def read_model(kompas: Kompas, path: Path, unfold: bool = False) -> ModelData:
 
 
 def _flat_bounds(top) -> tuple:
-    """Габарит развёртки листовой детали: «Параметры развёртки» с Unfold=True, потом назад (копия, не сохраняется).
-
-    Живой v25 (23.12.2026): параметры берутся у контейнера листового металла, Unfold=True меняет габарит модели;
-    UpdateParam это свойство, не метод. Ограничение: сгибы по k=0,4 (поправка КОМПАС по умолчанию).
-    """
-    try:
-        params = com_iface.get(top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
-    except Exception as exc:  # noqa: BLE001
-        raise KompasError("unfold: у детали нет листового тела (развёртка только для листовых деталей)") from exc
-    best = None
-    with com_errors("габарит развёртки"):
-        faces = list(com_iface.get(top, "IFeature7", "ModelObjects", C.o3d_face) or ())
-        for face in faces:
-            if not getattr(face, "IsPlanar", False):
-                continue
-            try:
-                params.UnfoldPlane = face          # без неподвижной грани Unfold=True габарит не меняет (v25, 23.12.2026)
-                params.FixedFaces = [face]
-                params.Unfold = True
-                bounds = tuple(read_bounds(top))
-            except Exception:  # noqa: BLE001
-                continue
-            finally:
-                try:
-                    params.Unfold = False
-                except Exception:  # noqa: BLE001
-                    pass
-            size = max(abs(bounds[i + 3] - bounds[i]) for i in range(3))
-            if best is None or size > best[0] + 1e-6:
-                best = (size, bounds)
-    if best is None:
-        raise KompasError("unfold: КОМПАС не развернул деталь ни от одной плоской грани")
-    return best[1]
+    """Габарит развёртки листовой детали (копия, не сохраняется): см. `mkga.core.unfold.best_face_bounds`."""
+    return unfold.best_face_bounds(top)
 
 
 def _project(view, point: Sequence[float]) -> tuple[float, float]:

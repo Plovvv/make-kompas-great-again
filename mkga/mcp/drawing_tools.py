@@ -12,7 +12,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..core import api5, constants as C, drawing2d, drawing_layout as dl
+from ..core import api5, constants as C, drawing2d, drawing_layout as dl, unfold
 from ..core.kompas import KompasError
 from ..core.safe_io import BackupStore, SafeIOError
 from .create_tools import _confirm_answer, _temp_dir
@@ -63,6 +63,12 @@ def _build(env: ToolEnv, kompas, path: Path, arguments: dict) -> _Built:
         target = work / f"{path.stem}.cdw"
         store = BackupStore(work / "backups")
         session = store.begin("mcp", "Предпросмотр чертежа (MCP)")
+        if arguments.get("unfold"):
+            # развёртка в виде работает только при параметрах развёртки в модели: предпросмотр на копии детали
+            copy = work / path.name
+            shutil.copy2(path, copy)
+            unfold.prepare_part(kompas, copy, session)
+            path = copy
         with drawing2d.build(kompas, path, arguments) as (doc, report):
             kompas.save_as(session, doc, target)
         session.commit()
@@ -135,8 +141,11 @@ def drawing_create(env: ToolEnv, arguments: dict) -> ToolResult:
         "schema": 1,
         "title": f"Чертёж детали «{path.stem}»",
         "tool": "drawing_create",
-        "changes": [{"kind": "replace" if target.exists() else "create", "path": str(target)}],
-        "note": "\n".join(lines),
+        "changes": [{"kind": "replace" if target.exists() else "create", "path": str(target)}]
+                   + ([{"kind": "replace", "path": str(path)}] if arguments.get("unfold") else []),
+        "note": "\n".join(lines + (["Для развёртки в деталь будут записаны параметры развёртки (неподвижная грань); "
+                                    "прежний файл детали сохранится в истории, откат `mkga undo`."]
+                                   if arguments.get("unfold") else [])),
         "open": False,
     }
     if built.image:
@@ -154,7 +163,13 @@ def drawing_create(env: ToolEnv, arguments: dict) -> ToolResult:
     try:
         session = env.backups().begin("mcp", f"Чертёж детали {path.stem}")
         try:
-            session.write_bytes(target, built.content)
+            if arguments.get("unfold"):
+                unfold.prepare_part(kompas, path, session)           # правка модели: в окне подтверждения она названа
+                with drawing2d.build(kompas, path, arguments) as (doc, _report):
+                    kompas.save_as(session, doc, target)
+                built = _Built(built.report, target.read_bytes(), built.image)
+            else:
+                session.write_bytes(target, built.content)
             session.commit()
         except BaseException:
             session.rollback()

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mkga.core import api5, com_iface, drawing2d
+from mkga.core import api5, com_iface, drawing2d, unfold
 from mkga.core import drawing_layout as dl
 from mkga.core.safe_io import BackupStore
 
@@ -110,7 +110,7 @@ class LiveUnfoldDrawingTest(unittest.TestCase):
         session = BackupStore(work / "backups").begin("test", "A25 unfold")
         # расчёт: 80 + 20 прямая часть + дуга нейтрального слоя (3 + 0,4*2) * pi/2 = 105,969 на 60
         expected = 100 + (3 + 0.4 * 2) * 3.141592653589793 / 2
-        for case in ("no_params", "xoy_plane", "base_face"):
+        for case in ("not_prepared", "prepared"):
             with self.subTest(case):
                 part_path = work / f"bent_{case}.m3d"
                 with Part.new(kompas) as part:
@@ -120,26 +120,25 @@ class LiveUnfoldDrawingTest(unittest.TestCase):
                     edge = [e for e in part.edges() if e.kind == "line" and abs(e.start[0] - 40) < 1e-6
                             and abs(e.end[0] - 40) < 1e-6 and e.length > 59][0]
                     part.sheet_flange(edge, 90.0, 20.0, 3.0, up=True)
-                    if case != "no_params":      # ответ на подсказку Fedor: нужна ли плоскость развёртки
-                        params = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
-                        if case == "xoy_plane":
-                            params.UnfoldPlane = part.top.DefaultObject(1)
-                        else:
-                            face = [f for f in part.faces() if getattr(f, "IsPlanar", False)][0]
-                            params.UnfoldPlane = face
-                            params.FixedFaces = [face]
                     part.save_as(session, part_path)
+                if case == "prepared":       # неподвижная грань и Unfold=True записываются в модель (как после подтверждения)
+                    unfold.prepare_part(kompas, part_path, BackupStore(work / f"backups-{case}").begin("test", "A25"))
                 model = drawing2d.read_model(kompas, part_path, unfold=True)
                 flat = sorted((abs(model.flat[3] - model.flat[0]), abs(model.flat[4] - model.flat[1])), reverse=True)
                 self.assertAlmostEqual(flat[0], expected, delta=0.5)
                 self.assertAlmostEqual(flat[1], 60.0, delta=0.1)
                 target = out / f"unfold_{case}.cdw"
                 with drawing2d.build(kompas, part_path, {"unfold": True, "dimensions": True}) as (doc, report):
+                    view = doc.ViewsAndLayersManager.Views.View(0)
+                    state = com_iface.get(view, "IAssociationView", "Unfold")
+                    lines = com_iface.get(view, "IDrawingContainer", "LineSegments").Count
                     target.unlink(missing_ok=True)
                     kompas.save_as(session, doc, target)
-                print("unfold", case, report.sheet_format, dl.scale_label(report.scale), report.views, report.dimensions,
-                      report.warnings)
+                print("unfold", case, "Unfold у вида:", state, "отрезков:", lines, report.sheet_format,
+                      dl.scale_label(report.scale), report.views, report.dimensions, report.warnings)
                 (out / f"unfold_{case}.png").write_bytes(api5.render_drawing(kompas, target, dpi=100))
+                if case == "prepared":
+                    self.assertTrue(state)         # ответ на подсказку: с параметрами в модели вид разворачивается
                 self.assertIn("front", report.views)
                 self.assertGreaterEqual(report.dimensions, 2)        # длина и ширина развёртки
                 self.assertEqual([w for w in report.warnings if "показывает" in w or "не построился" in w], [])
