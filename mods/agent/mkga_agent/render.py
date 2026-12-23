@@ -72,6 +72,8 @@ TOOL_LABELS = {
     "model_info": "Разбираю модель…",
     "model_edit_preview": "Пробую правку на копии…",
     "model_edit_apply": "Правлю модель…",
+    "drawing_preview": "Делаю чертёж на пробу…",
+    "drawing_create": "Делаю чертёж…",
     "vcs_status": "Смотрю версии…",
     "vcs_log": "Читаю журнал версий…",
     "vcs_commit": "Сохраняю версию…",
