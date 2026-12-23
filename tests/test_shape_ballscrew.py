@@ -135,7 +135,10 @@ def independent_volume(shape_id: str, dims) -> float:
         r = dims["d"] / 2.0
         body = math.pi * ((dims["D"] / 2.0) ** 2 - r * r) * (dims["L"] - dims["T"])
         flange = (_flange_area(dims) - math.pi * r * r) * dims["T"]
-        return body + flange
+        holes = dims["n"] * math.pi * (dims["D3"] / 2.0) ** 2 * dims["T"]
+        if "D4" in dims:
+            holes += dims["n"] * math.pi * ((dims["D4"] / 2.0) ** 2 - (dims["D3"] / 2.0) ** 2) * dims["L4"]
+        return body + flange - holes
     if shape_id in ("screw_support_bk", "screw_support_bf"):
         return _support_volume(shape_id, dims)
     raise KeyError(shape_id)
@@ -144,6 +147,7 @@ def independent_volume(shape_id: str, dims) -> float:
 CASES = (
     ("hiwin-fsi-ballscrew-nut", "SFU1605 (R16-5T3)"),
     ("hiwin-fsi-ballscrew-nut", "R25-10T4-FSI"),
+    ("hiwin-din69051-ballscrew-nut", "R12-05K4-FSCDIN"),
     ("hiwin-din69051-ballscrew-nut", "R20-05K4-FSCDIN"),
     ("hiwin-din69051-ballscrew-nut", "R25-10K4-FSCDIN"),
     ("tbi-bk-support-unit", "BK10"),

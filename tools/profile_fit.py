@@ -241,6 +241,113 @@ def rdp_closed(points, eps):
     return a[:-1] + b[:-1]
 
 
+# --- несимметричные и нестандартные сечения ----------------------------------------------------------------
+def side_slots(sec: "Section2D", tol: float = 0.05) -> list[list[float]]:
+    """Положения пазов по сторонам (нижняя, правая, верхняя, левая): разрывы плоской грани шириной больше 2,5 мм."""
+    hx, hy = sec.width / 2, sec.height / 2
+    pts = sec.loops[0]
+    out = []
+    for k in range(4):
+        def dist(p):
+            return (abs(p[1] + hy), abs(p[0] - hx), abs(p[1] - hy), abs(p[0] + hx))[k]
+        flats = []
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            if dist(a) < tol and dist(b) < tol:
+                ax = 0 if k in (0, 2) else 1
+                flats.append((min(a[ax], b[ax]), max(a[ax], b[ax])))
+        merged: list[list[float]] = []
+        for lo, hi in sorted(flats):
+            if merged and lo - merged[-1][1] < 0.3:
+                merged[-1][1] = max(merged[-1][1], hi)
+            else:
+                merged.append([lo, hi])
+        out.append([round((a[1] + b[0]) / 2, 1) + 0.0 for a, b in zip(merged, merged[1:]) if b[0] - a[1] > 2.5])
+    return out
+
+
+def outline_distance(a: list, b: list) -> tuple[float, float]:
+    """Среднее и наибольшее расстояние от точек контура a до ломаной b."""
+    segs = list(zip(b, b[1:] + b[:1]))
+    total, worst = 0.0, 0.0
+    for x, y in a:
+        best = 1e9
+        for (x0, y0), (x1, y1) in segs:
+            dx, dy = x1 - x0, y1 - y0
+            n = dx * dx + dy * dy
+            t = 0.0 if n == 0 else max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / n))
+            best = min(best, math.hypot(x - x0 - t * dx, y - y0 - t * dy))
+        total += best
+        worst = max(worst, best)
+    return total / len(a), worst
+
+
+def _polygon_row(prefix: str, poly: list) -> dict:
+    row = {f"{prefix}_np": len(poly)}
+    for i, (x, y) in enumerate(poly, 1):
+        row[f"{prefix}_p{i}x"], row[f"{prefix}_p{i}y"] = x, y
+    return row
+
+
+def fit_free(path: Path, templates: list[str], max_mean: float = 0.08, max_worst: float = 0.5) -> dict:
+    """Строка таблицы с явными габаритом, пазами по сторонам и полостями-многоугольниками. Шаблон паза выбирается из
+    `templates` по наименьшему среднему отклонению наружного контура; если ни один не подходит (пазы SL, вырезанный угол,
+    разные пазы), наружный контур берётся из STEP ломаной."""
+    sec = Section2D(read_loops(path))
+    A, Ix, Iy = sec.properties()
+    slots = side_slots(sec)
+    real = sec.loops[0][::3]
+    base = {"nx": 1, "ny": 1, "w": round(sec.width, 1), "h": round(sec.height, 1)}
+    for side, us in enumerate(slots, 1):
+        base[f"s{side}n"] = len(us)
+        base.update({f"s{side}u{i}": u for i, u in enumerate(us, 1)})
+
+    def with_voids(row: dict) -> dict | None:
+        v_real = sum(v[0] for v in sec.voids())
+        k = (abs(ps.path_area(ps._outer_path(row))) - A) / v_real if v_real > 0 else 1.0
+        for eps, scale in ((0.15, k), (0.08, k), (0.04, k), (0.15, 1.0), (0.05, 1.0)):
+            trial = dict(row)
+            for n, poly in enumerate(sec.void_polygons(eps, scale if 0.6 < scale < 1.4 else 1.0), 1):
+                trial.update(_polygon_row(f"v{n}", poly))
+            try:
+                ps.check(trial)
+            except ps.SectionError:
+                continue
+            return trial
+        return None
+
+    slot_rows = []
+    for name in templates:
+        row = {k: v for k, v in SERIES[name].items() if not k.startswith(("core_", "lobe_", "ch_", "web_"))}
+        row.update(base)
+        try:
+            outline = ps.path_points(ps._outer_path(row), 12)
+        except ps.SectionError:
+            continue
+        slot_rows.append((*outline_distance(real, outline), name, row))
+    good = None
+    if slot_rows:
+        mean, worst, name, row = min(slot_rows, key=lambda t: t[0])
+        if mean <= max_mean and worst <= max_worst:
+            good = with_voids(row)
+    if good is None:
+        name = "контур"
+        tpl = {k: v for k, v in SERIES[templates[0]].items() if k in ("p", "sw", "lip", "cw", "d1", "bw", "D")}
+        outer = [(round(x, 3), round(y, 3)) for x, y in rdp_closed(sec.loops[0], 0.05)]
+        row = {**tpl, "nx": 1, "ny": 1, "w": base["w"], "h": base["h"], **_polygon_row("o", outer)}
+        good = with_voids(row)
+        mean, worst = outline_distance(real, ps.path_points(ps._outer_path(row), 12))
+    if good is None:
+        raise SystemExit("полости не ложатся в контур")
+    mine = ps.section(good)
+    mix, miy = mine.inertia()
+    diag = {"шаблон": name, "отклонение контура среднее": round(mean, 3), "наибольшее": round(worst, 2),
+            "размер": f"{sec.width:.1f}x{sec.height:.1f}", "повёрнуто": sec.rotated,
+            "площадь STEP": round(A, 3), "площадь шаблона": round(mine.area(), 3),
+            "отличие площади %": round(100 * (mine.area() / A - 1), 2),
+            "отличие Ix %": round(100 * (mix / Ix - 1), 2), "отличие Iy %": round(100 * (miy / Iy - 1), 2)}
+    return {"row": good, "diag": diag, "sec": sec}
+
+
 # --- подгонка ----------------------------------------------------------------------------------------------
 def fit_void(a: float, cx: float, cy: float, w: float, h: float) -> dict:
     """Полость как скруглённый прямоугольник: габарит w x h по bbox, радиус подбирается под площадь."""
@@ -428,6 +535,9 @@ def main(argv=None) -> int:
     f.add_argument("--series", required=True)
     f.add_argument("--p", type=float)
     f.add_argument("--cut", choices=("arc", "chamfer"), help="профиль с пазами на двух сторонах: R (arc) или T (chamfer)")
+    g = sub.add_parser("free", help="нестандартное сечение: габарит и пазы по сторонам берутся из STEP")
+    g.add_argument("step", type=Path)
+    g.add_argument("--series", required=True, help="шаблоны паза через запятую, например 40,40l,40h")
     args = ap.parse_args(argv)
     if args.cmd == "dump":
         sec = Section2D(read_loops(args.step))
@@ -442,7 +552,7 @@ def main(argv=None) -> int:
                 print("  A", tuple(round(v, 3) for v in pr[1]), "->", tuple(round(v, 3) for v in pr[2]),
                       "центр", tuple(round(v, 3) for v in pr[3]), "R", round(pr[4], 3))
         return 0
-    res = fit(args.step, args.series, args.p, args.cut)
+    res = fit_free(args.step, args.series.split(",")) if args.cmd == "free" else fit(args.step, args.series, args.p, args.cut)
     print(json.dumps(res["diag"], ensure_ascii=False, indent=1))
     print(json.dumps(res["row"], ensure_ascii=False))
     return 0

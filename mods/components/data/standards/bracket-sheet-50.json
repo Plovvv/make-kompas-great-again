@@ -1,0 +1,56 @@
+{
+  "id": "bracket-sheet-50",
+  "category": "profiles",
+  "subcategory": "angles",
+  "number": "(серия 50)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Уголок крепёжный 50",
+  "aliases": [],
+  "kind_name": "Уголок крепёжный",
+  "full_name": "Уголок крепёжный для профиля (из листа)",
+  "section": "other",
+  "shape": "angle_bracket",
+  "variants": {
+    "label": "Покрытие",
+    "values": [
+      {
+        "name": "цинк",
+        "color": "#B9C0C8",
+        "specularity": 0.45,
+        "shininess": 0.4
+      },
+      {
+        "name": "чёрный",
+        "color": "#25272B",
+        "specularity": 0.3,
+        "shininess": 0.3
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "Сталь (оцинкованная)",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), карточка товара A606 (https://soberizavod.ru/catalog/uglovye_soediniteli_seriya_50/ugolok_50kh50l_a606/), чертёж PDF и STEP на странице товара (только числа, файлы производителя в проект не включены).",
+  "verified": false,
+  "notes": "Полки 46×46×5 мм, ширина 46 мм, по одному отверстию Ø8,2 на оси в 23 мм от угла, внутренний радиус изгиба 4 мм, углы полок R5 по чертежу и STEP. Шаг hp не используется (принят 2·h0 условно). Паз на чертеже не указан.",
+  "sizes": {
+    "50x50L": {
+      "w": 46,
+      "a": 46,
+      "b": 46,
+      "t": 5,
+      "ri": 4,
+      "hd": 8.2,
+      "h0": 23,
+      "hp": 46,
+      "nx": 1,
+      "na": 1,
+      "nb": 1,
+      "rc": 5
+    }
+  }
+}
