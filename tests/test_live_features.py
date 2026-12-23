@@ -56,6 +56,27 @@ class LiveFeatureTests(unittest.TestCase):
                              "grid": {"nx": 2, "ny": 1, "dx": 30, "dy": 10}, "countersink": {"diameter": 12}}],
                    BOX - 2 * (BORE + 2 * PI * (4 + 2 / 3) * 2))
 
+    def test_rib(self):
+        # XOZ: y эскиза это -Z; треугольное ребро 40×20, толщина 4, стоит на плите
+        rib = {"op": "rib", "plane": "XOZ", "thickness": 4, "points": [[-20, -10], [20, -10], [-20, -30]]}
+        self.check(PLATE + [rib], BOX + 0.5 * 40 * 20 * 4)
+        self.check(PLATE + [dict(rib, offset=10, thickness=2)], BOX + 0.5 * 40 * 20 * 2)
+
+    SHEET = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+
+    def test_sheet_body(self):
+        for extra in ({"radius": 3}, {"radius": 2}, {}, {"radius": 1}):
+            with self.subTest(extra=extra):
+                self.check([self.SHEET, dict({"op": "sheet", "sketch": "s", "thickness": 2}, **extra)], 80 * 60 * 2)
+
+    def test_sheet_bend(self):
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        for angle, up in ((90, "up"), (90, "down"), (45, "up"), (120, "up")):
+            bend = {"op": "sheet_bend", "edges": {"kind": "line", "at": {"x": 40}, "max": "z"}, "angle": angle,
+                    "length": 20, "radius": 3, "direction": up}
+            with self.subTest(angle=angle, direction=up):
+                self.check([self.SHEET, sheet, bend], 80 * 60 * 2 + 60 * (40 + math.radians(angle) * 8))
+
     def test_pattern_circular(self):
         self.check(PLATE + SIDE_HOLE + [{"op": "pattern_circular", "ops": ["h"], "count": 4}], BOX - 4 * BORE)
 

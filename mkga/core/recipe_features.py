@@ -12,7 +12,7 @@ from typing import Any, Mapping
 from . import recipe as R
 from .expr import RecipeError
 
-KINDS = ("hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft")
+KINDS = ("sheet_bend", "sheet", "rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft")
 MAX_INSTANCES = 200
 MAX_LOFT_SECTIONS = 20
 _AXIS_PAIR = ("max", "min")
@@ -86,6 +86,10 @@ def _rules() -> dict[str, Any]:
         "pattern_circular": {"count": ring, "angle": R._ANGLE},
         "pattern_linear": {"count": count, "step": R._EXPR, "count2": count, "step2": R._EXPR},
         "shell": {"thickness": R._POSITIVE},
+        "sheet_bend": {"angle": R._NumberRule(positive=True, maximum=180.0), "length": R._POSITIVE,
+                       "radius": R._NumberRule(minimum=0.0)},
+        "sheet": {"thickness": R._POSITIVE, "radius": R._POSITIVE},
+        "rib": {"thickness": R._POSITIVE, "offset": R._EXPR},
     }
 
 
@@ -93,6 +97,25 @@ def validate_op(op: Mapping[str, Any], where: str, declared: set[str], features:
     """Проверить операцию из `KINDS`; вернуть, на сколько выросло число тел."""
     kind = op["op"]
     rules = _rules()
+    if kind == "sheet_bend":
+        R._require_body(bodies, where, "сделать отгиб")
+        R._validate_selector(R._require_field(op, "edges", where), f"{where}: edges")
+        R._numbers(op, where, rules["sheet_bend"], required=("angle", "length"))
+        if "direction" in op:
+            _choice(op, "direction", where, ("up", "down"))
+        return 0
+    if kind == "sheet":
+        if bodies:
+            raise RecipeError(f"{where}: листовое тело строится первой операцией, тело уже есть")
+        R._check_sketch_ref(op, where, declared)
+        R._numbers(op, where, rules["sheet"], required=("thickness",))
+        return 1
+    if kind == "rib":
+        R._require_body(bodies, where, "добавить ребро")
+        _choice(op, "plane", where, R.PLANES)
+        R._numbers(op, where, rules["rib"], required=("thickness",))
+        _rib_points(op, where)
+        return 0
     if kind == "hole":
         R._require_body(bodies, where, "сделать отверстие")
         _choice(op, "plane", where, R.PLANES)
@@ -206,6 +229,23 @@ def evaluate_op(op: Mapping[str, Any], where: str, params: Mapping[str, float], 
             raise RecipeError(f"{where}: counterbore.depth должен быть меньше глубины отверстия")
         out["thread"] = bool(op.get("thread", False))
         return
+    if kind == "sheet_bend":
+        numbers = R._numbers(op, where, rules["sheet_bend"], params, required=("angle", "length"))
+        out["edges"] = R._evaluate_selector(op["edges"], f"{where}: edges", params)
+        out["angle"], out["length"], out["radius"] = numbers["angle"], numbers["length"], numbers.get("radius")
+        out["direction"] = op.get("direction", "up")
+        return
+    if kind == "sheet":
+        numbers = R._numbers(op, where, rules["sheet"], params, required=("thickness",))
+        out["sketch"], out["thickness"] = op["sketch"], numbers["thickness"]
+        out["radius"] = numbers.get("radius", numbers["thickness"])
+        return
+    if kind == "rib":
+        numbers = R._numbers(op, where, rules["rib"], params, required=("thickness",))
+        out["plane"], out["thickness"], out["offset"] = op["plane"], numbers["thickness"], numbers.get("offset", 0.0)
+        out["points"] = [[R._numeric(v, f"{where}: points", R._EXPR, params) for v in point]
+                         for point in _rib_points(op, where)]
+        return
     if kind == "sweep":
         out["sketch"], out["path"], out["cut"] = op["sketch"], op["path"], bool(op.get("cut", False))
         return
@@ -234,6 +274,19 @@ def evaluate_op(op: Mapping[str, Any], where: str, params: Mapping[str, float], 
         raise RecipeError(f"{where}: шаг массива не может быть нулевым")
     if not 2 <= total <= MAX_INSTANCES:
         raise RecipeError(f"{where}: экземпляров {total}, нужно от 2 до {MAX_INSTANCES}")
+
+
+def _rib_points(op: Mapping[str, Any], where: str) -> list:
+    points = R._require_field(op, "points", where)
+    if not isinstance(points, list) or not 3 <= len(points) <= 64:
+        raise RecipeError(f"{where}: points должен быть списком из 3-64 точек [[x, y], ...] контура ребра "
+                          f"(например, треугольник: основание на детали и скос)")
+    for number, point in enumerate(points, 1):
+        if not isinstance(point, (list, tuple)) or len(point) != 2:
+            raise RecipeError(f"{where}: points: точка {number} должна быть парой [x, y]")
+        for value in point:
+            R._numeric(value, f"{where}: points: точка {number}", R._EXPR)
+    return points
 
 
 def _positions(op: Mapping[str, Any], where: str, params: Mapping[str, float], rules) -> list[list[float]]:

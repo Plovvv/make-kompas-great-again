@@ -1,0 +1,11 @@
+test_rib (tests.test_live_features.LiveFeatureTests.test_rib) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.543s
+
+OK
+---
+кто возвращает ISheetMetalContainer: []
+кто возвращает ISheetMetalBodies: ['ISheetMetalContainer.SheetMetalBodies', 'ISheetMetalContainer.SheetMetalRuledShells', 'ISheetMetalContainer.SheetMetalLinearRuledShells']
+SheetMetalContainer атрибут не получен: <unknown>.SheetMetalContainer
+com_iface не получил контейнер: у интерфейса IPart7 нет члена SheetMetalContainer
