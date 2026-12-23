@@ -560,6 +560,7 @@ class AgentWindow(WindowBase):
         self.knowledge.add_to_menu(menu)
         menu.add_separator()
         menu.add_command(label="Сделать автоматизацию", command=self._automation_make)
+        from mkga import automations as automations_mod
         items = self._automations()
         refine = tk.Menu(menu, tearoff=0)
         merge = tk.Menu(menu, tearoff=0)
@@ -571,9 +572,20 @@ class AgentWindow(WindowBase):
                 if b.id != a.id:
                     sub.add_command(label=b.name, command=lambda a=a, b=b: self._automation_merge(a, b))
             merge.add_cascade(label=a.name, menu=sub)
+        back = tk.Menu(menu, tearoff=0)
+        for a in items:
+            old = automations_mod.list_versions(a)
+            if not old:
+                continue
+            sub = tk.Menu(back, tearoff=0)
+            for n in reversed(old):
+                sub.add_command(label=f"Версия {n}", command=lambda a=a, n=n: self._automation_restore(a, n))
+            back.add_cascade(label=a.name, menu=sub)
         menu.add_cascade(label="Доработать автоматизацию", menu=refine, state="normal" if items else "disabled")
         menu.add_cascade(label="Объединить автоматизации", menu=merge,
                          state="normal" if len(items) > 1 else "disabled")
+        menu.add_cascade(label="Вернуть прежнюю версию", menu=back,
+                         state="normal" if back.index("end") is not None else "disabled")
         try:
             x = self.plus_btn.winfo_rootx()
             y = self.plus_btn.winfo_rooty() + self.plus_btn.winfo_height()
@@ -608,6 +620,10 @@ class AgentWindow(WindowBase):
     def _automation_refine(self, auto) -> None:
         from mkga.ai import automation_prompts
         self._put_prompt(automation_prompts.refine_prompt(auto))
+
+    def _automation_restore(self, auto, number: int) -> None:
+        from mkga.ai import automation_prompts
+        self._put_prompt(automation_prompts.restore_prompt(auto, number))
 
     def _automation_merge(self, first, second) -> None:
         from mkga.ai import automation_prompts
