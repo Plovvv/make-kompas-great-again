@@ -1,0 +1,117 @@
+"""Проба окна «Не прочитан файл компонента» (ReadErrorDlg) с заменой через UI Automation (M01, 23.12.2026).
+
+Окно показывает КОМПАС при открытии сборки через os.startfile (как из Проводника): внутри главного окна, поэтому
+прежний наблюдатель, ждавший НОВОЕ окно верхнего уровня, его не видел.
+
+    python tools/probe_rename_dialog2.py cleanup <часть пути папки пробы>   # убрать висящее окно («Отменить») и закрыть документ
+    python tools/probe_rename_dialog2.py run                                # полный сценарий на новой сборке: две детали, переименована
+
+Только свои временные файлы. «Для всех» включается, чтобы проверить, спросит ли КОМПАС про второе вхождение.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+PS = ROOT / "tools" / "probe_rename_dlg.ps1"
+
+
+def watcher(pids, action, new_file="", seconds=60, must="mkga-probe-", for_all=False):
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS), "-Pids", ",".join(map(str, sorted(pids))),
+           "-Action", action, "-NewFile", str(new_file), "-Seconds", str(seconds), "-MustContain", must]
+    if for_all:
+        cmd.append("-ForAll")
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                            errors="replace", creationflags=0x08000000)
+
+
+def finish(proc, label):
+    try:
+        out, _ = proc.communicate(timeout=120)
+    except Exception:  # noqa: BLE001
+        proc.kill()
+        out, _ = proc.communicate()
+    for line in (out or "").splitlines():
+        print(f"{label} {line}", flush=True)
+
+
+def kompas_pids():
+    import probe_rename_dialog as d
+    return d.kompas_pids()
+
+
+def main() -> int:
+    from mkga.console import ensure_utf8_output
+    ensure_utf8_output()
+    import probe_rename_relink as relink
+    from mkga.core.api5 import document_path
+    from mkga.core.kompas import com_thread, connect
+    from mkga.core.safe_io import BackupStore
+    mode = sys.argv[1] if sys.argv[1:] else "run"
+    pids = kompas_pids()
+    print("процессы КОМПАС:", sorted(pids))
+    if mode == "cleanup":
+        part = sys.argv[2] if len(sys.argv) > 2 else "mkga-probe-uia"
+        finish(watcher(pids, "cancel", seconds=15, must=part), "UIA")
+        with com_thread():
+            k = connect()
+            for i in range(k.app7.Documents.Count - 1, -1, -1):
+                d = k.app7.Documents.Item(i)
+                p = document_path(d)
+                print("документ:", p)
+                if p is not None and part in str(p):
+                    d.Close(0)
+                    print("закрыт без сохранения")
+            print("документов:", k.app7.Documents.Count)
+        return 0
+    with com_thread():
+        k = connect()
+        before = k.app7.Documents.Count
+        with tempfile.TemporaryDirectory(prefix="mkga-probe-dlg-", ignore_cleanup_errors=True) as tmp:
+            folder = Path(tmp)
+            store = BackupStore(folder / "backups", trash=lambda p: p.unlink())
+            cyl, twin, asm = relink.build_sample(k, folder, store, twice=True)
+            state = relink.read_state(k, asm)
+            print("ДО:", state)
+            twin.unlink()
+            cyl.rename(folder / "tmp-rename.m3d")
+            (folder / "tmp-rename.m3d").rename(twin)         # на диске деталь только под новым именем
+            proc = watcher(pids, "replace", twin, seconds=75, for_all=True)
+            time.sleep(1.5)
+            count0 = k.app7.Documents.Count
+            os.startfile(str(asm))                            # как из Проводника
+            doc = None
+            for _ in range(120):
+                time.sleep(0.5)
+                if k.app7.Documents.Count > count0:
+                    doc = k.app7.Documents.Item(k.app7.Documents.Count - 1)
+                    break
+            finish(proc, "UIA")
+            print("процессы КОМПАС после:", sorted(kompas_pids()))
+            if doc is None:
+                print("ИТОГ ОШИБКА: документ не открылся")
+                return 1
+            top = doc.TopPart
+            names = [Path(str(top.Parts.Part(i).FileName)).name for i in range(top.Parts.Count)]
+            print("ссылки в открытой сборке:", names, "масса", top.Mass, "Changed", doc.Changed, "сопряжений", top.MateConstraints.Count)
+            with store.begin("probe-dlg", "сохранение") as session:
+                k.save_as(session, doc, asm)
+            doc.Close(0)
+            after = relink.read_state(k, asm)
+            print("ПОСЛЕ повторного открытия:", after)
+            want = {**state, "comps": [{**c, "file": twin.name if c["file"] == cyl.name else c["file"]} for c in state["comps"]]}
+            print("ИТОГ", "ОК" if after == want else "ОШИБКА", f"ждали {want}")
+        print("документов до и после:", before, k.app7.Documents.Count)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
