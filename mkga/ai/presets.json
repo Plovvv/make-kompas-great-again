@@ -3,6 +3,7 @@
  "presets": [
   {
    "id": "anthropic",
+   "effort": {"param": "output_config", "levels": ["low", "medium", "high"], "models": ["claude-opus", "claude-sonnet"]},
    "title": "Claude (Anthropic)",
    "kind": "anthropic",
    "base_url": "https://api.anthropic.com",
@@ -23,6 +24,7 @@
   },
   {
    "id": "openai",
+   "effort": {"param": "reasoning_effort", "levels": ["low", "medium", "high"]},
    "title": "OpenAI",
    "kind": "openai_compatible",
    "base_url": "https://api.openai.com/v1",
@@ -106,6 +108,7 @@
   },
   {
    "id": "openrouter",
+   "effort": {"param": "reasoning", "levels": ["low", "medium", "high"]},
    "title": "OpenRouter",
    "kind": "openai_compatible",
    "base_url": "https://openrouter.ai/api/v1",
@@ -122,6 +125,7 @@
   },
   {
    "id": "ollama-cloud",
+   "effort": {"param": "reasoning_effort", "levels": ["low", "medium", "high"]},
    "title": "Ollama Cloud (по ключу)",
    "kind": "openai_compatible",
    "base_url": "https://ollama.com/v1",
@@ -138,6 +142,7 @@
   },
   {
    "id": "ollama",
+   "effort": {"param": "reasoning_effort", "levels": ["low", "medium", "high"]},
    "title": "Ollama",
    "kind": "openai_compatible",
    "base_url": "http://localhost:11434/v1",

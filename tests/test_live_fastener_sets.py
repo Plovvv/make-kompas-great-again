@@ -132,6 +132,39 @@ class LiveFastenerSetTests(unittest.TestCase):
             doc.Close(0)
 
 
+    def test_nut_on_the_bottom_face_of_the_plate(self):
+        """Две грани пакета (23.12.2026, проверен на v25 23.12.2026): верх набора (шайба, винт) на верхней грани плиты 10 мм,
+        гайка на нижней: её положение не зависит от толщины, расстояние до верха в сопряжении не задаётся."""
+        from mkga.core import com_iface, selection
+        from mkga.core import constants as C
+        from mkga.core.assembly import _axes, _origin, _rebuild
+        from mkga_components import place, sets
+        std_set = sets.FastenerSet("гайка снизу", (sets.FastenerItem("din-934", "M6", None, 7.0),
+                                                   sets.FastenerItem("din-125-a", "M6"),
+                                                   sets.FastenerItem("din-912", "M6", 25.0)), seat=1)
+        nut_m = self.catalog.standards["din-934"].dims("M6")["m"]
+        doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
+        try:
+            top = doc.TopPart
+            plate = top.Parts.AddFromFile(str(self.plate_path), True, False)
+            plate.Fixed = True
+            faces = list(com_iface.get(plate, "IFeature7", "ModelObjects", C.o3d_face))
+            info = [(f, selection.describe(f, top)) for f in faces]
+            hole = next(f for f, d in info if d.get("surface") == "cylinder")
+            topf = next(f for f, d in info if d.get("surface") == "plane" and d["normal"][2] > 0.5)
+            botf = next(f for f, d in info if d.get("surface") == "plane" and d["normal"][2] < -0.5)
+            folder = self.tmp / "parts-nut-bottom"      # своя папка: тест двух отверстий считает файлы в self.parts
+            folder.mkdir(exist_ok=True)
+            comps = place.place_set(self.k, self.ctx.session, self.catalog.standards, doc, folder, std_set,
+                                    hole, topf, botf)
+            _rebuild(top)
+            washer, screw, nut = comps
+            self.assertAlmostEqual(_origin(washer)[2], 10.0 + 1.6, places=4)
+            self.assertAlmostEqual(_origin(nut)[2], 0.0 - nut_m / 2.0, places=4)    # гайка прижата к низу плиты
+            self.assertAlmostEqual(_axes(nut)[1][2], -1.0, places=6)
+        finally:
+            doc.Close(0)
+
     def test_nyloc_nut_under_the_wall_is_flipped(self):
         """Самоконтрящаяся гайка DIN 985 под плитой 10 мм встаёт шестигранником к плите, буртиком вниз (18.12.2026);
         сопряжения держат её перевёрнутой и после перестроения."""

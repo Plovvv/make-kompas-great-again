@@ -29,12 +29,21 @@ def _code_block(auto: Automation) -> str:
 
 
 def refine_prompt(auto: Automation) -> str:
-    return (f"Доработай автоматизацию «{auto.name}» (id {auto.id}). Что изменить: \n\n"
-            f"Сохрани под тем же именем с replace=true. {_RULES}\n\nТекущий код:\n{_code_block(auto)}")
+    return (f"Доработай автоматизацию «{auto.name}» (id {auto.id}, версия {auto.version}). Что изменить: \n\n"
+            f"Сначала возьми код и поля инструментом automation_get. Сохрани под тем же id с replace=true: "
+            f"получится новая версия, прежняя останется, её можно вернуть (automation_restore). {_RULES}\n\n"
+            f"Текущий код:\n{_code_block(auto)}")
 
 
 def merge_prompt(first: Automation, second: Automation) -> str:
     return (f"Объедини две автоматизации в одну новую: «{first.name}» (id {first.id}) и «{second.name}» "
             f"(id {second.id}). Как их склеить (порядок, общие поля ввода): \n\n"
-            f"Старые автоматизации не заменяй, сохрани новую под новым именем. {_RULES}\n\n"
+            f"Если достаточно выполнить их подряд, вызови automation_merge (ids в нужном порядке, общие поля "
+            f"введутся один раз, при сбое записанное откатится). Если шаги надо связать данными, напиши код сам "
+            f"и сохрани через automation_save под новым именем. Старые автоматизации не заменяй. {_RULES}\n\n"
             f"Код «{first.name}»:\n{_code_block(first)}\n\nКод «{second.name}»:\n{_code_block(second)}")
+
+
+def restore_prompt(auto: Automation, number: int) -> str:
+    return (f"Верни автоматизацию «{auto.name}» (id {auto.id}) к версии {number}: сначала покажи различия "
+            f"(automation_get с version={number}), затем вызови automation_restore.")

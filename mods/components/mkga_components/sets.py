@@ -271,6 +271,41 @@ def offsets(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> lis
     return out
 
 
+def split_for_planes(fastener_set: FastenerSet) -> tuple[FastenerSet, FastenerSet]:
+    """Набор для двух граней: (верх, низ). Верх это деталь `seat` и всё выше, ложится на верхнюю грань.
+
+    Низ это детали ниже `seat`, в обратном порядке (ближняя к стенке первой): они ложатся на нижнюю грань и
+    растут от неё наружу. Зазор детали, стоявшей прямо под `seat`, не нужен: расстояние задаёт сама пара граней;
+    зазоры между деталями низа остаются теми же."""
+    seat = fastener_set.seat
+    if seat <= 0:
+        raise SetError("в наборе нет деталей под плоскостью: нижняя грань не нужна (деталь на плоскости должна "
+                       "стоять не первой)")
+    upper = FastenerSet(fastener_set.name, fastener_set.items[seat:], 0)
+    below = list(reversed(fastener_set.items[:seat]))
+    lower_items = []
+    for k, item in enumerate(below):
+        gap = fastener_set.items[seat - 2 - k].gap if k + 1 < len(below) else 0.0
+        lower_items.append(replace(item, gap=gap))
+    return upper, FastenerSet(fastener_set.name, tuple(lower_items), 0)
+
+
+def screw_warning_planes(standards: Mapping[str, Standard], fastener_set: FastenerSet, thickness: float) -> str:
+    """Подсказка для набора на двух гранях: винт не доходит до низа нижней детали (пакет `thickness` мм) или пусто."""
+    upper, lower = split_for_planes(fastener_set)
+    resolved = resolve(standards, upper)
+    pos = positions(standards, upper)
+    low = positions(standards, lower)
+    lowest = -float(thickness) - max(t for _b, t in low)
+    for i, (std, _size, _dims, length) in enumerate(resolved):
+        if is_screw(std) and length:
+            end = pos[i][0] - float(length)
+            if end > lowest + 1e-9:
+                return (f"Винт короткий: его конец на {fmt_number(round(end - lowest, 2))} мм выше низа "
+                        f"нижней детали; возьмите длиннее.")
+    return ""
+
+
 def screw_warning(standards: Mapping[str, Standard], fastener_set: FastenerSet) -> str:
     """Подсказка, если винт не доходит до нижней детали набора (гайки под плоскостью) или пусто."""
     resolved = resolve(standards, fastener_set)

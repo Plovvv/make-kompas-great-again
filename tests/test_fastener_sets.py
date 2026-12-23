@@ -361,6 +361,80 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(last.ConstraintType, _mate_constant(self.kompas, "mc_Distance"))
         self.assertEqual(last.ParamValue, 0.0)
 
+    def _two_plane_set(self, nut="din-934"):
+        from mkga_components import sets
+        return sets.FastenerSet("пакет", (sets.FastenerItem(nut, "M6", None, 7.0),
+                                          sets.FastenerItem("din-125-a", "M6"),
+                                          sets.FastenerItem("din-912", "M6", 25.0)), seat=1)
+
+    def _bottom_plane(self, z=0.0):
+        from mkga.core.fake import FakeSelectedFace
+        return FakeSelectedFace("plane", point=(0.0, 0.0, z), normal=(0.0, 0.0, -1.0))
+
+    def test_split_for_planes_reverses_the_part_under_the_seat(self):
+        from mkga_components import sets
+        fs = sets.FastenerSet("п", (sets.FastenerItem("din-934", "M6", None, 2.0),
+                                    sets.FastenerItem("din-125-a", "M6", None, 3.0),
+                                    sets.FastenerItem("din-127-b", "M6", None, 4.0),
+                                    sets.FastenerItem("din-912", "M6", 25.0)), seat=2)
+        upper, lower = sets.split_for_planes(fs)
+        self.assertEqual([i.standard for i in upper.items], ["din-127-b", "din-912"])
+        self.assertEqual([i.standard for i in lower.items], ["din-125-a", "din-934"])   # от грани наружу
+        self.assertEqual([i.gap for i in lower.items], [2.0, 0.0])    # зазор между шайбой и гайкой остался
+        with self.assertRaises(sets.SetError):
+            sets.split_for_planes(sets.FastenerSet("п", fs.items, seat=0))
+
+    def test_two_planes_put_the_nut_on_the_bottom_face_not_on_a_distance(self):
+        from mkga_components import place
+        std_set = self._two_plane_set()
+        nut_m = self.c.standards["din-934"].dims("M6")["m"]
+        for thickness in (10.0, 14.0):          # гайка остаётся на нижней грани при любой толщине пакета
+            comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,
+                                    self.hole(), self.plane(), self._bottom_plane(10.0 - thickness))
+            nut, washer, screw = comps[2], comps[0], comps[1]       # сначала верх (шайба, винт), затем низ (гайка)
+            self.assertAlmostEqual(washer.placement.origin[2], 11.6)     # верх набора как раньше
+            self.assertAlmostEqual(nut.placement.origin[2], 10.0 - thickness - nut_m / 2.0)
+            self.assertEqual([round(v, 6) for v in nut.placement.axes[1]], [0.0, 0.0, -1.0])   # ось по нормали нижней грани
+            place.undo_last(self.doc, comps)
+            self.assertEqual(self.doc.TopPart.Parts.Count, 0)
+
+    def test_two_planes_swap_puts_the_top_of_the_set_on_the_other_face(self):
+        from mkga_components import place
+        comps = place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder,
+                                self._two_plane_set(), self.hole(), self.plane(), self._bottom_plane(0.0), swap=True)
+        # верх набора теперь на грани z = 0 (нормаль -z), гайка на грани z = 10 (нормаль +z)
+        self.assertAlmostEqual(comps[0].placement.origin[2], -1.6)
+        self.assertEqual([round(v, 6) for v in comps[0].placement.axes[1]], [0.0, 0.0, -1.0])
+        self.assertGreater(comps[2].placement.origin[2], 10.0)
+
+    def test_two_planes_that_do_not_form_a_plate_are_refused(self):
+        from mkga.core.fake import FakeSelectedFace
+        from mkga_components import place
+        std_set = self._two_plane_set()
+        same_way = FakeSelectedFace("plane", point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0))
+        facing = FakeSelectedFace("plane", point=(0.0, 0.0, 20.0), normal=(0.0, 0.0, -1.0))    # смотрит на верхнюю
+        for bad in (same_way, facing):
+            with self.assertRaises(place.PlaceError):
+                place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,
+                                self.hole(), self.plane(), bad)
+        self.assertEqual(self.doc.TopPart.Parts.Count, 0)
+
+    def test_two_planes_need_parts_under_the_seat(self):
+        from mkga_components import place, sets
+        std_set = sets.default_sets()[0]        # деталь на плоскости первая
+        with self.assertRaises(sets.SetError):
+            place.place_set(self.kompas, self.ctx.session, self.c.standards, self.doc, self.folder, std_set,
+                            self.hole(), self.plane(), self._bottom_plane())
+
+    def test_two_planes_warn_when_the_screw_is_too_short(self):
+        from mkga_components import place, sets
+        std_set = self._two_plane_set()
+        # пакет 10 мм: винт 25 мм доходит до низа гайки; пакет 30 мм: нет
+        ok = place.two_plane_warning(self.c.standards, self.doc, std_set, self.plane(), self._bottom_plane(0.0))
+        short = place.two_plane_warning(self.c.standards, self.doc, std_set, self.plane(), self._bottom_plane(-20.0))
+        self.assertEqual(ok, "")
+        self.assertIn("Винт короткий", short)
+
     def test_nyloc_nut_under_the_wall_is_flipped(self):
         # замечание владельца 18.12.2026: самоконтрящаяся гайка под стенкой стояла буртиком к стенке
         from mkga_components import place, sets

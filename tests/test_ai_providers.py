@@ -496,6 +496,40 @@ class ProviderClientTests(unittest.TestCase):
         self.assertEqual(ctx.exception.kind, "bad_request")
         self.assertIn("Unknown model: foo", str(ctx.exception))
 
+    # ------------------------------------------------------------------ глубина размышлений (A38)
+
+    OK_JSON = {"choices": [{"message": {"role": "assistant", "content": "ок"}, "finish_reason": "stop"}],
+               "usage": {"prompt_tokens": 1, "completion_tokens": 2}}
+
+    def test_effort_sent_only_for_presets_that_take_it(self):
+        self.script(json_step(self.OK_JSON), json_step(self.OK_JSON))
+        client = make_client(self.provider(preset="openai"), "sk-test")
+        client.effort = "high"
+        client.chat([self.user()], system="", tools=[])
+        self.assertEqual(self.last_body()["reasoning_effort"], "high")
+        other = make_client(self.provider(preset="deepseek"), "sk-test")
+        other.effort = "high"
+        other.chat([self.user()], system="", tools=[])
+        self.assertNotIn("reasoning_effort", self.last_body())
+
+    def test_effort_for_anthropic_only_on_listed_models(self):
+        from mkga.ai.providers import effort_spec
+        provider = self.provider(kind="anthropic", preset="anthropic")
+        self.assertIsNotNone(effort_spec(provider, "claude-sonnet-5-5"))
+        self.assertIsNone(effort_spec(provider, "claude-haiku-5-5"))
+        self.assertIsNone(effort_spec(self.provider(preset="gemini"), "gemini-x"))
+
+    def test_effort_rejected_by_server_is_dropped_and_retried(self):
+        self.script(json_step({"error": {"message": "Unsupported parameter: reasoning_effort"}}, status=400),
+                    json_step(self.OK_JSON))
+        client = make_client(self.provider(preset="openai"), "sk-test")
+        client.effort = "low"
+        reply = client.chat([self.user()], system="", tools=[])
+        self.assertEqual(reply.text, "ок")
+        self.assertEqual(len(self.requests()), 2)
+        self.assertNotIn("reasoning_effort", self.last_body())
+        self.assertEqual(client.effort, "")
+
     def test_retry_once_on_connection_reset(self):
         self.script({"abort": True}, json_step({
             "choices": [{"message": {"role": "assistant", "content": "ок"},

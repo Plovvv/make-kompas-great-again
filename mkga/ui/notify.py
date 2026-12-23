@@ -25,6 +25,8 @@ import sys
 import threading
 from ctypes import wintypes
 
+from . import app_identity, mod_icon
+
 __all__ = [
     "Notifier",
     "FLASHWINFO",
@@ -51,6 +53,8 @@ NIF_ICON = 0x00000002
 NIF_TIP = 0x00000004
 NIF_INFO = 0x00000010
 NIIF_INFO = 0x00000001
+NIIF_USER = 0x00000004
+NIIF_LARGE_ICON = 0x00000020
 NIIF_NOSOUND = 0x00000010
 NIN_BALLOONUSERCLICK = 0x00000405
 
@@ -285,7 +289,10 @@ class Notifier:
     #: классовый вариант тестового хука (удобно в тестах: Notifier.test_hook = ...)
     test_hook = None
 
-    def __init__(self, root, *, sound: bool = False, on_notify=None):
+    def __init__(self, root, *, sound: bool = False, on_notify=None,
+                 identity: app_identity.AppIdentity | None = None):
+        # identity: имя и значок мода в уведомлении; без него Windows подписывает его именем exe
+        self.identity = identity
         self.root = root
         self.sound = bool(sound)
         self.on_notify = on_notify
@@ -305,13 +312,16 @@ class Notifier:
         self._on_click = None
         self._wndproc = None
         self._hicon = 0
+        self._mod_icon_ok = False
         self._frame_hwnd_cache = 0
 
         if not IS_WINDOWS:
             return
         try:
             self._win32 = _Win32()
-            self._hicon = self._win32.load_info_icon()
+            mod_hicon = self._mod_hicon()
+            self._mod_icon_ok = bool(mod_hicon)
+            self._hicon = mod_hicon or self._win32.load_info_icon()
             if root is not None:
                 root.bind("<FocusIn>", self._on_focus_in, add="+")
                 root.bind("<Destroy>", self._on_destroy, add="+")
@@ -428,6 +438,22 @@ class Notifier:
 
     # ------------------------------------------------------------------ внутреннее
 
+    def _mod_hicon(self) -> int:
+        """HICON значка мода для области уведомлений; 0, если значка нет или Windows его не взяла."""
+        if self.identity is None:
+            return 0
+        try:
+            data = mod_icon.png_bytes(self.identity.icon, 32)
+            create = self._win32.user32.CreateIconFromResourceEx
+            create.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD,
+                               ctypes.c_int, ctypes.c_int, wintypes.UINT]
+            create.restype = HICON
+            buf = ctypes.create_string_buffer(data, len(data))
+            return int(create(buf, len(data), True, 0x00030000, 32, 32, 0) or 0)
+        except Exception as exc:  # noqa: BLE001 - останется стандартный значок
+            self.problems.append(f"значок мода для уведомлений не создан: {exc}")
+            return 0
+
     def _icon_data(self) -> NOTIFYICONDATAW:
         data = NOTIFYICONDATAW()
         data.cbSize = ctypes.sizeof(data)
@@ -441,10 +467,16 @@ class Notifier:
         data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO
         data.uCallbackMessage = self._callback_message
         data.hIcon = self._hicon
-        data.szTip = "ИИ-агент MKGA"
+        data.szTip = f"{self.identity.name} MKGA" if self.identity else "MKGA"
         data.szInfo = text[:255]
         data.szInfoTitle = title[:63]
-        data.dwInfoFlags = NIIF_INFO | (0 if self.sound else NIIF_NOSOUND)
+        if self._mod_icon_ok:
+            # Большой значок в теле уведомления: значок мода вместо синей «i».
+            data.hBalloonIcon = self._hicon
+            kind = NIIF_USER | NIIF_LARGE_ICON
+        else:
+            kind = NIIF_INFO
+        data.dwInfoFlags = kind | (0 if self.sound else NIIF_NOSOUND)
         shell = self._win32.shell32
         with self._lock:
             if not self._icon_added:
@@ -535,6 +567,12 @@ class Notifier:
             )
             if not hwnd:
                 raise OSError(f"CreateWindowExW: код {ctypes.get_last_error()}")
+            if self.identity is not None:
+                # до первого значка: регистрация имени и значка, затем идентификатор этому окну (вкладка хаба)
+                for problem in (app_identity.register(self.identity),
+                                app_identity.set_window_app_id(int(hwnd), self.identity.app_id)):
+                    if problem:
+                        self.problems.append(problem)
             self._hwnd = int(hwnd)
         except Exception as exc:  # noqa: BLE001 - ошибка уйдёт в problems
             self._thread_error = exc

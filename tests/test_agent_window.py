@@ -196,7 +196,10 @@ class AgentWindowTests(unittest.TestCase):
         window._apply_layout(window.theme.px(1300))
         window.root.update_idletasks()
         self.assertTrue(bool(window.sidebar.winfo_ismapped()), "боковая панель не показана")
-        self.assertTrue(bool(window.info.winfo_ismapped()), "панель расхода не показана")
+        # «Расход» больше не отдельная колонка: строка в шапке, подробности по нажатию (A38)
+        self.assertFalse(bool(window.info.winfo_ismapped()))
+        window.root.update()
+        self.assertEqual(window.usage_label.winfo_manager(), "grid", "расход в шапке не показан")
 
     def test_resizable_panes(self) -> None:
         """T16: блоки окна в Split — границы двигаются, минимумы держатся, положение сохраняется."""

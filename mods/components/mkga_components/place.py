@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from mkga.core import com_iface, fasten
+from mkga.core import com_iface, fasten, selection
 
 from . import sets
 from .builder import Request, create_part, plan
@@ -44,26 +44,57 @@ def _folder(folder) -> Path:
 
 
 def place_set(kompas, session, standards: Mapping[str, Standard], doc, folder, fastener_set,
-              hole_raw, plane_raw):
+              hole_raw, plane_raw, plane_low_raw=None, swap: bool = False):
     """Создать детали набора и поставить их в одно отверстие; возвращает вставленные компоненты (по порядку).
 
     `kompas` это подключённый КОМПАС (`ctx.kompas()`), `session` — фабрика сессий отката (`ctx.session`),
     `doc` — открытая сборка, `folder` — папка для файлов деталей, `hole_raw`/`plane_raw` — грани КОМПАС из
     `selection.selected_raw(doc)`.
-    """
+
+    `plane_low_raw` (необязательно): вторая опорная грань пакета с другой стороны. Тогда деталь `seat` и всё выше
+    ложатся на одну из двух граней (верхней считается грань с нормалью вдоль +Y, `swap` меняет их местами), а детали
+    ниже `seat` ставятся на другую грань, от неё наружу, без расстояния до первой: при смене толщины пакета они
+    остаются на своей грани."""
     folder = _folder(folder)
-    resolved = sets.resolve(standards, fastener_set)
-    cumulative = sets.offsets(standards, fastener_set)      # начало каждой детали над плоскостью (зазоры, деталь на плоскости)
-    flipped = sets.flips(standards, fastener_set)            # самоконтрящаяся гайка под стенкой: буртиком от неё
-    build_ctx = _BuildContext(kompas, session)
     components: list = []
     try:
-        _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolved, cumulative, build_ctx,
-                     components, flipped)
+        if plane_low_raw is None:
+            _place_group(kompas, session, standards, doc, folder, fastener_set, hole_raw, plane_raw, components)
+        else:
+            upper_raw, lower_raw, _thickness = two_planes(doc, plane_raw, plane_low_raw, swap)
+            upper, lower = sets.split_for_planes(fastener_set)
+            _place_group(kompas, session, standards, doc, folder, upper, hole_raw, upper_raw, components)
+            _place_group(kompas, session, standards, doc, folder, lower, hole_raw, lower_raw, components)
     except BaseException:
         _remove_quietly(components)     # набор целиком или никак: уже поставленные детали убираются
         raise
     return components
+
+
+def two_planes(doc, plane_a_raw, plane_b_raw, swap: bool = False):
+    """(верхняя грань, нижняя грань, толщина пакета, мм) из двух выделенных граней КОМПАС."""
+    top = doc.TopPart
+    da, db = selection.describe(plane_a_raw, top), selection.describe(plane_b_raw, top)
+    try:
+        upper, thickness = fasten.order_planes(da, db, swap)
+    except fasten.FastenError as e:
+        raise PlaceError(str(e)) from e
+    return (plane_a_raw, plane_b_raw, thickness) if upper == 0 else (plane_b_raw, plane_a_raw, thickness)
+
+
+def two_plane_warning(standards, doc, fastener_set, plane_a_raw, plane_b_raw, swap: bool = False) -> str:
+    """Предупреждение «винт короткий» для набора на двух гранях (пусто, если винт доходит)."""
+    _up, _low, thickness = two_planes(doc, plane_a_raw, plane_b_raw, swap)
+    return sets.screw_warning_planes(standards, fastener_set, thickness)
+
+
+def _place_group(kompas, session, standards, doc, folder, fastener_set, hole_raw, plane_raw, components) -> None:
+    resolved = sets.resolve(standards, fastener_set)
+    cumulative = sets.offsets(standards, fastener_set)      # начало каждой детали над плоскостью (зазоры, деталь на плоскости)
+    flipped = sets.flips(standards, fastener_set)            # самоконтрящаяся гайка под стенкой: буртиком от неё
+    build_ctx = _BuildContext(kompas, session)
+    _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolved, cumulative, build_ctx,
+                 components, flipped)
 
 
 def _remove_quietly(components) -> None:
@@ -88,12 +119,14 @@ def _place_items(kompas, doc, folder, fastener_set, hole_raw, plane_raw, resolve
 
 
 def place_many(kompas, session, standards: Mapping[str, Standard], doc, folder, fastener_set,
-               holes, plane):
-    """Один набор в каждое отверстие на одной плоскости; возвращает все вставленные компоненты."""
+               holes, plane, plane_low=None, swap: bool = False):
+    """Один набор в каждое отверстие на одной плоскости (или на двух гранях пакета, см. `place_set`);
+    возвращает все вставленные компоненты."""
     components: list = []
     try:
         for hole in holes:
-            components.extend(place_set(kompas, session, standards, doc, folder, fastener_set, hole, plane))
+            components.extend(place_set(kompas, session, standards, doc, folder, fastener_set, hole, plane,
+                                        plane_low, swap))
     except BaseException:
         _remove_quietly(components)     # при ошибке в любом отверстии сборка остаётся как была
         raise

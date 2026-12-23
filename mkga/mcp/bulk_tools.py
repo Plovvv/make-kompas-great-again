@@ -116,30 +116,7 @@ def _material_args(arguments: dict) -> tuple[str, float]:
 
 def _build(env: ToolEnv, kompas, chosen: list[bulk.PartInfo], material: str, density: float):
     """Правка на копиях: [(информация, готовые байты, отчёт)] и список пропущенных деталей."""
-    work = _temp_dir(env)
-    done, skipped = [], []
-    try:
-        store = BackupStore(work / "backups")      # служебное хранилище во временной папке
-        session = store.begin("mcp", "Предпросмотр материала (MCP)")
-        for number, info in enumerate(chosen):
-            if info.mass_g is not None and info.material == material and \
-                    info.density_g_cm3 is not None and abs(info.density_g_cm3 - density) < 1e-9:
-                skipped.append(f"{info.path.name}: материал уже такой")
-                continue
-            if inspect3d.is_open(kompas, info.path):
-                skipped.append(f"{info.path.name}: открыта в КОМПАС, закройте её")
-                continue
-            source = work / f"{number}-in" / info.path.name
-            result = work / f"{number}-out" / info.path.name
-            source.parent.mkdir()
-            result.parent.mkdir()
-            shutil.copy2(info.path, source)
-            report = bulk.set_material_copy(kompas, session, source, result, material, density)
-            done.append((info, result.read_bytes(), report, info.path.stat()))
-        session.commit()
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-    return done, skipped
+    return bulk.build_material_copies(kompas, _temp_dir(env), chosen, material, density)
 
 
 def _material_lines(path: Path, material: str, density: float, done, skipped) -> list[str]:
