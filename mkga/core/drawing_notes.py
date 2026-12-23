@@ -15,7 +15,8 @@ from .drawing_layout import LayoutError
 GENERAL_TOLERANCES = "Неуказанные предельные отклонения размеров H14, h14, ±IT14/2."
 THROUGH_HOLES = "Все отверстия являются сквозными и определяются толщиной материала."
 REFERENCE_SIZES = "*Размеры для справок."
-KEYS = {"reference_sizes", "general_tolerances", "fillet_radius", "through_holes", "bend_radius"}
+KEYS = {"reference_sizes", "general_tolerances", "fillet_radius", "through_holes", "bend_radius", "bend_angle",
+        "bend_angle_tolerance"}
 MAX_RADIUS = 200.0
 
 # заглушки, которые нельзя отдавать как требование: «ТТ на листах…», «заполнить», «TODO»
@@ -44,6 +45,16 @@ def check_notes(raw) -> dict:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= MAX_RADIUS:
                 raise LayoutError(f"notes.{key}: число от 0 до {MAX_RADIUS:g} мм")
             out[key] = float(value)
+    for key, top in (("bend_angle", 180.0), ("bend_angle_tolerance", 10.0)):
+        if key in raw:
+            value = raw[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= top:
+                raise LayoutError(f"notes.{key}: число от 0 до {top:g} градусов")
+            out[key] = float(value)
+    if ("bend_angle" in out or "bend_angle_tolerance" in out) and "bend_radius" not in out:
+        raise LayoutError("notes: угол и допуск гибки задаются вместе с bend_radius")
+    if "bend_angle_tolerance" in out and "bend_angle" not in out:
+        raise LayoutError("notes.bend_angle_tolerance: нужен ещё и bend_angle")
     return out
 
 
@@ -59,7 +70,12 @@ def compose(notes: Mapping) -> list[str]:
     if notes.get("through_holes"):
         lines.append(THROUGH_HOLES)
     if "bend_radius" in notes:
-        lines.append(f"Радиусы гибки всех сгибов {_number(notes['bend_radius'])} мм, углы 90°±1°.")
+        text = f"Радиусы гибки всех сгибов {_number(notes['bend_radius'])} мм"
+        if "bend_angle" in notes:               # угол и допуск только те, что назвал человек
+            text += f", углы {_number(notes['bend_angle'])}°"
+            if "bend_angle_tolerance" in notes:
+                text += f"±{_number(notes['bend_angle_tolerance'])}°"
+        lines.append(text + ".")
     return lines
 
 
