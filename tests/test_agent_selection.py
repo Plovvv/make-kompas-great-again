@@ -140,7 +140,7 @@ class AgentSelectionTests(unittest.TestCase):
         self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде",
                                        "Новая папка знаний…", "Знания",
                                        "Сделать автоматизацию", "Доработать автоматизацию",
-                                       "Объединить автоматизации"])
+                                       "Объединить автоматизации", "Вернуть прежнюю версию"])
         self.assertEqual(menu.commands[1], window._append_selection)
 
     def test_automation_make_fills_input(self) -> None:

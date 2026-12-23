@@ -19,7 +19,8 @@ __all__ = ["find_saved", "load_saved", "background_steps", "submit_background"]
 
 def _kind(tool_name: Any) -> bool:
     name = str(tool_name or "").strip()
-    return name.rsplit("__", 1)[-1].rsplit(".", 1)[-1].rsplit(":", 1)[-1] == "automation_save"
+    short = name.rsplit("__", 1)[-1].rsplit(".", 1)[-1].rsplit(":", 1)[-1]
+    return short in ("automation_save", "automation_merge", "automation_restore")
 
 
 def find_saved(tool_name: str, result: Any) -> str | None:
