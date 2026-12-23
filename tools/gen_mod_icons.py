@@ -124,8 +124,22 @@ def draw_materials(size: int = SIZE) -> raster.Image:
     return img
 
 
+def draw_export(size: int = SIZE) -> raster.Image:
+    """«Экспорт сборки»: стрелка вверх из открытого лотка."""
+    color = "#C2410C"
+    img = _base(size, color)
+    s = size
+    img.fill_sdf(polygon_sdf(_pts(s, [(0.50, 0.14), (0.72, 0.38), (0.28, 0.38)])), WHITE)
+    img.rrect(0.44 * s, 0.34 * s, 0.12 * s, 0.30 * s, 0.02 * s, WHITE)
+    for x in (0.18, 0.74):
+        img.rrect(x * s, 0.56 * s, 0.08 * s, 0.28 * s, 0.03 * s, WHITE)
+    img.rrect(0.18 * s, 0.76 * s, 0.64 * s, 0.08 * s, 0.03 * s, WHITE)
+    return img
+
+
 ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom,
-         "automations": draw_automations, "materials": draw_materials}
+         "automations": draw_automations, "materials": draw_materials,
+         "export": draw_export}
 
 
 def icon_path(mod_id: str) -> Path:
