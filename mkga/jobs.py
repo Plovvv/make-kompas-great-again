@@ -311,7 +311,10 @@ def run_job(store: JobStore, job_id: str, runner: StepRunner, undo: Callable[[st
         first = (result.summary or "").strip().splitlines()[:1]
         store.log(job.id, ("Готово: " if result.ok else "Ошибка: ") + (first[0] if first else ""))
         if not result.ok:
-            job.status, job.error = FAILED, result.summary
+            if cancelled():                     # шаг оборвался из-за отмены (пакетный шаг сам смотрит «Отмена»)
+                job.status = CANCELLED
+            else:
+                job.status, job.error = FAILED, result.summary
             break
     else:
         job.status = DONE

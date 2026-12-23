@@ -57,7 +57,7 @@ class _Built:
     image: bytes              # PNG листа или пусто
 
 
-def _build(env: ToolEnv, kompas, path: Path, arguments: dict) -> _Built:
+def _build(env: ToolEnv, kompas, path: Path, arguments: dict, render: bool = True) -> _Built:
     work = _temp_dir(env)
     try:
         target = work / f"{path.stem}.cdw"
@@ -67,7 +67,7 @@ def _build(env: ToolEnv, kompas, path: Path, arguments: dict) -> _Built:
             kompas.save_as(session, doc, target)
         session.commit()
         try:
-            image = api5.render_drawing(kompas, target)
+            image = api5.render_drawing(kompas, target) if render else b""
         except KompasError as e:
             report.warnings.append(f"картинку листа получить не удалось: {e}")
             image = b""

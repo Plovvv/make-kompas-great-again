@@ -32,7 +32,7 @@ READ_ONLY_NAMES = ["kompas_status", "catalog_search", "catalog_describe",
                    "part_inspect", "part_image", "recipe_validate"]
 #: Инструменты записи (A05): могут быть ещё не подключены, но чужих имён в реестре быть не должно.
 WRITE_NAMES = {"recipe_create", "part_create_from_standard", "assembly_create", "assembly_part_add", "assembly_fasten", "vcs_commit", "vcs_restore",
-               "part_params_set", "model_edit_apply", "assembly_material_apply", "drawing_create", "automation_save", "automation_run",
+               "part_params_set", "model_edit_apply", "assembly_material_apply", "drawing_create", "drawing_batch", "automation_save", "automation_run",
                "job_submit", "job_cancel", "job_rollback"}
 #: Инструменты других задач, которые тоже ничего не пишут (могут появиться или отсутствовать).
 READ_ONLY_EXTRA = {"kompas_selection", "knowledge_list", "knowledge_search", "knowledge_read", "recipe_preview", "assembly_preview", "assembly_part_preview", "assembly_fasten_preview", "vcs_status", "vcs_log",

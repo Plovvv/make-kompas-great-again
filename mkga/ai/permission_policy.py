@@ -35,7 +35,7 @@ READ_ONLY_TOOLS = frozenset({
 #: окном MKGA (`mkga/mcp/confirm.py`) и сессией отката.
 WRITING_TOOLS = frozenset({
     "part_create_from_standard", "recipe_create", "assembly_create", "assembly_part_add", "assembly_fasten", "part_params_set", "model_edit_apply", "assembly_material_apply",
-    "drawing_create", "vcs_commit",
+    "drawing_create", "drawing_batch", "vcs_commit",
     "vcs_restore", "automation_save", "automation_run", "job_submit", "job_cancel", "job_rollback",
 })
 
