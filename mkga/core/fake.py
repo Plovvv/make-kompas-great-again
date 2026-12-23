@@ -347,6 +347,9 @@ class FakeDocument:
     def RebuildDocument(self) -> bool:
         """Пересборка (API7): на живом v25 всегда True; построение видно по `Valid` элементов."""
         self.rebuilds = getattr(self, "rebuilds", 0) + 1
+        links = getattr(self.TopPart, "apply_variable_links", None)
+        if links is not None:
+            links()
         hook = getattr(self.TopPart, "on_rebuild", None)
         if hook is not None:
             hook()
@@ -367,6 +370,20 @@ class FakeDocument:
             return None
         if (iface, member) == ("IKompasDocument3D", "SelectionManager"):
             return self.selection_manager
+        # менеджер исполнений (`IEmbodimentsManager`, A33): число записей и текущее; значения хранит таблица переменных
+        if iface == "IEmbodimentsManager":
+            emb = self.__dict__.setdefault("fake_embodiments", {"names": ["Деталь"], "current": 0})
+            if (kind, member) == ("get", "EmbodimentCount"):
+                return len(emb["names"])
+            if (kind, member) == ("get", "CurrentEmbodimentIndex"):
+                return emb["current"]
+            if (kind, member) == ("call", "AddEmbodiment"):
+                emb["names"].append("Деталь")
+                emb["current"] = len(emb["names"]) - 1
+                return True
+            if (kind, member) == ("call", "SetCurrentEmbodiment"):
+                emb["current"] = int(args[0])
+                return True
         raise NotImplementedError(f"фейк: {iface}.{member}")
 
     def Close(self, close_options: int) -> bool:
@@ -468,7 +485,16 @@ class FakeShape:
         if args:
             normal_side, end_type, depth = args[0], args[1], args[2]
             self.sides.append((bool(normal_side), int(end_type), float(depth)))
+            if normal_side and int(end_type) == C.etBlind and not self.fake_variables:
+                # как на живом v25: переменная «Расстояние 1» (v20) управляет глубиной
+                self.fake_variables.append(FakeVariable(
+                    "v20", float(depth), parameter_note="Расстояние 1", on_change=self._depth_changed))
         return True
+
+    def _depth_changed(self, variable, value: float) -> None:
+        if self.sides:
+            normal_side, end_type, _ = self.sides[0]
+            self.sides[0] = (normal_side, end_type, float(value))
 
     def ExtrusionType(self, normal_side: bool = True) -> int:
         """Тип окончания стороны (`ksEndTypeBlind` / `ksEndTypeThroughAll`); как свойство с параметром."""
@@ -990,14 +1016,45 @@ class FakeVariable:
         if kind == "put" and member == "Value":
             self.Value = float(args[-1])
             self.Expression = f"{self.Value:g}"
+            self.linked_expression = None
             if self.on_change is not None:
                 self.on_change(self, self.Value)
             return None
         if kind == "put":
             setattr(self, member, args[-1])
+            if member == "Expression":
+                self.linked_expression = args[-1]
             return None
         if hasattr(self, member):
             return getattr(self, member)
+        raise NotImplementedError(f"фейк: {iface}.{member}")
+
+
+class FakeVariableTable:
+    """`IVariableTable` как на живом v25: колонки по именам переменных, строки значений, `ApplyVars(строка)`."""
+
+    def __init__(self, part: "FakePart7"):
+        self.part, self.columns, self.rows = part, [], []
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        if (kind, member) == ("call", "AddColumn"):
+            self.columns.append(str(args[0]))
+            return len(self.columns)
+        if (kind, member) == ("call", "AddRow"):
+            self.rows.append([0.0] * len(self.columns))
+            return len(self.rows) - 1
+        if (kind, member) == ("put", "Cell"):
+            self.rows[int(args[0])][int(args[1])] = float(args[2])
+            return None
+        if (kind, member) == ("get", "Cell"):
+            return self.rows[int(args[0])][int(args[1])]
+        if (kind, member) == ("call", "ApplyVars"):
+            row = self.rows[int(args[0])]
+            for name, value in zip(self.columns, row):
+                for var in self.part.variables:
+                    if var.Name == name:
+                        var.Value = float(value)
+            return True
         raise NotImplementedError(f"фейк: {iface}.{member}")
 
 
@@ -1137,6 +1194,10 @@ class FakePart7:
             return tuple(self.variables) or None
         if (iface, member) == ("IFeature7", "Name"):
             return self.Name
+        if (iface, member) == ("IPart7", "AddVariable"):
+            return self.AddVariable(*args)
+        if (iface, member) == ("IPart7", "VariableTable"):
+            return self.__dict__.setdefault("fake_variable_table", FakeVariableTable(self))
         if (iface, member) == ("IFeature7", "VariablesCount"):
             return len(self.variables)
         if (iface, member) == ("IFeature7", "Variable"):
@@ -1187,10 +1248,30 @@ class FakePart7:
         return [FakeFace(r, pts or None) for r, pts in faces.items()]
 
     # --- переменные (как IFeature7.AddVariable / VariablesCount / Variable) -------------------------
-    def AddVariable(self, name: str, value: float, note: str = "") -> FakeVariable:
+    def AddVariable(self, name: str, value: float, note: str = "") -> FakeVariable | None:
+        if any(v.Name == name for v in self.variables):
+            return None                      # имя занято: живой КОМПАС тоже не создаёт
         variable = FakeVariable(name, value, note)
         self.variables.append(variable)
         return variable
+
+    def apply_variable_links(self) -> None:
+        """Пересборка: переменные элементов, связанные выражением над переменными детали, берут новое значение."""
+        import re
+        values = {v.Name: float(v.Value) for v in self.variables}
+        for item in self.model_items:
+            for var in getattr(item, "fake_variables", ()):
+                expression = getattr(var, "linked_expression", None)
+                if not expression:
+                    continue
+                try:
+                    number = float(eval(re.sub(r"[A-Za-z_]\w*", lambda m: repr(values[m.group()]), expression),  # noqa: S307
+                                        {"__builtins__": {}}, {}))
+                except Exception:  # noqa: BLE001 - выражение с неизвестным именем: значение не меняется
+                    continue
+                var.Value = number
+                if var.on_change is not None:
+                    var.on_change(var, number)
 
     # --- измерения: УПРОЩЁННАЯ геометрия (см. docstring модуля) -------------------------------------
     def _material(self) -> tuple[float, tuple[float, ...] | None]:
