@@ -88,7 +88,7 @@ def _rules() -> dict[str, Any]:
         "shell": {"thickness": R._POSITIVE},
         "sheet_bend": {"angle": R._NumberRule(positive=True, maximum=180.0), "length": R._POSITIVE,
                        "radius": R._NumberRule(minimum=0.0)},
-        "sheet": {"thickness": R._POSITIVE, "radius": R._NumberRule(minimum=0.0)},
+        "sheet": {"thickness": R._POSITIVE, "radius": R._POSITIVE},
         "rib": {"thickness": R._POSITIVE, "offset": R._EXPR},
     }
 

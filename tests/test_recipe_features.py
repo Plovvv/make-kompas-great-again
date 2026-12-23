@@ -488,7 +488,7 @@ class BuildTests(RecipeCase):
         sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": 0, "y": 0, "w": 10, "h": 10}}]}
         self.assert_error([sk, {"op": "sheet", "sketch": "q", "thickness": 2}], "q")
         self.assert_error([sk, {"op": "sheet", "sketch": "s"}], "thickness")
-        self.assert_error([sk, {"op": "sheet", "sketch": "s", "thickness": 2, "radius": -1}], "radius")
+        self.assert_error([sk, {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 0}], "radius")
         self.assert_error([sk, {"op": "extrude", "sketch": "s", "depth": 5},
                            {"op": "sheet", "sketch": "s", "thickness": 2}], "первой")
 

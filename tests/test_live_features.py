@@ -65,7 +65,7 @@ class LiveFeatureTests(unittest.TestCase):
     SHEET = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
 
     def test_sheet_body(self):
-        for extra in ({"radius": 3}, {"radius": 2}, {}, {"radius": 1}, {"radius": 0}):
+        for extra in ({"radius": 3}, {"radius": 2}, {}, {"radius": 1}):
             with self.subTest(extra=extra):
                 self.check([self.SHEET, dict({"op": "sheet", "sketch": "s", "thickness": 2}, **extra)], 80 * 60 * 2)
 
