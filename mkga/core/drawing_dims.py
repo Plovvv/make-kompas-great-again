@@ -115,3 +115,18 @@ def plan(views: Sequence[View]) -> list:
                 p1, p2 = ((low, y0), (high, y0)) if horizontal else ((x0, low), (x0, high))
                 result.append(Linear(view.name, p1, p2, horizontal, offset, round(high - low, _ROUND)))
     return result
+
+
+TEXT_CHAR_W = 3.0                    # ширина знака размерного числа, мм листа, с запасом
+
+
+def crowded(planned: Sequence, scale: float) -> list[Linear]:
+    """Линейные размеры, у которых размерная линия на листе короче своего числа: цифры слипаются с соседними
+    (плита с рядом близких отверстий в мелком масштабе). Масштаб крупнее или другой лист это лечит."""
+    out = []
+    for item in planned:
+        if isinstance(item, Linear):
+            text = f"{item.value:g}"
+            if abs(item.value) * scale < TEXT_CHAR_W * len(text) + 2.0:
+                out.append(item)
+    return out

@@ -368,8 +368,9 @@ def build(kompas: Kompas, source: Path, spec: dict):
     if main != "front":
         notes.append(f"главным видом взята проекция модели «{ORIENTATIONS[main][0][1:]}»")
     if sheet_format == "auto":
-        rows = sum(-(-len(t) // 55) for t in requirements)
-        sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, rows=rows, section=want_section)
+        sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, section=want_section,
+                                             depth=ORIENTATIONS[main][1],
+                                             requirements=requirements)
         notes.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
@@ -391,11 +392,15 @@ def build(kompas: Kompas, source: Path, spec: dict):
         reserved = []
         demand_box = None
         if requirements:
-            rows = sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
-            demand_box = dl.requirements_box(sheet_format, rows)
+            demand_box = dl.requirements_box(sheet_format, dl.requirement_rows(requirements, sheet_format))
             reserved.append(demand_box)
         plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
         _move_views(items, plan)
+        tight = dd.crowded(planned, plan.scale)
+        if tight:
+            values = ", ".join(sorted({f"{d.value:g}" for d in tight}, key=float))
+            warnings.append(f"размеры {values} в масштабе {dl.scale_label(plan.scale)} слишком тесные, цифры могут слипнуться: "
+                            "задайте масштаб крупнее или лист больше")
         count = 0
         if planned:
             count = _add_dimensions(items, plan, planned, warnings)

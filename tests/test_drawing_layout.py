@@ -53,6 +53,33 @@ class DrawingLayoutTest(unittest.TestCase):
             if name != "section":
                 self.assertFalse(dl._overlap(sec, box, dl.DIM_GAP - 1e-6 if False else 0), name)
 
+    def test_main_views_keep_off_requirements_and_their_dimension_field(self):
+        sizes = {"front": (300, 200), "left": (20, 200)}
+        need = dl.requirements_box("A3", 6)
+        for scale in (None, 0.5):
+            try:
+                result = dl.layout(sizes, "A3", scale, gap=34.0, reserved=[need])
+            except dl.LayoutError:
+                continue
+            for box in result.boxes.values():
+                padded = dl.Box(box.x - 34.0, box.y - 34.0, box.w + 34.0, box.h + 34.0)
+                self.assertFalse(dl._overlap(padded, need, 0), (scale, box))
+                self.assertFalse(dl._overlap(padded, dl.title_block("A3"), 0), (scale, box))
+
+    def test_known_depth_picks_smaller_sheet_than_worst_case(self):
+        dims = (974, 771, 10)                       # панель: лицом листа вид (X, Y), глубина Z
+        worst_sheet, _ = dl.auto_format(dims, ("front", "left"))
+        sheet, scale = dl.auto_format(dims, ("front", "left"), depth=2)
+        self.assertEqual((sheet, scale), ("A3", 0.2))                  # как у образца: A3, 1:5
+        self.assertGreater(list(dl.FORMATS).index(worst_sheet), list(dl.FORMATS).index(sheet))
+
+    def test_requirements_sit_beside_the_title_block_on_landscape_sheets(self):
+        box = dl.requirements_box("A3", 4)
+        self.assertLess(box.x + box.w, dl.title_block("A3").x)
+        a4 = dl.requirements_box("A4", 4)
+        self.assertGreaterEqual(a4.y, dl.title_block("A4").y + dl.title_block("A4").h)
+        self.assertGreater(dl.requirement_rows(["x" * 200], "A3"), dl.requirement_rows(["x" * 20], "A3"))
+
     def test_views_are_aligned(self):
         boxes = dl.layout(self.SIZES, "A3").boxes
         self.assertAlmostEqual(boxes["front"].center[0], boxes["top"].center[0])
