@@ -266,31 +266,25 @@ def probe_api5(k, folder: Path, store):
     ok = False
     try:
         top = api.query(api.call(d3, "GetPart", -1), "ksPart")       # pTop_Part
-        coll = None
-        for args in ((True,), (1,), (0,), ()):
-            raw = _try(f"GetPartCollection{args}", api.call, top, "GetPartCollection", *args)
-            if raw is not None:
-                coll = api.query(raw, "ksPartCollection")
+        coll = api.query(api.call(d3, "PartCollection", True), "ksPartCollection")
+        count = int(api.call(coll, "GetCount"))
+        print("компонентов в коллекции:", count, "ожидалось", len(before["comps"]))
+        index = next(i for i, c in enumerate(before["comps"]) if c["file"] == cyl.name)
+        target_raw = api.call(coll, "GetByIndex", index)
+        target = api.query(target_raw, "ksPart")
+        print("ksPart по индексу", index, "(порядок как в API7):", target_raw)
+        done = False
+        for label, args in (("SetPartFromFileEx", (str(twin), target, True, True)),
+                            ("SetPartFromFile", (str(twin), target, True))):
+            result = _try(label, api.call, d3, label, *args)
+            if result:
+                done = True
                 break
-        if coll is None:
-            raise RuntimeError("не удалось получить коллекцию компонентов ksPart")
-        count = api.call(coll, "GetCount")
-        print("компонентов:", count)
-        target = None
-        for i in range(int(count)):
-            item = api.query(api.call(coll, "GetByIndex", i), "ksPart")
-            name = api.get(item, "fileName")
-            print(" ", i, name)
-            if Path(str(name)).name == cyl.name:
-                target = item
-        if target is None:
-            raise RuntimeError("компонент не найден через API5")
-        print("запись fileName:", _try("put", api.put, target, "fileName", str(twin)))
-        print("fileName после:", _try("get", api.get, target, "fileName"))
+        if not done:
+            raise RuntimeError("ksDocument3D.SetPartFromFile(Ex) не сработал")
         _try("ksPart.Update", api.call, target, "Update")
-        _try("ksPart.Update у верхней", api.call, top, "Update")
         _try("RebuildDocument", api.call, d3, "RebuildDocument")
-        print("SaveDocument:", _try("save", api.call, d3, "SaveDocument"))
+        print("Save:", _try("save", api.call, d3, "Save"))
         ok = True
     finally:
         _try("close", api.call, d3, "close")
