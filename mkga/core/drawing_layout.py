@@ -87,14 +87,15 @@ def _overlap(a: Box, b: Box, gap: float) -> bool:
     return a.x < b.x + b.w + gap and b.x < a.x + a.w + gap and a.y < b.y + b.h + gap and b.y < a.y + a.h + gap
 
 
+REQUIREMENTS_LIFT = 15.0              # от основной надписи до технических требований (как ставит сам КОМПАС на A4)
 SECTION_PAD = (4.0, 14.0)             # у разреза под видом пусто 4 мм, над ним подпись «A-A(1:1)» около 14 мм
 
 
 def requirements_box(sheet_format: str, lines: int) -> Box:
-    """Место технических требований: над основной надписью, по её ширине (строка выше 7 мм, перенос учтён с запасом)."""
+    """Место технических требований: над основной надписью, по её ширине (строка 12 мм, перенос учтён с запасом).
+    Эти же габариты задаются КОМПАСу: его авторазмещение при наличии разреза уносит блок за рамку листа."""
     title = title_block(sheet_format)
-    height = 7.0 * lines + 3.0
-    return Box(title.x, title.y + title.h, title.w, height)
+    return Box(title.x + 5.0, title.y + title.h + REQUIREMENTS_LIFT, title.w - 5.0, 12.0 * lines + 5.0)
 
 
 def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: float, gap: float,
@@ -138,7 +139,7 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
         spot = None
         # ищем свободное место справа налево, снизу вверх (ближе к основной надписи)
         while spot is None and y + h + above <= y1:
-            x = x1 - w
+            x = x1 - FRAME_GAP - w
             while x >= x0:
                 candidate = Box(x, y, w, h)
                 padded = Box(x, y - below, w, h + below + above)

@@ -271,11 +271,13 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
     return _describe("section", view, model.bbox)
 
 
-def _technical_requirements(doc, lines: Sequence[str], warnings: list) -> None:
+def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: list) -> None:
     text = "\n".join([REQUIREMENTS_TITLE] + [f"{n}. {t}" for n, t in enumerate(lines, 1)])
     with com_errors("технические требования"):
         demand = doc.TechnicalDemand
         demand.Text.Str = text
+        demand.AutoPlacement = False                 # проверено: с авторазмещением при разрезе блок уходит за рамку
+        demand.BlocksGabarits = (box.x, box.y, box.x + box.w, box.y + box.h)    # плоский кортеж x1, y1, x2, y2
         if not demand.Update():
             warnings.append("технические требования не обновились")
 
@@ -341,9 +343,11 @@ def build(kompas: Kompas, source: Path, spec: dict):
             planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
         reserved = []
+        demand_box = None
         if requirements:
             rows = 1 + sum(-(-len(t) // 55) for t in requirements)       # перенос строк с запасом
-            reserved.append(dl.requirements_box(sheet_format, rows))
+            demand_box = dl.requirements_box(sheet_format, rows)
+            reserved.append(demand_box)
         plan = dl.layout(sizes, sheet_format, scale, gap=ladder + 8.0, reserved=reserved)
         _move_views(items, plan)
         count = 0
@@ -351,7 +355,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
             count = _add_dimensions(items, plan, planned, warnings)
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         if requirements:
-            _technical_requirements(doc, requirements, warnings)
+            _technical_requirements(doc, requirements, demand_box, warnings)
         shown = list(names) + (["section"] if want_section else [])
         yield doc, Report(sheet_format, plan.scale, shown, count, warnings)
     finally:
