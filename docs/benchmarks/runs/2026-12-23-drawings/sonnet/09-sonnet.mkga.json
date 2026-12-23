@@ -1,0 +1,5 @@
+{"schema":1,"name":"Уголок 40x25x4 L60","params":{"A":40,"B":25,"t":4,"L":60},
+"ops":[{"op":"sketch","id":"prof","plane":"XOY","shapes":[{"polyline":{"points":[[0,0],["A",0],["A","t"],["t","t"],["t","B"],[0,"B"]],"closed":true}}]},
+{"op":"extrude","sketch":"prof","depth":"L"}],
+"props":{"title":"Уголок 40x25x4 L60"},
+"expect":{"volume_mm3":"(A*t+(B-t)*t)*L","volume_tol":1e-6,"bbox_mm":[0,0,0,"A","B","L"],"bbox_tol_mm":0.001}}

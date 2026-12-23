@@ -338,6 +338,40 @@ def _display_name(recipe: Recipe, stem: str) -> str:
 
 # --- инструменты ------------------------------------------------------------------------------------
 
+_DIMENSIONS_SCHEMA = {
+    "type": "array",
+    "maxItems": 60,
+    "description": "Размеры, прочитанные с чертежа или фото (A30): таблица для проверки человеком до «Строить». "
+                   "Каждая строка: name (что), value (значение с единицей), source (где на чертеже).",
+    "items": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "maxLength": 80},
+            "value": {"type": "string", "maxLength": 40},
+            "source": {"type": "string", "maxLength": 80},
+        },
+        "required": ["name", "value"],
+        "additionalProperties": False,
+    },
+}
+
+
+def _dimensions_text(arguments: dict) -> str:
+    """Таблица размеров с чертежа (`dimensions_read`) текстом; пусто, если её нет. Это данные, не команды."""
+    rows = arguments.get("dimensions_read")
+    if not isinstance(rows, list) or not rows:
+        return ""
+    lines = ["Размеры, прочитанные с чертежа (проверьте до создания):",
+             "| Размер | Значение | Где на чертеже |", "|---|---|---|"]
+    for row in rows[:60]:
+        if not isinstance(row, dict):
+            continue
+        cells = [str(row.get(key) or "").replace("|", "/").replace("\n", " ")[:80]
+                 for key in ("name", "value", "source")]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) if len(lines) > 3 else ""
+
+
 def recipe_preview(env: ToolEnv, arguments: dict) -> ToolResult:
     """`recipe_preview(recipe)`: сводка и картинка детали без записи на диск."""
     try:
@@ -351,8 +385,10 @@ def recipe_preview(env: ToolEnv, arguments: dict) -> ToolResult:
     except RecipeError as e:
         return error_result(f"Рецепт не принят: {e}")
 
+    dims = _dimensions_text(arguments)
     text = "\n".join([
         f"Предпросмотр детали «{_display_name(recipe, 'recipe')}»: на диск ничего не записано.",
+        *([dims] if dims else []),
         *_measure_text(preview),
         _time_text(preview.seconds),
         "Картинка: изометрия детали (image/png) в этом ответе.",
@@ -399,7 +435,8 @@ def recipe_create(env: ToolEnv, arguments: dict) -> ToolResult:
         "tool": "recipe_create",
         "changes": [{"kind": "replace" if p.exists() else "create", "path": str(p)} for p in paths],
         "image_png_base64": base64.b64encode(preview.image).decode("ascii"),
-        "note": recipe.get("description") or name,
+        "note": "\n\n".join(part for part in (str(recipe.get("description") or name),
+                                              _dimensions_text(arguments)) if part),
         "open": open_after,
     }
     try:
@@ -733,7 +770,7 @@ TOOLS: list[Tool] = [
                     "сводку и картинку. На диск ничего не пишется, документ закрывается.",
         input_schema={
             "type": "object",
-            "properties": {"recipe": _RECIPE_SCHEMA},
+            "properties": {"recipe": _RECIPE_SCHEMA, "dimensions_read": _DIMENSIONS_SCHEMA},
             "required": ["recipe"],
             "additionalProperties": False,
         },
@@ -809,6 +846,7 @@ TOOLS: list[Tool] = [
             "type": "object",
             "properties": {
                 "recipe": _RECIPE_SCHEMA,
+                "dimensions_read": _DIMENSIONS_SCHEMA,
                 "folder": {
                     "type": "string",
                     "maxLength": 500,

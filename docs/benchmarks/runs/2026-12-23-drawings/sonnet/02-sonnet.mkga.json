@@ -1,0 +1,6 @@
+{"schema":1,"name":"Пластина 90x55x8","params":{"W":90,"H":55,"T":8,"d":6.5,"e":9},
+"ops":[{"op":"sketch","id":"p","plane":"XOY","shapes":[{"polyline":{"points":[[0,0],["W",0],["W","H"],[0,"H"]],"closed":true}}]},
+{"op":"extrude","sketch":"p","depth":"T"},
+{"op":"hole","plane":"XOY","offset":"T","diameter":"d","at":[["e","e"],["W-e","e"],["e","H-e"],["W-e","H-e"]]}],
+"props":{"title":"Пластина 90x55x8"},
+"expect":{"volume_mm3":"W*H*T-4*pi*(d/2)**2*T","volume_tol":1e-6,"bbox_mm":[0,0,0,"W","H","T"],"bbox_tol_mm":0.001}}
