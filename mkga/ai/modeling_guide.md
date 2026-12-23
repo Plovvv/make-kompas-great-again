@@ -182,7 +182,9 @@ Z от −d/2 до turns·pitch + d/2. Шаг не меньше d. Поджат�
    `recipe_preview` (поле `dimensions_read`), чтобы человек проверил числа до «Строить».
 7. PDF передаётся как есть, если модель умеет читать PDF; иначе попроси приложить картинку.
 
-Замер точности на чертежах: `docs/benchmarks/drawings/`, `python tools/bench_recipes.py --from-drawing`.
+Замер точности на чертежах: `docs/benchmarks/drawings/`, `python tools/bench_recipes.py score ПАПКА --from-drawing`.
+
+Источник: docs/tasks/A30-model-from-drawing.md; docs/benchmarks/ai-recipes.md, раздел «Модель по чертежу».
 
 ## Частые ошибки
 
