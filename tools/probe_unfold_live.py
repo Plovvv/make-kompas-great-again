@@ -348,7 +348,7 @@ def unfold_params(kompas):
             part.close()
 
 
-def drawing_step(kompas, out: Path) -> None:
+def drawing_step(kompas, out: Path, with_plane: bool = True) -> None:
     """Шаг 2: своя деталь с отгибом и параметрами развёртки -> файл, чертёж, вид развёртки, PNG, габарит вида.
 
     Идёт даже при Unfold False. Файлы только в папке `out` (новая, своя). Place пробуем несколькими видами.
@@ -362,7 +362,7 @@ def drawing_step(kompas, out: Path) -> None:
     source = out / "unfold_part.m3d"
     part = new_bent(kompas)
     try:
-        for label, action in (
+        for label, action in () if not with_plane else (
                 ("UnfoldPlane", lambda: setattr(com_iface.get(part.top, "ISheetMetalContainer",
                                                               "SheetMetalBendUnfoldParameters"),
                                                 "UnfoldPlane", part.top.DefaultObject(1))),
@@ -439,7 +439,8 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"unfolddrawing": lambda k: drawing_step(k, Path(sys.argv[2]) if len(sys.argv) > 2 else Path("unfold-out")),
+    {"unfolddrawing": lambda k: drawing_step(k, Path(sys.argv[2]) if len(sys.argv) > 2 else Path("unfold-out"),
+                                                      with_plane=not (len(sys.argv) > 3 and sys.argv[3] == "noplane")),
      "unfoldparams": unfold_params, "straighten6": straighten6, "straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
