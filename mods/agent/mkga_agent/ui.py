@@ -184,7 +184,9 @@ class AgentWindow(WindowBase):
 
         self._build()
         self.notify_settings = NotifySettings.from_dict(self.ctx.settings.get("notify", {}))
-        self.notifier = Notifier(self.root, sound=self.notify_settings.sound)
+        # на старом хабе notify_identity нет: мод должен открываться и там
+        extra = {"identity": self.notify_identity()} if hasattr(self, "notify_identity") else {}
+        self.notifier = Notifier(self.root, sound=self.notify_settings.sound, **extra)
         self._turn_error = False
         self._turn_cancelled = False
         self.render = TranscriptRenderer(self.text, t)

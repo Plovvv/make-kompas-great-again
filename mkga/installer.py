@@ -272,4 +272,6 @@ def uninstall(mod_id: str, mods_dir: str | Path) -> bool:
     if target.resolve().parent != Path(mods_dir).resolve():
         raise InstallError("недопустимый id")
     shutil.rmtree(target)
+    from .ui import app_identity
+    app_identity.unregister(f"MKGA.{mod_id}")      # имя и значок в уведомлениях Windows
     return True
