@@ -268,6 +268,25 @@ class WorkerProcessTest(Base):
         self.assertEqual(done.step, 1)
 
 
+class AtomicJsonRetryTests(unittest.TestCase):
+    def test_replace_retries_on_permission_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "job.json"
+            real = os.replace
+            calls = []
+
+            def flaky(src, dst):
+                calls.append(1)
+                if len(calls) < 3:
+                    raise PermissionError("занят читателем")
+                return real(src, dst)
+
+            with mock.patch("mkga.jobs.os.replace", flaky):
+                jobs._atomic_json(target, {"a": 1})
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"a": 1})
+            self.assertEqual(len(calls), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
 
