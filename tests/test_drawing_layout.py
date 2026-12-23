@@ -34,6 +34,14 @@ class DrawingLayoutTest(unittest.TestCase):
             with self.assertRaises(dl.LayoutError):
                 dl.layout(self.SIZES, "A3", scale)
 
+    def test_section_fits_without_overlap(self):
+        sizes = dict(self.SIZES, section=(80, 30))
+        for sheet in ("A3", "A2"):
+            with self.subTest(sheet=sheet):
+                result = dl.layout(sizes, sheet)
+                self.assertIn("section", result.boxes)
+                self.assert_fits(result)
+
     def test_views_are_aligned(self):
         boxes = dl.layout(self.SIZES, "A3").boxes
         self.assertAlmostEqual(boxes["front"].center[0], boxes["top"].center[0])

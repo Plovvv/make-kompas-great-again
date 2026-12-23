@@ -24,7 +24,7 @@ TITLE_W, TITLE_H = 185.0, 55.0       # основная надпись, форм
 DIM_GAP = 18.0                       # поле вокруг вида под размерные линии
 FRAME_GAP = 5.0                      # отступ от рамки
 
-VIEW_NAMES = ("front", "top", "left", "iso")
+VIEW_NAMES = ("front", "top", "left", "section", "iso")
 
 
 class LayoutError(ValueError):
@@ -118,8 +118,10 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
         if box.x - gap < x0 - FRAME_GAP or box.y - gap < y0 - FRAME_GAP or box.x + box.w > x1 or box.y + box.h > y1 or _overlap(box, title, FRAME_GAP):
             return None
 
-    if "iso" in size:
-        w, h = size["iso"]
+    for name in ("section", "iso"):       # разрез и изометрия: на свободном месте, разрез ближе к основному виду
+        if name not in size:
+            continue
+        w, h = size[name]
         step = 5.0
         y = title.y + title.h + FRAME_GAP
         spot = None
@@ -135,7 +137,7 @@ def _place(sheet_format: str, sizes: Mapping[str, tuple[float, float]], scale: f
             y += step
         if spot is None:
             return None
-        boxes["iso"] = spot
+        boxes[name] = spot
     return boxes
 
 
