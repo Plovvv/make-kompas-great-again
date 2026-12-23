@@ -32,6 +32,48 @@ class NotesTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
                 dn.check_notes(bad)
 
+    def test_detail_is_checked(self):
+        ok = d2.check_detail({"center": [1, 2, 3], "radius": 10, "scale": "2:1"})
+        self.assertEqual((ok["view"], ok["scale"], ok["radius"]), ("front", 2.0, 10.0))
+        self.assertIsNone(d2.check_detail(None))
+        for bad in ({"center": [1, 2], "radius": 5, "scale": "2:1"}, {"center": [1, 2, 3], "radius": 0, "scale": "2:1"},
+                    {"center": [1, 2, 3], "radius": 5, "scale": "1:8"}, {"center": [1, 2, 3], "radius": 5},
+                    {"view": "iso", "center": [1, 2, 3], "radius": 5, "scale": "2:1"}, "а"):
+            with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
+                d2.check_detail(bad)
+
+    def test_detail_gets_its_own_free_spot_and_scale(self):
+        sizes = {"front": (100, 60), "left": (20, 60)}
+        fixed = {"detail": (40.0, 40.0)}
+        plan = dl.layout(sizes, "A3", 0.5, gap=26.0, fixed=fixed)
+        detail, front = plan.boxes["detail"], plan.boxes["front"]
+        self.assertEqual((detail.w, detail.h), (40.0, 40.0))
+        self.assertFalse(dl._overlap(detail, front, 0.0))
+
+    def test_detail_view_is_built_from_mark_and_bound_view(self):
+        calls = []
+
+        class Obj:
+            def __init__(self, name): object.__setattr__(self, "_n", name)
+            def __setattr__(self, key, value):
+                calls.append((self._n, key, value))
+                object.__setattr__(self, key, value)
+            def Update(self): calls.append((self._n, "Update")); return True
+
+        mark = Obj("mark"); mark.TextUp = Obj("text")
+        view = Obj("detail")
+        base = Obj("base")
+        base.RemoteElements = type("R", (), {"Add": lambda self: mark})()
+        views = type("V", (), {"Add": lambda self, kind: calls.append(("Add", kind)) or view})()
+        doc = type("D", (), {"ViewsAndLayersManager": type("M", (), {"Views": views})()})()
+        item = d2._View("front", base, ((1, 0), (0, 1), (0, 0)), (0, 0, 100, 60))
+        d2._add_detail(doc, item, "А", (10.0, 5.0), 4.0, 4.0, dl.Box(100, 100, 32, 32))
+        self.assertIn(("Add", 6), calls)
+        self.assertIn(("mark", "Radius", 4.0), calls)
+        self.assertIn(("detail", "BaseObject", mark), calls)
+        self.assertIn(("detail", "Scale", 4.0), calls)
+        self.assertIn(("detail", "X", 116.0 - 10.0 * 4.0), calls)         # центр вида на листе в центре места
+
     def test_general_roughness_is_checked_and_optional(self):
         self.assertIsNone(d2.check_roughness(None))
         self.assertEqual(d2.check_roughness("10"), "Ra 10")

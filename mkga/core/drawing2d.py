@@ -292,18 +292,68 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
     return _describe("section", view, model.bbox)
 
 
+DETAIL_VIEW_TYPE = 6                 # LtViewType.vt_Remote
+MAX_DETAIL_RADIUS = 500.0
+
+
+def check_detail(raw) -> dict | None:
+    """`detail`: выносной элемент {view: front|top|left, center: [x, y, z] точка модели, radius: мм, scale: «2:1»}."""
+    if not raw:
+        return None
+    if not isinstance(raw, dict) or set(raw) - {"view", "center", "radius", "scale"} or not {"center", "radius", "scale"} <= set(raw):
+        raise dl.LayoutError('detail: объект с полями view, center [x, y, z], radius, scale (например "2:1")')
+    view = raw.get("view", "front")
+    center, radius = raw["center"], raw["radius"]
+    if view not in ("front", "top", "left"):
+        raise dl.LayoutError("detail.view: front, top или left")
+    if not isinstance(center, (list, tuple)) or len(center) != 3 \
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in center):
+        raise dl.LayoutError("detail.center: три числа, точка модели в миллиметрах")
+    if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not 0 < radius <= MAX_DETAIL_RADIUS:
+        raise dl.LayoutError(f"detail.radius: число от 0 до {MAX_DETAIL_RADIUS:g} мм")
+    return {"view": view, "center": tuple(float(v) for v in center), "radius": float(radius),
+            "scale": dl.parse_scale(raw["scale"])}
+
+
+def detail_letter(want_section: bool) -> str:
+    return "Б" if want_section else "А"      # буква выносного элемента не должна совпасть с разрезом «A»
+
+
+def _add_detail(doc, base: _View, letter: str, center: tuple, radius: float, scale: float, spot: dl.Box) -> None:
+    """Контур выносного элемента на виде `base` и сам вид с собственным масштабом (проверено на v25: без BaseView и
+    BaseObject вид недействителен). Центр вида на листе в `spot`."""
+    xc, yc = center
+    with com_errors("выносной элемент"):
+        views = doc.ViewsAndLayersManager.Views
+        mark = base.view.RemoteElements.Add()
+        mark.Xc, mark.Yc, mark.Radius = float(xc), float(yc), float(radius)
+        mark.TextUp.Str = letter
+        if not mark.Update():
+            raise KompasError("КОМПАС не построил контур выносного элемента")
+        view = views.Add(DETAIL_VIEW_TYPE)
+        view.BaseView = base.view
+        view.BaseObject = mark
+        view.Scale = float(scale)
+        cx, cy = spot.center
+        view.X, view.Y = cx - xc * scale, cy - yc * scale
+        if not view.Update():
+            raise KompasError("КОМПАС не построил выносной элемент")
+        view.Name = letter
+        view.Update()
+
+
 GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных размерах автолист растёт не дальше A2
 
 
-def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, planned, grow: bool):
+def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, planned, grow: bool, fixed=None):
     """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), пока масштаб растёт.
     Возвращает (лист, раскладка, место ТТ, листы, на которые перешли по очереди)."""
-    plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements)
+    plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements, fixed=fixed)
     grown: list[str] = []
     while grow and not scale and dd.crowded(planned, plan.scale) and sheet_format in GROW_SHEETS:
         bigger = GROW_SHEETS[sheet_format]
         try:
-            other, other_box = dl.layout_with_requirements(sizes, bigger, scale, gap, requirements)
+            other, other_box = dl.layout_with_requirements(sizes, bigger, scale, gap, requirements, fixed=fixed)
         except dl.LayoutError:
             break
         if other.scale <= plan.scale + 1e-12:
@@ -405,6 +455,9 @@ def build(kompas: Kompas, source: Path, spec: dict):
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
     want_section, section_source = check_section(spec.get("section"))
     roughness = check_roughness(spec.get("general_roughness"))
+    detail = check_detail(spec.get("detail"))
+    if detail and detail["view"] not in names:
+        raise dl.LayoutError(f"выносной элемент на виде {detail['view']}, а его нет в views")
     requirements = dn.compose(dn.check_notes(spec.get("notes"))) + check_requirements(spec.get("requirements"))
     if len(requirements) > MAX_REQUIREMENTS:
         raise dl.LayoutError(f"технических требований не больше {MAX_REQUIREMENTS} (с пунктами из notes)")
@@ -421,11 +474,12 @@ def build(kompas: Kompas, source: Path, spec: dict):
                         "нужные виды можно задать в views")
     if main != "front":
         notes.append(f"главным видом взята проекция модели «{ORIENTATIONS[main][0][1:]}»")
+    fixed = {"detail": (2 * detail["radius"] * detail["scale"],) * 2} if detail else None
     auto_sheet = sheet_format == "auto"
     if auto_sheet:
         sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, section=want_section,
                                              depth=ORIENTATIONS[main][1],
-                                             requirements=requirements)
+                                             requirements=requirements, fixed=fixed)
         notes.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
@@ -440,16 +494,20 @@ def build(kompas: Kompas, source: Path, spec: dict):
             planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
         sheet_format, plan, demand_box, grown = settle_sheet(sizes, sheet_format, scale, ladder + 8.0, requirements,
-                                                             planned, grow=auto_sheet)
+                                                             planned, grow=auto_sheet, fixed=fixed)
         for name in grown:
             _set_sheet(doc, name)
             notes.append(f"размеры были тесными, лист увеличен до {name}")
         tight = dd.crowded(planned, plan.scale)
+        if detail and detail["scale"] <= plan.scale + 1e-12:
+            raise dl.LayoutError(f"масштаб выносного элемента {dl.scale_label(detail['scale'])} должен быть крупнее "
+                                 f"основного {dl.scale_label(plan.scale)}")
         _move_views(items, plan)
         if tight:
             values = ", ".join(sorted({f"{d.value:g}" for d in tight}, key=float))
             warnings.append(f"размеры {values} в масштабе {dl.scale_label(plan.scale)} слишком тесные, цифры могут слипнуться: "
-                            "задайте масштаб крупнее или лист больше")
+                            "задайте масштаб крупнее или лист больше; мелкие элементы можно вынести выносным элементом (поле detail), "
+                            "это решает человек")
         count = 0
         if planned:
             count = _add_dimensions(items, plan, planned, warnings)
@@ -458,7 +516,14 @@ def build(kompas: Kompas, source: Path, spec: dict):
             _technical_requirements(doc, requirements, demand_box, warnings)
         if roughness:
             _general_roughness(doc, roughness, warnings)
-        shown = list(names) + (["section"] if want_section else [])
+        if detail:
+            base = next(i for i in items if i.name == detail["view"])
+            xc, yc = base.project(detail["center"])
+            if not (base.box[0] <= xc <= base.box[2] and base.box[1] <= yc <= base.box[3]):
+                warnings.append("центр выносного элемента вне вида: проверьте center")
+            _add_detail(doc, base, detail_letter(want_section), (xc, yc), detail["radius"], detail["scale"],
+                        plan.boxes["detail"])
+        shown = list(names) + (["section"] if want_section else []) + (["detail"] if detail else [])
         yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes)
     finally:
         kompas.close_document(doc)
