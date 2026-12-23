@@ -175,6 +175,16 @@ def _op_spring(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
     part.spring(op["diameter"], op["wire"], op["pitch"], op["turns"], right=op["hand"] == "right")
 
 
+def _op_rib(part: Part, op: Mapping, _sketches, _features) -> Any:
+    """Ребро жёсткости: замкнутый контур на плоскости, выдавленный симметрично на толщину ребра.
+
+    IRib КОМПАСа толщины не имеет, поэтому ребро строится проверенным выдавливанием `middle` (приплавляется к телу).
+    """
+    with part.sketch(op["plane"], op["offset"]) as sketch:
+        sketch.polyline([tuple(point) for point in op["points"]], closed=True)
+    return part.extrude(sketch, op["thickness"], direction="middle")
+
+
 def _op_hole(part: Part, op: Mapping, _sketches, _features) -> list:
     """Отверстия из проверенных операций: вырез по окружностям, цековка вторым вырезом, зенковка фаской."""
     plane, offset, centers, direction = op["plane"], op["offset"], op["at"], op["direction"]
@@ -241,6 +251,7 @@ def _op_loft(part: Part, op: Mapping, sketches, _features) -> Any:
 
 
 _FEATURE_OPERATIONS = {
+    "rib": _op_rib,
     "hole": _op_hole,
     "pattern_circular": _op_pattern_circular,
     "pattern_linear": _op_pattern_linear,

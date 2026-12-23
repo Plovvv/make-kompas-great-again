@@ -461,6 +461,18 @@ class BuildTests(RecipeCase):
         result.close()
         self.assertEqual(kompas.app7.Documents.Count, 0)
 
+    def test_rib_triangle_on_plate(self):
+        # XOZ: y эскиза это -Z; треугольник 40×20 над плитой, толщина ребра 4
+        rib = {"op": "rib", "plane": "XOZ", "thickness": 4, "points": [[-20, -10], [20, -10], [-20, -30]]}
+        self.build_ok(plate() + [rib], BOX + 0.5 * 40 * 20 * 4)
+
+    def test_rib_errors(self):
+        rib = {"op": "rib", "plane": "XOZ", "thickness": 4, "points": [[0, 0], [1, 0], [0, 1]]}
+        self.assert_error([rib], "не из чего")
+        self.assert_error(plate() + [dict(rib, points=[[0, 0], [1, 0]])], "points")
+        self.assert_error(plate() + [dict(rib, thickness=0)], "thickness")
+        self.assert_error(plate() + [{k: v for k, v in rib.items() if k != "points"}], "points")
+
 
 if __name__ == "__main__":
     unittest.main()

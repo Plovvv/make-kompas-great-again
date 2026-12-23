@@ -56,6 +56,12 @@ class LiveFeatureTests(unittest.TestCase):
                              "grid": {"nx": 2, "ny": 1, "dx": 30, "dy": 10}, "countersink": {"diameter": 12}}],
                    BOX - 2 * (BORE + 2 * PI * (4 + 2 / 3) * 2))
 
+    def test_rib(self):
+        # XOZ: y эскиза это -Z; треугольное ребро 40×20, толщина 4, стоит на плите
+        rib = {"op": "rib", "plane": "XOZ", "thickness": 4, "points": [[-20, -10], [20, -10], [-20, -30]]}
+        self.check(PLATE + [rib], BOX + 0.5 * 40 * 20 * 4)
+        self.check(PLATE + [dict(rib, offset=10, thickness=2)], BOX + 0.5 * 40 * 20 * 2)
+
     def test_pattern_circular(self):
         self.check(PLATE + SIDE_HOLE + [{"op": "pattern_circular", "ops": ["h"], "count": 4}], BOX - 4 * BORE)
 

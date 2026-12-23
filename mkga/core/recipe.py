@@ -80,6 +80,7 @@ _OP_ORDER = {
     "fillet": ("op", "edges", "radius"),
     "chamfer": ("op", "edges", "distance", "distance2"),
     "spring": ("op", "diameter", "wire", "pitch", "turns", "hand"),
+    "rib": ("op", "id", "plane", "offset", "thickness", "points"),
     "hole": ("op", "id", "plane", "offset", "diameter", "at", "circle", "grid", "depth", "direction",
              "counterbore", "countersink", "thread"),
     "pattern_circular": ("op", "ops", "axis", "count", "angle"),
