@@ -34,6 +34,16 @@ function FindDialog {
     }
     return $null
 }
+function ById($scope, $id) {
+    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+    return $scope.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
+}
+function InvokeById($scope, $id) {
+    $b = ById $scope $id
+    if ($b -eq $null) { Log "элемента $id нет"; return $false }
+    Log "Invoke $id"
+    try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { Log "Invoke не вышел: $_"; return $false }
+}
 function Click($scope, $pattern) {
     foreach ($b in (Descendants $scope ([System.Windows.Automation.ControlType]::Button))) {
         if ($b.Current.Name -match $pattern -and $b.Current.IsEnabled) {
@@ -50,36 +60,36 @@ while ((Get-Date) -lt $end -and -not $handled) {
     $f = FindDialog
     if ($f -ne $null) {
         Log "НАЙДЕН ReadErrorDlg в окне '$($f.win.Current.Name)'"
-        Dump $f.dlg 0 8
-        $texts = @(); foreach ($x in $f.dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $texts += $x.Current.Name }
+        $end = (Get-Date).AddSeconds(90)
+        $all = ""
+        if ($MustContain -ne "") { $texts = @(); foreach ($x in $f.dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $texts += $x.Current.Name }
         $rich = $f.dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)))
         if ($rich -ne $null) { try { $texts += $rich.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1) } catch { } }
-        $all = $texts -join "|"
-        Log "тексты окна: $all"
+        $all = $texts -join "|"; Log "тексты окна: $all" }
         if ($MustContain -ne "" -and $all -notmatch [regex]::Escape($MustContain)) { Log "в окне нет '$MustContain': не трогаю"; break }
         if ($ForAll) {
-            foreach ($cb in (Descendants $f.win ([System.Windows.Automation.ControlType]::CheckBox))) {
-                if ($cb.Current.Name -match "Для всех") { try { $tp = $cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne "On") { $tp.Toggle(); Log "включил 'Для всех'" } } catch { Log "Toggle не вышел: $_" } }
-            }
+            $cb = ById $f.win "|CheckBox"
+            if ($cb -ne $null) { try { $tp = $cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne "On") { $tp.Toggle(); Log "включил 'Для всех'" } } catch { Log "Toggle не вышел: $_" } }
         }
         $handled = $true
         $scope = $walker.GetParent($f.dlg)
         if ($scope -eq $null) { $scope = $f.win }
         Log ("кнопки ищу в родителе ReadErrorDlg: класс='{0}'" -f $scope.Current.ClassName)
-        Dump $scope 0 3
-        if ($Action -eq "skip") { [void](Click $scope "Пропустить") }
-        elseif ($Action -eq "cancel") { [void](Click $scope "Отменить") }
+        if ($Action -eq "skip") { [void](InvokeById $f.win "|BtnNo") }
+        elseif ($Action -eq "cancel") { [void](InvokeById $f.win "|BtnCancel") }
         else {
             $before = @{}; foreach ($w in (Tops)) { $before[($w.GetRuntimeId() -join ".")] = 1 }
-            if (-not (Click $scope "Заменить")) { Log "кнопки 'Заменить' нет"; break }
+            if (-not (InvokeById $f.win "|BtnYes")) { Log "кнопки 'Заменить' нет"; break }
             $until = (Get-Date).AddSeconds(15); $chooser = $false
+            Log "жду окно выбора файла до 15 с"
             while ((Get-Date) -lt $until -and -not $chooser) {
                 Start-Sleep -Milliseconds 300
                 foreach ($w in (Tops)) {
                     $id = $w.GetRuntimeId() -join "."
                     if ($before.ContainsKey($id)) { continue }
+                    if ($w.Current.ClassName -eq "SysShadow") { continue }
                     Log ("НОВОЕ ОКНО имя='{0}' класс='{1}'" -f $w.Current.Name, $w.Current.ClassName)
-                    Dump $w 0 8
+                    Dump $w 0 4
                     foreach ($e in (Descendants $w ([System.Windows.Automation.ControlType]::Edit))) {
                         try {
                             $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
@@ -98,4 +108,5 @@ while ((Get-Date) -lt $end -and -not $handled) {
     } else { Start-Sleep -Milliseconds 300 }
 }
 if (-not $handled) { Log "окно ReadErrorDlg не появилось" }
+else { foreach ($w in (Tops)) { Log ("верхнее окно после: имя='{0}' класс='{1}'" -f $w.Current.Name, $w.Current.ClassName) } }
 Log "наблюдатель закончил"
