@@ -25,7 +25,7 @@
 ## Где что
 
 - Ядро: `mkga/automations.py` (формат, проверка, хранилище, zip, запуск).
-- Агент: `automation_save`, `automation_list`, `automation_run` (`mkga/mcp/automation_tools.py`).
+- Агент: `automation_save`, `automation_list`, `automation_run`, `automation_get`, `automation_restore`, `automation_merge` (`mkga/mcp/automation_tools.py`).
 - Окно: мод «Мои автоматизации» (`mods/automations`): список, поиск, категории, форма, «Запустить», «Код», «Экспорт»,
   «Импорт», «Удалить».
 
@@ -46,7 +46,7 @@
   проверяет итог. Шаги идут по порядку (`mkga.automations.run_chain`); если шаг упал, сессии записи прежних шагов
   откатываются, в ошибке сказано, что откачено. Исходные автоматизации не меняются. Если шаги нужно связать данными
   (результат первого на вход второго), агент пишет код сам и сохраняет через `automation_save`.
-- Проверено живьём на v25 23.12.2026 (`tests/test_live_automations.py`, `test_remix_version_and_merge_with_rollback`), агент 0.18.0.
+- Проверено живьём на v25 23.12.2026 (`tests/test_live_automations.py`, `test_remix_version_and_merge_with_rollback`), агент 0.19.0.
 
 ## Карточка и запуск в фоне (агент 0.16.0)
 
