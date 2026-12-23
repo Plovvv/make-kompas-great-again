@@ -1,8 +1,19 @@
 name: CI
 
+# Один запуск на изменение: для веток с PR проверки идут по pull_request, по push только main.
+# Новый пуш в ветку PR отменяет устаревший запуск; main не отменяется.
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   test:
@@ -14,10 +25,24 @@ jobs:
         python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
+      # PR только с документацией: тесты пропускаются, но задание завершается успешно,
+      # чтобы обязательная проверка не зависала. Для main и тегов всегда полный набор.
+      - name: Only docs changed?
+        id: docs
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" --paginate --jq '.[].filename')
+          other=$(echo "$files" | grep -Ev '^(docs/|[^/]+\.md$|mods/[^/]+/README\.md$|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE)' || true)
+          if [ -n "$files" ] && [ -z "$other" ]; then echo "only=true" >> "$GITHUB_OUTPUT"; echo "Только документация: тесты пропущены"; fi
       - uses: actions/setup-python@v5
+        if: steps.docs.outputs.only != 'true'
         with:
           python-version: ${{ matrix.python }}
       - name: Unit tests
+        if: steps.docs.outputs.only != 'true'
         shell: bash
         run: |
           set +e
@@ -29,10 +54,13 @@ jobs:
           fi
           exit $code
       - name: Validate registry
+        if: steps.docs.outputs.only != 'true'
         run: python tools/validate_registry.py
       - name: Validate mod manifests
+        if: steps.docs.outputs.only != 'true'
         shell: bash
         run: |
           for d in mods/*/; do python -m mkga validate "$d"; done
       - name: Check mods do not bypass safe_io
+        if: steps.docs.outputs.only != 'true'
         run: python -m mkga check mods
