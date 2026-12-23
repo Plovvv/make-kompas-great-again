@@ -22,6 +22,7 @@ from pathlib import Path
 from . import mod_icon
 
 REGISTRY_ROOT = r"Software\Classes\AppUserModelId"
+IS_WINDOWS = os.name == "nt"
 ICON_NAME = "notify-icon.png"
 ICON_SIZE = 64
 
@@ -36,7 +37,7 @@ class AppIdentity:
 
 def register(identity: AppIdentity) -> str:
     """Записать имя и значок в реестр. Возвращает текст ошибки ("" если всё в порядке или не Windows)."""
-    if os.name != "nt":
+    if not IS_WINDOWS:
         return ""
     try:
         import winreg
@@ -55,7 +56,7 @@ def register(identity: AppIdentity) -> str:
 
 def unregister(app_id: str) -> None:
     """Убрать запись из реестра (при удалении мода)."""
-    if os.name != "nt":
+    if not IS_WINDOWS:
         return
     try:
         import winreg
@@ -87,7 +88,7 @@ _VT_LPWSTR = 31
 
 def set_window_app_id(hwnd: int, app_id: str) -> str:
     """Задать AppUserModelID одному окну. Возвращает текст ошибки ("" если всё в порядке или не Windows)."""
-    if os.name != "nt" or not hwnd:
+    if not IS_WINDOWS or not hwnd:
         return ""
     try:
         shell32 = ctypes.WinDLL("shell32")

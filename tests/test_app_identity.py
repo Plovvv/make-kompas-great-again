@@ -46,9 +46,7 @@ class AppIdentityTest(unittest.TestCase):
             identity = app_identity.AppIdentity("MKGA.agent", "ИИ-агент",
                                                 mod_icon.IconChoice(mod_icon.BADGE, "agent"), Path(tmp))
             path = app_identity.REGISTRY_ROOT + "\\MKGA.agent"
-            real_path = type(Path(tmp))                    # до подмены os.name
-            with mock.patch.object(app_identity.os, "name", "nt"), \
-                    mock.patch.object(app_identity, "Path", real_path), \
+            with mock.patch.object(app_identity, "IS_WINDOWS", True), \
                     mock.patch.dict(sys.modules, {"winreg": _fake_winreg(store)}):
                 self.assertEqual(app_identity.register(identity), "")
                 self.assertEqual(store[path]["DisplayName"], "ИИ-агент")
