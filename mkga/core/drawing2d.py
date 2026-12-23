@@ -335,7 +335,7 @@ def _add_detail(doc, base: _View, letter: str, center: tuple, radius: float, sca
         view.BaseObject = mark
         view.Scale = float(scale)
         cx, cy = spot.center
-        view.X, view.Y = cx, cy              # точка вида выносного элемента это центр его круга (не начало координат основного вида)
+        view.X, view.Y = cx - xc * scale, cy - yc * scale        # X, Y: начало координат вида (проверено: центр круга = X + xc·масштаб)
         if not view.Update():
             raise KompasError("КОМПАС не построил выносной элемент")
         view.Name = letter

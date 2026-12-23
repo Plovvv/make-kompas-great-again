@@ -72,7 +72,7 @@ class NotesTest(unittest.TestCase):
         self.assertIn(("mark", "Radius", 4.0), calls)
         self.assertIn(("detail", "BaseObject", mark), calls)
         self.assertIn(("detail", "Scale", 4.0), calls)
-        self.assertIn(("detail", "X", 116.0), calls)         # центр круга выносного элемента в центре места
+        self.assertIn(("detail", "X", 116.0 - 10.0 * 4.0), calls)         # центр круга выносного элемента в центре места
 
 
     def test_wide_flat_plate_gets_its_thickness_view_below(self):
