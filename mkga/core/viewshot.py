@@ -75,8 +75,21 @@ def _bounds(doc) -> tuple[float, ...] | None:
 
 
 def _orientation(doc) -> str:
-    """Название текущей ориентации вида; пусто, если КОМПАС не отдаёт её (см. docs/MODEL3D.md)."""
-    return ""
+    """Название текущей ориентации вида по флагу `Current` проекций менеджера (проверено на v25).
+
+    «Диметрия», «Спереди» и т.п. значит, что вид стоит в стандартной проекции. Если ни одна проекция не отмечена,
+    человек повернул модель вручную. Пусто, если менеджер проекций недоступен.
+    """
+    try:
+        manager = doc.ViewProjectionManager
+        count = int(manager.Count)
+        current = [str(manager.ViewProjection(i).Name).lstrip("#") for i in range(count)
+                   if bool(manager.ViewProjection(i).Current)]
+    except Exception:  # noqa: BLE001
+        return ""
+    if not current:
+        return "произвольная (модель повёрнута вручную)"
+    return current[0]
 
 
 def view_text(shot: ViewShot) -> str:
