@@ -11,16 +11,29 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
+
+from .migrate import VERSION_KEY, MigrationError, migrate_json_file
 
 
 class Settings:
     def __init__(self, path: str | Path, defaults: dict[str, Any] | None = None,
-                 log: Callable[[str], None] = lambda _msg: None):
+                 log: Callable[[str], None] = lambda _msg: None,
+                 schema_version: int | None = None, migrations: Mapping[int, Callable[[dict], dict]] | None = None):
+        """`schema_version` и `migrations`: необязательная миграция формата (см. `mkga.core.migrate`).
+
+        Без них файл читается и пишется как раньше, поле версии не добавляется.
+        """
         self.path = Path(path)
         self.defaults = dict(defaults or {})
         self._log = log
         self._data: dict[str, Any] = {}
+        self._schema = schema_version
+        if schema_version is not None:
+            try:
+                migrate_json_file(self.path, migrations or {}, schema_version, log=log)
+            except (MigrationError, OSError) as e:
+                log(f"Миграция настроек не удалась ({e}); файл оставлен как есть.")
         self._load()
 
     def _load(self) -> None:
@@ -62,6 +75,8 @@ class Settings:
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self._schema is not None and not isinstance(self._data.get(VERSION_KEY), int):
+            self._data[VERSION_KEY] = self._schema   # новый файл сразу получает версию формата
         payload = json.dumps(self._data, ensure_ascii=False, indent=2).encode("utf-8")
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings-", suffix=".tmp")
         try:
