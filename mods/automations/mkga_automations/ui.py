@@ -33,6 +33,7 @@ class AutomationsWindow(ModWindow):
         self.add_action("Экспорт", self._export, params=self._ask_export_path)
         self.add_action("Импорт", self._import, params=self._ask_import_path)
         self.add_action("Удалить", self._delete, params=self._ask_current)
+        self._changes_hint.configure(text="Файлы меняет только скрипт и только через откат")
         self.refresh()
 
     # --- построение -------------------------------------------------------------------------
@@ -53,9 +54,9 @@ class AutomationsWindow(ModWindow):
         self.tree.column("cat", width=t.px(90))
         self.tree.pack(fill="x")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
-        self.info = ttk.Label(box, style="Muted.TLabel", wraplength=t.px(260), justify="left")
+        self.info = ttk.Label(box, style="Card.Muted.TLabel", wraplength=t.px(260), justify="left")
         self.info.pack(fill="x", pady=t.pad_small)
-        self.form = ttk.Frame(box)
+        self.form = ttk.Frame(box, style="CardInner.TFrame")
         self.form.pack(fill="x")
 
     def refresh(self) -> None:
@@ -96,16 +97,16 @@ class AutomationsWindow(ModWindow):
         if auto is None:
             return
         for p in auto.params:
-            ttk.Label(self.form, text=p.label).pack(anchor="w")
+            ttk.Label(self.form, text=p.label, style="Card.TLabel").pack(anchor="w")
             if p.type == "bool":
                 var: tk.Variable = tk.BooleanVar(value=bool(p.default))
-                ttk.Checkbutton(self.form, variable=var).pack(anchor="w")
+                ttk.Checkbutton(self.form, variable=var, style="Card.TCheckbutton").pack(anchor="w")
             elif p.type == "choice":
                 var = tk.StringVar(value=str(p.default if p.default is not None else p.choices[0]))
                 ttk.Combobox(self.form, textvariable=var, values=list(p.choices), state="readonly").pack(fill="x")
             else:
                 var = tk.StringVar(value="" if p.default is None else str(p.default))
-                row = ttk.Frame(self.form)
+                row = ttk.Frame(self.form, style="CardInner.TFrame")
                 row.pack(fill="x")
                 ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True)
                 if p.type in ("folder", "file"):
