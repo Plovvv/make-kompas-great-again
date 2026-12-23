@@ -236,6 +236,50 @@ def straighten4(kompas):
             part.close()
 
 
+def straighten5(kompas):
+    """Add(536): перебор FixedFace (все плоские грани) и BendObjects (объекты типа 540 или 75, в списке и по одному)."""
+    probe = new_bent(kompas)
+    try:
+        n_faces = len([f for f in probe.faces() if getattr(f, "IsPlanar", False)])
+        for t in (540, 75, 76, 537):
+            try:
+                raw = com_iface.get(probe.top, "IFeature7", "ModelObjects", t)
+                print("ModelObjects", t, "->", len(list(raw or ())))
+            except Exception as exc:  # noqa: BLE001
+                print("ModelObjects", t, "нет:", str(exc)[:80])
+    finally:
+        probe.close()
+    done = False
+    for kind in (540, 75, "bends.Item"):
+        for fi in range(n_faces):
+            if done:
+                break
+            part = new_bent(kompas)
+            try:
+                flat = [f for f in part.faces() if getattr(f, "IsPlanar", False)]
+                if kind == "bends.Item":
+                    objs = [com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBends").Item(0)]
+                else:
+                    objs = list(com_iface.get(part.top, "IFeature7", "ModelObjects", kind) or ())
+                if not objs:
+                    print(kind, "нет объектов")
+                    break
+                for as_list in (True, False):
+                    item = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens").Add(536)
+                    item.FixedFace = flat[fi]
+                    item.BendObjects = objs if as_list else objs[0]
+                    ok = item.Update()
+                    print(f"kind={kind} face={fi} list={as_list}: Update={ok} Valid={item.Valid}")
+                    if ok and item.Valid:
+                        report(part, "после")
+                        done = True
+                        break
+            except Exception as exc:  # noqa: BLE001
+                print(f"kind={kind} face={fi} не вышло:", str(exc)[:150])
+            finally:
+                part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -243,7 +287,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
