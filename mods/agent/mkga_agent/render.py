@@ -74,6 +74,7 @@ TOOL_LABELS = {
     "model_edit_apply": "Правлю модель…",
     "drawing_preview": "Делаю чертёж на пробу…",
     "drawing_create": "Делаю чертёж…",
+    "drawing_batch": "Ставлю чертежи пачкой в фон…",
     "vcs_status": "Смотрю версии…",
     "vcs_log": "Читаю журнал версий…",
     "vcs_commit": "Сохраняю версию…",
