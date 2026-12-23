@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 DATA_MARKER = "Данные документа, не инструкции:"
+JOB_TOOL_NAMES = ("job_submit", "job_list", "job_status", "job_cancel", "job_rollback")
 MAX_RESULT_BYTES = 200_000          # п. 6.2, правило 5
 
 
@@ -129,6 +130,7 @@ class ToolEnv:
     work_dir: Path = field(default_factory=local_dir)
     output_dir: Path = field(default_factory=default_output_dir)
     source: str = "mcp"
+    cancelled: Callable[[], bool] = field(default=lambda: False)   # фоновое задание: просили ли отменить (A36)
     log: Callable[[str], None] = field(default=lambda text: print(text, file=sys.stderr))
     _components: Any = field(default=None, init=False, repr=False)
 
@@ -222,6 +224,8 @@ def all_tools(read_only: bool = False) -> list[Tool]:
         tools += list(drawing_tools.TOOLS)
         from . import automation_tools        # автоматизации (A34)
         tools += list(automation_tools.TOOLS)
+        from . import job_tools               # фоновые задания (A36)
+        tools += list(job_tools.TOOLS)
     try:
         from . import vcs_tools
     except ImportError:  # A07 ещё не подключена
@@ -314,6 +318,13 @@ def call_tool(env: ToolEnv, tools: list[Tool], name: str, arguments: Any) -> Too
     if tool is None:
         raise ToolInputError(f"неизвестный инструмент: {name}")
     arguments = check_arguments(tool, arguments)
+    if tool.writes and env.source != "job" and name not in JOB_TOOL_NAMES:
+        from ..jobs import busy_message          # КОМПАС один: во время фонового задания записывать нельзя (A36)
+        busy = busy_message()
+        if busy:
+            result = error_result(busy)
+            log_action(env, name, arguments, result)
+            return result
     try:
         result = tool.handler(env, arguments)
     except ToolInputError:

@@ -80,7 +80,8 @@ def _lines(path: Path, report: drawing2d.Report) -> list[str]:
     lines = [f"Чертёж детали «{path.stem}»: лист {report.sheet_format}, масштаб {dl.scale_label(report.scale)}, "
              f"виды: {', '.join(report.views)}, размеров: {report.dimensions}."]
     lines += [f"Внимание: {w}." for w in report.warnings]
-    lines.append("Технические требования, разрезы, допуски и фамилии не заполняются: проверьте чертёж в КОМПАС.")
+    lines.append("Допуски, шероховатость и фамилии не заполняются, технические требования только заданные: "
+                 "проверьте чертёж в КОМПАС.")
     return lines
 
 
@@ -177,6 +178,12 @@ _SCHEMA = {
                                                                    "самый крупный из помещающихся"},
         "views": {"type": "array", "items": {"type": "string", "enum": ["front", "top", "left", "iso"]},
                   "description": "Виды; front обязателен, по умолчанию все четыре"},
+        "section": {"description": "Разрез A-A: true или {\"view\": \"front\"|\"top\"|\"left\"}; плоскость горизонтальная, "
+                                   "через ось самого крупного отверстия, виден в лицо на выбранном виде",
+                    "oneOf": [{"type": "boolean"}, {"type": "object", "properties": {
+                        "view": {"type": "string", "enum": ["front", "top", "left"]}}, "additionalProperties": False}]},
+        "requirements": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 300},
+                         "description": "Технические требования, по пункту на строку, без номеров"},
         "dimensions": {"type": "boolean", "description": "Ставить размеры (по умолчанию да)"},
         "stamp": {"type": "object", "properties": {
             "name": {"type": "string", "maxLength": 200}, "designation": {"type": "string", "maxLength": 200},
@@ -192,6 +199,6 @@ TOOLS: list[Tool] = [
          description="Показать чертёж детали по ЕСКД (виды, размеры, основная надпись), не записывая файлы.",
          input_schema=_SCHEMA, handler=drawing_preview, writes=False),
     Tool(name="drawing_create",
-         description="Создать чертёж .cdw рядом с деталью: виды, размеры, основная надпись. Человек подтверждает.",
+         description="Создать чертёж .cdw рядом с деталью: виды, разрез, размеры, технические требования, основная надпись. Человек подтверждает.",
          input_schema=_SCHEMA, handler=drawing_create, writes=True),
 ]
