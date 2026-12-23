@@ -112,7 +112,8 @@ CLAUDE_APPEND_PROMPT = (
     "Деталь по месту в открытой сборке: kompas_selection, assembly_part_preview, assembly_part_add. "
     "Долгую работу из многих шагов (чертежи всех деталей сборки, пачка деталей) ставь заданием job_submit: оно идёт в "
     "фоне, пока оно идёт, записывать нельзя, а состояние читай через job_status. "
-    "Не создавай файлов в рабочей папке и не запускай команды: всё нужное есть в инструментах MKGA."
+    "Не создавай файлов в рабочей папке и не запускай команды: всё нужное есть в инструментах MKGA. "
+    "Если без скрипта не обойтись, сделай один файл и запусти его один раз, а не серию мелких команд."
 )
 
 
@@ -604,6 +605,7 @@ class ToolInfo:
     title: str
     kind: str = "other"
     arguments: dict = field(default_factory=dict)
+    locations: list = field(default_factory=list)   # [{"path": ...}] из запроса разрешения (файлы вызова)
 
 
 # ask_permission(tool, options) -> optionId или None (отказ/отмена). options: [{"optionId","name","kind"}],
@@ -1108,7 +1110,8 @@ class AcpSession:
         kind = data.get("kind") or self._tool_kinds.get(tool_id) or "other"
         raw_input = data.get("rawInput")
         arguments = raw_input if isinstance(raw_input, dict) else {}
-        tool = ToolInfo(tool_id, str(title), str(kind), arguments)
+        tool = ToolInfo(tool_id, str(title), str(kind), arguments,
+                        [item for item in (data.get("locations") or []) if isinstance(item, dict) and item.get("path")])
         options = [o for o in (params.get("options") or []) if isinstance(o, dict)]
         ask = self._ask
         cancelled = {"outcome": {"outcome": "cancelled"}}
