@@ -174,6 +174,13 @@ def main() -> int:
                         print("Unload:", comp.Unload(True), "LoadState:", comp.LoadState)
                         print("Load:", comp.Load(True), "LoadState:", comp.LoadState, "FileName:", comp.FileName)
                         print("Changed:", doc.Changed)
+                    elif name in ("part_saveas", "part_saveas_modified"):
+                        dst.unlink()                         # пусть новый файл создаст сам КОМПАС
+                        comp.FileName = str(src)             # вернуть прежнюю ссылку: меняем только через SaveAs
+                        method = comp.SaveAs if name == "part_saveas" else comp.SaveModifiedPartAs
+                        print(name, "->", method(str(dst)))
+                        print("FileName компонента после:", comp.FileName, "Changed:", doc.Changed, "dst есть:", dst.exists())
+                        print("Parts.Count:", top.Parts.Count, "mates:", top.MateConstraints.Count)
                     elif name == "modified":
                         print("IsModified (IFeature7):", top.IsModified(True), comp.IsModified(True))
                     elif name == "saveas_other":
@@ -223,7 +230,7 @@ def main() -> int:
                     step("keep: состав, положения, масса после смены", keep)
                 with __import__("contextlib").suppress(Exception):
                     state["doc"].Close(0)
-            for name in ("rebuild_doc", "needrebuild", "unload_load", "modified", "saveas_other", "replace"):
+            for name in ("part_saveas", "part_saveas_modified"):
                 step(f"variant {name}", variant(name))
         print("\nДокументов до и после:", before, k.app7.Documents.Count)
     print("\nИтог (перенесите в docs/RENAME.md):")
