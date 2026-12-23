@@ -9,10 +9,18 @@ from mkga.core import drawing_notes as dn
 
 class NotesTest(unittest.TestCase):
     def test_order_and_wording(self):
-        lines = dn.compose(dn.check_notes({"bend_radius": 3, "through_holes": True, "fillet_radius": 2.5,
-                                           "general_tolerances": True, "reference_sizes": True}))
+        lines = dn.compose(dn.check_notes({"bend_radius": 3, "bend_angle": 90, "bend_angle_tolerance": 1,
+                                           "through_holes": True, "fillet_radius": 2.5, "general_tolerances": True, "reference_sizes": True}))
         self.assertEqual(lines, ["*Размеры для справок.", dn.GENERAL_TOLERANCES, "Неуказанные радиусы скруглений 2,5 мм.",
                                  dn.THROUGH_HOLES, "Радиусы гибки всех сгибов 3 мм, углы 90°±1°."])
+
+    def test_bend_angle_only_when_given(self):
+        self.assertEqual(dn.compose(dn.check_notes({"bend_radius": 2})), ["Радиусы гибки всех сгибов 2 мм."])
+        self.assertEqual(dn.compose(dn.check_notes({"bend_radius": 2, "bend_angle": 90})),
+                         ["Радиусы гибки всех сгибов 2 мм, углы 90°."])
+        for bad in ({"bend_angle": 90}, {"bend_radius": 2, "bend_angle_tolerance": 1}):
+            with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
+                dn.check_notes(bad)
 
     def test_nothing_is_invented(self):
         self.assertEqual(dn.compose(dn.check_notes(None)), [])
