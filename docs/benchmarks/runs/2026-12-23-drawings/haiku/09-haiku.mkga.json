@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "Уголок 40x25x4, длина 60",
+  "params": {"A": 25, "B": 40, "T": 4, "L": 60},
+  "ops": [
+    {"op": "sketch", "id": "profile", "plane": "XOY", "shapes": [{"polyline": {"points": [[0, 0], [40, 0], [40, 4], [4, 4], [4, 25], [0, 25]], "closed": true}}]},
+    {"op": "extrude", "sketch": "profile", "depth": "L"}
+  ],
+  "props": {"title": "Уголок 40x25x4x60"},
+  "expect": {
+    "volume_mm3": "(B*T + (A-T)*T)*L",
+    "volume_tol": 1e-6,
+    "bbox_mm": [0, 0, 0, "B", "A", "L"],
+    "bbox_tol_mm": 0.001
+  }
+}

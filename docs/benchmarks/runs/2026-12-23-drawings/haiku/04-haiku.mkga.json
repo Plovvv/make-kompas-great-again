@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "Вал ступенчатый Ø26x35 / Ø18x25 / Ø12x18",
+  "params": {"R1": 13, "R2": 9, "R3": 6, "L1": 35, "L2": 25, "L3": 18},
+  "ops": [
+    {"op": "sketch", "id": "profile", "plane": "XOY", "shapes": [{"polyline": {"points": [[0, 0], [0, 13], [35, 13], [35, 9], [60, 9], [60, 6], [78, 6], [78, 0]], "closed": true}}]},
+    {"op": "revolve", "sketch": "profile", "axis": "OX", "angle": 360}
+  ],
+  "props": {"title": "Вал ступенчатый"},
+  "expect": {
+    "volume_mm3": "pi*(R1**2*L1 + R2**2*L2 + R3**2*L3)",
+    "volume_tol": 1e-6,
+    "bbox_mm": [0, "-R1", "-R1", "L1+L2+L3", "R1", "R1"],
+    "bbox_tol_mm": 0.001
+  }
+}
