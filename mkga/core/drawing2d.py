@@ -45,6 +45,7 @@ class ModelData:
     marking: str = ""
     material: str = ""
     mass_g: float = 0.0
+    flat: tuple | None = None        # габарит развёртки (x1, y1, z1, x2, y2, z2): только если просили unfold
 
 
 @dataclass
@@ -57,7 +58,7 @@ class Report:
     notes: list = field(default_factory=list)       # что агент решил сам (лист, виды): не замечания
 
 
-def read_model(kompas: Kompas, path: Path) -> ModelData:
+def read_model(kompas: Kompas, path: Path, unfold: bool = False) -> ModelData:
     """Прочитать деталь по КОПИИ файла (открытую у человека деталь это не трогает)."""
     from . import params3d, selection
     from .model3d import Part
@@ -77,7 +78,27 @@ def read_model(kompas: Kompas, path: Path) -> ModelData:
                 axis = selection._circle_axis(edge.raw.MathCurve, selection._Frame(None))
                 if axis:
                     data.circles.append((tuple(axis["axis_point"]), tuple(axis["axis_dir"]), edge.radius))
+            if unfold:
+                data.flat = _flat_bounds(top)
     return data
+
+
+def _flat_bounds(top) -> tuple:
+    """Габарит развёртки листовой детали: «Параметры развёртки» с Unfold=True, потом назад (копия, не сохраняется).
+
+    Живой v25 (23.12.2026): параметры берутся у контейнера листового металла, Unfold=True меняет габарит модели;
+    UpdateParam это свойство, не метод. Ограничение: сгибы по k=0,4 (поправка КОМПАС по умолчанию).
+    """
+    try:
+        params = com_iface.get(top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+    except Exception as exc:  # noqa: BLE001
+        raise KompasError("unfold: у детали нет листового тела (развёртка только для листовых деталей)") from exc
+    with com_errors("габарит развёртки"):
+        params.Unfold = True
+        try:
+            return tuple(read_bounds(top))
+        finally:
+            params.Unfold = False
 
 
 def _project(view, point: Sequence[float]) -> tuple[float, float]:
@@ -323,6 +344,48 @@ def check_main_view(raw) -> str:
     raise dl.LayoutError("main_view: auto, front, top или left")
 
 
+def check_unfold(raw) -> bool:
+    if raw is None or raw is False:
+        return False
+    if raw is True:
+        return True
+    raise dl.LayoutError("unfold: true или не указывать (главный вид станет развёрткой листовой детали)")
+
+
+def flat_box(flat: Sequence[float], like: tuple) -> tuple:
+    """Рамка вида развёртки (x0, y0, x1, y1, масштаб 1:1, вокруг начала вида) по габариту развёртки.
+
+    Две большие стороны габарита; длинная идёт по горизонтали, если прежний вид был шире высоты. Положение
+    начала вида после Rebuild живой проверкой не подтверждено, поэтому рамка центрирована.
+    """
+    dims = sorted((abs(flat[3] - flat[0]), abs(flat[4] - flat[1]), abs(flat[5] - flat[2])), reverse=True)[:2]
+    long_side, short_side = dims
+    wide = (like[2] - like[0]) >= (like[3] - like[1])
+    w, h = (long_side, short_side) if wide else (short_side, long_side)
+    return (-w / 2, -h / 2, w / 2, h / 2)
+
+
+def flat_dimensions(item: _View, offset: float = 8.0) -> list:
+    """Два габаритных размера вида развёртки: длина (снизу) и ширина (слева) по рамке вида."""
+    x0, y0, x1, y1 = item.box
+    return [dd.Linear(item.name, (x0, y0), (x1, y0), True, offset, abs(x1 - x0)),
+            dd.Linear(item.name, (x0, y0), (x0, y1), False, offset, abs(y1 - y0))]
+
+
+def _unfold_view(item: _View, model: ModelData, warnings: list) -> None:
+    """Главный вид становится развёрткой с линиями сгибов (проверено на v25: Unfold, BendLinesVisible, Update, Rebuild)."""
+    if model.flat is None:
+        raise KompasError("unfold: габарит развёртки не прочитан")
+    with com_errors("вид развёртки"):
+        com_iface.put(item.view, "IAssociationView", "Unfold", True)
+        com_iface.put(item.view, "IAssociationView", "BendLinesVisible", True)
+        if not item.view.Update():
+            raise KompasError("КОМПАС не обновил вид развёртки")
+        com_iface.call(item.view, "IAssociationView", "Rebuild")       # без Rebuild геометрия вида не меняется
+    item.box = flat_box(model.flat, item.box)
+    warnings.append("рамка вида развёртки рассчитана по габариту развёртки: положение вида проверьте глазами")
+
+
 def check_section(raw) -> tuple[bool, str | None]:
     """`section`: false/нет, true или {"view": "front|top|left"} -> (нужен, вид)."""
     if not raw:
@@ -338,7 +401,7 @@ def check_section(raw) -> tuple[bool, str | None]:
 def build(kompas: Kompas, source: Path, spec: dict):
     """Построить чертёж детали `source` в НОВОМ скрытом документе; после блока он закрывается без сохранения.
 
-    `spec`: format (auto, A4-A0; по умолчанию auto: самый маленький лист, где масштаб не мельче 1:5), notes (типовые ТТ), scale (строка ГОСТ или нет), views, dimensions (bool), stamp (dict).
+    `spec`: format (auto, A4-A0; по умолчанию auto: самый маленький лист, где масштаб не мельче 1:5), notes (типовые ТТ), scale (строка ГОСТ или нет), unfold (bool: главный вид развёртка листовой детали), views, dimensions (bool), stamp (dict).
     Отдаёт (документ, Report); сохраняет вызывающий через `kompas.save_as` в своей сессии.
     """
     sheet_format = spec.get("format") or "auto"
@@ -351,12 +414,13 @@ def build(kompas: Kompas, source: Path, spec: dict):
         raise dl.LayoutError("views: без повторов, обязателен front, допустимы " + ", ".join(PROJECTIONS))
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
     want_section, section_source = check_section(spec.get("section"))
+    want_unfold = check_unfold(spec.get("unfold"))
     requirements = dn.compose(dn.check_notes(spec.get("notes"))) + check_requirements(spec.get("requirements"))
     if len(requirements) > MAX_REQUIREMENTS:
         raise dl.LayoutError(f"технических требований не больше {MAX_REQUIREMENTS} (с пунктами из notes)")
     if section_source and section_source not in names:
         raise dl.LayoutError(f"разрез на виде {section_source}, а его нет в views")
-    model = read_model(kompas, source)
+    model = read_model(kompas, source, unfold=True) if want_unfold else read_model(kompas, source)
     warnings: list[str] = []
     notes: list[str] = []
     dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
@@ -380,13 +444,21 @@ def build(kompas: Kompas, source: Path, spec: dict):
             if not sheet.Update():
                 raise KompasError("КОМПАС не сменил формат листа")
         items = _add_views(kompas, doc, source, names, model, main)
+        flat_names = set()
+        if want_unfold:
+            main_item = next(i for i in items if i.name == "front")
+            _unfold_view(main_item, model, warnings)
+            flat_names.add("front")
         if want_section:
             base, line = section_plan(items, model, section_source)
             items.append(_add_section(doc, source, base, line, model))
         sizes = {i.name: (i.box[2] - i.box[0], i.box[3] - i.box[1]) for i in items}
         planned = []
         if spec.get("dimensions", True):
-            planned = dd.plan([dimension_view(i, model) for i in items if i.name not in ("iso", "section")])
+            planned = dd.plan([dimension_view(i, model) for i in items if i.name not in {"iso", "section"} | flat_names])
+            for i in items:
+                if i.name in flat_names:
+                    planned = flat_dimensions(i) + planned
         ladder = max((d.offset for d in planned if isinstance(d, dd.Linear)), default=0.0)
         reserved = []
         demand_box = None

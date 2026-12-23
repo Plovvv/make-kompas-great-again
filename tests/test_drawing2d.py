@@ -67,3 +67,28 @@ class SectionAndRequirementsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnfoldHelpersTest(unittest.TestCase):
+    def test_check_unfold(self):
+        self.assertFalse(d2.check_unfold(None))
+        self.assertTrue(d2.check_unfold(True))
+        with self.assertRaises(d2.dl.LayoutError):
+            d2.check_unfold("yes")
+
+    def test_flat_box_follows_old_orientation(self):
+        flat = (-40.0, -30.0, 0.0, 65.969, 30.0, 2.0)          # 105,969 x 60 x 2
+        wide = d2.flat_box(flat, (0, 0, 80, 60))
+        self.assertAlmostEqual(wide[2] - wide[0], 105.969, places=3)
+        self.assertAlmostEqual(wide[3] - wide[1], 60.0, places=3)
+        tall = d2.flat_box(flat, (0, 0, 60, 80))
+        self.assertAlmostEqual(tall[2] - tall[0], 60.0, places=3)
+        self.assertAlmostEqual(tall[3] - tall[1], 105.969, places=3)
+
+    def test_flat_dimensions_cover_the_box(self):
+        item = d2._View("front", None, (), (-52.9845, -30.0, 52.9845, 30.0))
+        length, width = d2.flat_dimensions(item)
+        self.assertTrue(length.horizontal)
+        self.assertAlmostEqual(length.value, 105.969, places=3)
+        self.assertFalse(width.horizontal)
+        self.assertAlmostEqual(width.value, 60.0, places=3)

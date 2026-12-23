@@ -184,6 +184,9 @@ _SCHEMA = {
                                      "на большую грань, у остальных front"},
         "views": {"type": "array", "items": {"type": "string", "enum": ["front", "top", "left", "iso"]},
                   "description": "Виды; front обязателен, по умолчанию все четыре"},
+        "unfold": {"type": "boolean",
+                   "description": "Главный вид станет развёрткой листовой детали с линиями сгибов (только листовые "
+                                  "детали; на развёртке только два габаритных размера)"},
         "section": {"description": "Разрез A-A: true или {\"view\": \"front\"|\"top\"|\"left\"}; плоскость горизонтальная, "
                                    "через ось самого крупного отверстия, виден в лицо на выбранном виде",
                     "oneOf": [{"type": "boolean"}, {"type": "object", "properties": {

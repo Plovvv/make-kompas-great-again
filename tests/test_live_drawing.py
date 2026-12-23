@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mkga.core import api5, drawing2d
+from mkga.core import api5, com_iface, drawing2d
 from mkga.core import drawing_layout as dl
 from mkga.core.safe_io import BackupStore
 
@@ -92,3 +92,54 @@ class LiveDrawingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS"), "нужен запущенный КОМПАС (MKGA_LIVE_KOMPAS=1)")
+class LiveUnfoldDrawingTest(unittest.TestCase):
+    """Вид развёртки листовой детали (A25): своя деталь, размер развёртки сверяется с расчётом."""
+
+    def test_unfold_view(self):
+        from mkga.core.kompas import connect
+        from mkga.core.model3d import Part
+
+        kompas = connect()
+        out = Path(os.environ.get("MKGA_LIVE_OUT") or tempfile.mkdtemp(prefix="mkga-a25-"))
+        out.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="mkga-a25-work-"))
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        session = BackupStore(work / "backups").begin("test", "A25 unfold")
+        # расчёт: 80 + 20 прямая часть + дуга нейтрального слоя (3 + 0,4*2) * pi/2 = 105,969 на 60
+        expected = 100 + (3 + 0.4 * 2) * 3.141592653589793 / 2
+        for case in ("no_params", "xoy_plane", "base_face"):
+            with self.subTest(case):
+                part_path = work / f"bent_{case}.m3d"
+                with Part.new(kompas) as part:
+                    with part.sketch("XOY") as sk:
+                        sk.rect(-40, -30, 80, 60)
+                    part.sheet_body(sk, 2.0, 3.0)
+                    edge = [e for e in part.edges() if e.kind == "line" and abs(e.start[0] - 40) < 1e-6
+                            and abs(e.end[0] - 40) < 1e-6 and e.length > 59][0]
+                    part.sheet_flange(edge, 90.0, 20.0, 3.0, up=True)
+                    if case != "no_params":      # ответ на подсказку Fedor: нужна ли плоскость развёртки
+                        params = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+                        if case == "xoy_plane":
+                            params.UnfoldPlane = part.top.DefaultObject(1)
+                        else:
+                            face = [f for f in part.faces() if getattr(f, "IsPlanar", False)][0]
+                            params.UnfoldPlane = face
+                            params.FixedFaces = [face]
+                    part.save_as(session, part_path)
+                model = drawing2d.read_model(kompas, part_path, unfold=True)
+                flat = sorted((abs(model.flat[3] - model.flat[0]), abs(model.flat[4] - model.flat[1])), reverse=True)
+                self.assertAlmostEqual(flat[0], expected, delta=0.5)
+                self.assertAlmostEqual(flat[1], 60.0, delta=0.1)
+                target = out / f"unfold_{case}.cdw"
+                with drawing2d.build(kompas, part_path, {"unfold": True, "dimensions": True}) as (doc, report):
+                    target.unlink(missing_ok=True)
+                    kompas.save_as(session, doc, target)
+                print("unfold", case, report.sheet_format, dl.scale_label(report.scale), report.views, report.dimensions,
+                      report.warnings)
+                (out / f"unfold_{case}.png").write_bytes(api5.render_drawing(kompas, target, dpi=100))
+                self.assertIn("front", report.views)
+                self.assertGreaterEqual(report.dimensions, 2)        # длина и ширина развёртки
+                self.assertEqual([w for w in report.warnings if "показывает" in w or "не построился" in w], [])
