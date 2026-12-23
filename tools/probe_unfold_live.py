@@ -280,6 +280,34 @@ def straighten5(kompas):
                 part.close()
 
 
+def straighten6(kompas):
+    """Add(536) с Update=True: что на самом деле стало с габаритом (развёртка), даже при Valid False."""
+    for fi in (7, 8, 9):
+        part = new_bent(kompas)
+        try:
+            flat = [f for f in part.faces() if getattr(f, "IsPlanar", False)]
+            item = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens").Add(536)
+            item.FixedFace = flat[fi]
+            item.BendObjects = [com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBends").Item(0)]
+            ok = item.Update()
+            print(f"face={fi}: Update={ok} Valid={item.Valid}")
+            report(part, "после")
+            try:
+                part.doc.RebuildDocument()
+                report(part, "после RebuildDocument")
+            except Exception as exc:  # noqa: BLE001
+                print("  RebuildDocument:", str(exc)[:100])
+            try:
+                params = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+                print("  UnfoldParameters:", params, getattr(params, "Unfold", "?"))
+            except Exception as exc:  # noqa: BLE001
+                print("  UnfoldParameters нет:", str(exc)[:100])
+        except Exception as exc:  # noqa: BLE001
+            print(f"face={fi} не вышло:", str(exc)[:150])
+        finally:
+            part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -287,7 +315,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"straighten6": straighten6, "straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
