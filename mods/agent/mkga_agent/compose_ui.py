@@ -38,14 +38,14 @@ class UserBubble(tk.Canvas):
 
     def __init__(self, master, theme, text: str, *, column: int):
         palette = theme.palette
-        super().__init__(master, background=palette.surface, highlightthickness=0, borderwidth=0,
+        super().__init__(master, background=palette.bg, highlightthickness=0, borderwidth=0,
                          width=column, height=theme.px(40))
         self.theme = theme
         self._text = text
         self._column = column
         self._fill = palette.accent_soft
         self._fg = palette.text
-        self._bg = palette.surface
+        self._bg = palette.bg
         self._font = tkfont.nametofont("TkTextFont")
         self._photos: list[tk.PhotoImage] = []
         self._photos_size = 0
@@ -169,3 +169,105 @@ class RoundButton(tk.Canvas):
             self.create_line(c, c + s, c, c - s, fill=glyph, width=w, capstyle="round")
             self.create_line(c - s, c - s * 0.1, c, c - s, c + s, c - s * 0.1, fill=glyph, width=w,
                              capstyle="round", joinstyle="round")
+
+
+class Chip(tk.Label):
+    """Компактный выбор без рамки: «qwen3 ⌄», по нажатию меню (замена `ttk.Combobox` в строке запроса).
+
+    Совместима с тем, что окно делало с комбобоксом: `textvariable`, `configure(values=...)`, `cget("values")`,
+    событие `<<ComboboxSelected>>`; `width` принимается и игнорируется (ширина по тексту).
+    """
+
+    ARROW = " ⌄"
+
+    def __init__(self, master, theme, *, textvariable: tk.StringVar, max_chars: int = 26, background: str | None = None,
+                 **_ignored):
+        palette = theme.palette
+        self._palette = palette
+        self._bg = background or palette.surface
+        super().__init__(master, background=self._bg, foreground=palette.muted, cursor="hand2",
+                         font=tkfont.nametofont("TkTextFont"), borderwidth=0,
+                         padx=theme.px(8), pady=theme.px(4))
+        self._var = textvariable
+        self._values: list[str] = []
+        self._max_chars = max_chars
+        self._var.trace_add("write", lambda *_a: self._sync())
+        self.bind("<Button-1>", self._popup)
+        self.bind("<Enter>", lambda _e: super(Chip, self).configure(foreground=self._palette.text,
+                                                                    background=self._palette.accent_soft))
+        self.bind("<Leave>", lambda _e: super(Chip, self).configure(foreground=self._palette.muted,
+                                                                    background=self._bg))
+        self._sync()
+
+    def _sync(self) -> None:
+        text = self._var.get() or ""
+        if len(text) > self._max_chars:
+            text = text[: self._max_chars - 1] + "…"
+        try:
+            super().configure(text=text + self.ARROW)
+        except tk.TclError:
+            pass
+
+    def configure(self, cnf=None, **kw):  # noqa: D401 - совместимость с комбобоксом
+        if cnf:
+            kw = {**cnf, **kw}
+        if "values" in kw:
+            self._values = [str(v) for v in kw.pop("values")]
+        kw.pop("width", None)
+        kw.pop("state", None)
+        if kw:
+            return super().configure(**kw)
+        return None
+
+    config = configure
+
+    def cget(self, key):
+        if key == "values":
+            return tuple(self._values)
+        return super().cget(key)
+
+    def _popup(self, _event=None) -> None:
+        if not self._values:
+            return
+        menu = tk.Menu(self, tearoff=False)
+        for value in self._values:
+            menu.add_command(label=value, command=lambda v=value: self._choose(v))
+        try:
+            menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def _choose(self, value: str) -> None:
+        self._var.set(value)
+        self.event_generate("<<ComboboxSelected>>")
+
+
+def autohide(scrollbar):
+    """Команда `yscrollcommand`: полоса прокрутки видна, только когда есть что прокручивать."""
+    def set_(first, last):
+        try:
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                scrollbar.grid_remove()
+            else:
+                scrollbar.grid()
+            scrollbar.set(first, last)
+        except tk.TclError:
+            pass
+    return set_
+
+
+class FlatButton(tk.Label):
+    """Плоская кнопка-значок без рамки («+» слева в строке запроса): подсветка при наведении."""
+
+    def __init__(self, master, theme, *, text: str, command, background: str | None = None):
+        palette = theme.palette
+        bg = background or palette.surface
+        font = tkfont.nametofont("TkTextFont").copy()
+        font.configure(size=int(font.cget("size") * 1.5) if int(font.cget("size")) > 0 else font.cget("size"))
+        self._font_ref = font
+        super().__init__(master, text=text, background=bg, foreground=palette.muted, font=font,
+                         cursor="hand2", borderwidth=0, padx=theme.px(8), pady=0)
+        self._command = command
+        self.bind("<Button-1>", lambda _e: self._command())
+        self.bind("<Enter>", lambda _e: self.configure(foreground=palette.text, background=palette.accent_soft))
+        self.bind("<Leave>", lambda _e: self.configure(foreground=palette.muted, background=bg))

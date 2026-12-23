@@ -196,6 +196,7 @@ class StartScreenTests(unittest.TestCase):
         for width in (10_000, window.theme.px(200)):
             window._place_selectors(width)
             self.assertEqual(int(window.model_frame.grid_info()["row"]), 3)
+        self.assertEqual(int(window.compose_left.grid_info()["row"]), 3)
         self.assertEqual(int(window.send_btn.grid_info()["row"]), 3)
         self.assertEqual(window.send_btn.cget("text"), "Отправить")
 
@@ -228,6 +229,45 @@ class StartScreenTests(unittest.TestCase):
         self._pump(1.0)
         self.assertNotEqual(int(bubble.cget("width")), before)       # перерисовывается по ширине переписки
         self.assertIn("Сделай втулку", window.text.get("1.0", "end"))
+
+    def test_message_actions_show_on_hover_and_stay_on_last(self) -> None:
+        """Действия под сообщением видны при наведении; постоянно только у последнего сообщения (A38)."""
+        window = self.window
+        window._hide_start_screen()
+        render = window.render
+        for text in ("Первое", "Второе"):
+            message = {"role": "user", "content": [{"type": "text", "text": text}]}
+            render.add_user(text, message=message)
+        window.root.update()
+        first, last = render._meta_lines
+        hidden = lambda tag: "meta_hidden" in window.text.tag_names(window.text.tag_ranges(tag)[0])  # noqa: E731
+        self.assertTrue(hidden(first))
+        self.assertFalse(hidden(last))
+        render._hover_meta(first)
+        self.assertFalse(hidden(first))
+        render._hover_meta(None)
+        self.assertTrue(hidden(first))
+        self.assertFalse(hidden(last))        # у последнего остаётся
+
+    def test_usage_menu_replaces_info_column(self) -> None:
+        window = self.window
+        window._apply_layout(window.theme.px(1500))
+        window.root.update()
+        self.assertFalse(window.info.winfo_ismapped())
+        menu = _FakeMenu()
+        with mock.patch.object(tk, "Menu", lambda *a, **k: menu):
+            window._show_usage_menu()
+        self.assertTrue(any("токен" in label.lower() or "диалог" in label.lower() for label in menu.labels))
+
+    def test_chips_replace_comboboxes_and_pick_from_menu(self) -> None:
+        window = self.window
+        window.model_box.configure(values=["А", "Б"])
+        picked = []
+        window.model_box.bind("<<ComboboxSelected>>", lambda _e: picked.append(window._model_var.get()), add="+")
+        window.model_box._choose("Б")
+        window.root.update()
+        self.assertEqual(picked[-1], "Б")
+        self.assertIn("Б", window.model_box.cget("text"))
 
     def test_attachments_are_above_input(self) -> None:
         window = self.window
