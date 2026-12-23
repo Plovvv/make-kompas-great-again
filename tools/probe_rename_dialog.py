@@ -206,7 +206,7 @@ def uia_watcher(pids: set[int], scenario: str, new_file: Path | None, seconds: i
     script = ROOT / "tools" / "probe_rename_uia.ps1"
     cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Pids",
            ",".join(map(str, sorted(pids))), "-Scenario", scenario, "-NewFile", str(new_file or ""), "-Seconds", str(seconds)]
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                             creationflags=0x08000000)       # CREATE_NO_WINDOW
 
 
