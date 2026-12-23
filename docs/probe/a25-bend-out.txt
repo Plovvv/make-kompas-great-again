@@ -1,0 +1,74 @@
+﻿python : test_sheet_body (tests.test_live_features.LiveFeatureTests.test_sheet_body) ... ERROR
+At line:1 char:690
++ ... G="utf-8"; (python -m unittest tests.test_live_features.LiveFeatureTe ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_sheet_body...body) ... ERROR:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+======================================================================
+ERROR: test_sheet_body (tests.test_live_features.LiveFeatureTests.test_sheet_body)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 102, in _execute
+    made = _FEATURE_OPERATIONS[op["op"]](part, op, sketches, features)
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 180, in _op_sheet
+    return part.sheet_body(sketches[op["sketch"]], op["thickness"], op["radius"])
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\features3d.py", line 134, in sheet_body
+    _check_built(body, "листовое тело", built)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\features3d.py", line 53, in _check_built
+    _fail(f"КОМПАС не смог построить: {what}")
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\features3d.py", line 43, in _fail
+    raise ModelError(message)
+mkga.core.model3d.ModelError: КОМПАС не смог построить: листовое тело
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\tests\test_live_features.py", line 68, in test_sheet_body
+    self.check([sk, dict({"op": "sheet", "sketch": "s", "thickness": 2}, **extra)], 80 * 60 * 2)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\tests\test_live_features.py", line 38, in check
+    build(recipe, self.kompas).close()      # расхождение объёма даёт RecipeError
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 81, in build
+    _execute(part, data)
+    ~~~~~~~~^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 108, in _execute
+    raise RecipeError(f"операция {index} ({op['op']}): {_text_of(exc)}") from exc
+mkga.core.expr.RecipeError: операция 2 (sheet): КОМПАС не смог построить: листовое тело
+
+----------------------------------------------------------------------
+Ran 1 test in 0.470s
+
+FAILED (errors=1)
+
+
+=== probe_bend_live ===
+рёбра на x=40: [(9, (40.0, -30.0, 0.0), (40.0, 30.0, 0.0)), (11, (40.0, -30.0, 2.0), (40.0, 30.0, 2.0))]
+отгиб по ребру 0 z=2.0 Direction=True
+  до: объём 9600.000, габарит (-40.0, -30.0, 0.0, 40.0, 30.0, 2.0)
+  Update: True Valid: True
+  после: объём 12753.982, габарит (-40.0, -30.0, -0.0, 45.0, 30.0, 25.0)
+отгиб по ребру 0 z=2.0 Direction=False
+  до: объём 9600.000, габарит (-40.0, -30.0, 0.0, 40.0, 30.0, 2.0)
+  Update: True Valid: True
+  после: объём 12753.982, габарит (-40.0, -30.0, -23.0, 45.0, 30.0, 2.0)
+отгиб по ребру 1 z=2.0 Direction=True
+  до: объём 9600.000, габарит (-40.0, -30.0, 0.0, 40.0, 30.0, 2.0)
+  Update: True Valid: True
+  после: объём 12753.982, габарит (-40.0, -30.0, -0.0, 45.0, 30.0, 25.0)
+отгиб по ребру 1 z=0.0 Direction=False
+  до: объём 9600.000, габарит (-40.0, -30.0, 0.0, 40.0, 30.0, 2.0)
+  Update: True Valid: True
+  после: объём 12753.982, габарит (-40.0, -30.0, -0.0, 45.0, 30.0, 25.0)
+сгиб по эскизу Direction=True
+  до: объём 9600.000, габарит (-40.0, -30.0, 0.0, 40.0, 30.0, 2.0)
+  не вышло: (-2147417851, 'Ошибка на сервере.', None, None)
+сгиб по эскизу Direction=False
+  до: объём 9600.000, габарит (-40.0, -30.0, 0.0, 40.0, 30.0, 2.0)
+  не вышло: (-2147417851, 'Ошибка на сервере.', None, None)
+

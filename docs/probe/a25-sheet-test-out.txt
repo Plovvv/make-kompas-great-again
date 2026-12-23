@@ -1,0 +1,49 @@
+﻿python : test_sheet_body (tests.test_live_features.LiveFeatureTests.test_sheet_body) ... 
+At line:1 char:668
++ ... KOMPAS="1"; python -m unittest tests.test_live_features.LiveFeatureTe ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_sheet_body...heet_body) ... :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  test_sheet_body (tests.test_live_features.LiveFeatureTests.test_sheet_body) (extra={'radius': 0}) ... ERROR
+test_sheet_bend (tests.test_live_features.LiveFeatureTests.test_sheet_bend) ... ok
+
+======================================================================
+ERROR: test_sheet_body (tests.test_live_features.LiveFeatureTests.test_sheet_body) (extra={'radius': 0})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 102, in _execute
+    made = _FEATURE_OPERATIONS[op["op"]](part, op, sketches, features)
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 180, in _op_sheet
+    return part.sheet_body(sketches[op["sketch"]], op["thickness"], op["radius"])
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\features3d.py", line 134, in sheet_body
+    _check_built(body, "листовое тело", built)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\features3d.py", line 53, in _check_built
+    _fail(f"КОМПАС не смог построить: {what}")
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\features3d.py", line 43, in _fail
+    raise ModelError(message)
+mkga.core.model3d.ModelError: КОМПАС не смог построить: листовое тело
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\tests\test_live_features.py", line 70, in test_sheet_body
+    self.check([self.SHEET, dict({"op": "sheet", "sketch": "s", "thickness": 2}, **extra)], 80 * 60 * 2)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\tests\test_live_features.py", line 38, in check
+    build(recipe, self.kompas).close()      # расхождение объёма даёт RecipeError
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 81, in build
+    _execute(part, data)
+    ~~~~~~~~^^^^^^^^^^^^
+  File "C:\Users\fedor\Project\Kompas\MKGA-a25b\mkga\core\recipe_build.py", line 108, in _execute
+    raise RecipeError(f"операция {index} ({op['op']}): {_text_of(exc)}") from exc
+mkga.core.expr.RecipeError: операция 2 (sheet): КОМПАС не смог построить: листовое тело
+
+----------------------------------------------------------------------
+Ran 2 tests in 33.040s
+
+FAILED (errors=1)

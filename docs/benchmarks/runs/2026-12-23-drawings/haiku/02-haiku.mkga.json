@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Пластина 90x55x8 с 4 отв. Ø6,5",
+  "params": {"W": 90, "H": 55, "T": 8, "d": 6.5},
+  "ops": [
+    {"op": "sketch", "id": "plate", "plane": "XOY", "shapes": [{"polyline": {"points": [[0, 0], [90, 0], [90, 55], [0, 55]], "closed": true}}]},
+    {"op": "extrude", "sketch": "plate", "depth": "T"},
+    {"op": "hole", "plane": "XOY", "diameter": "d", "at": [[9, 9], [81, 9], [9, 46], [81, 46]]}
+  ],
+  "props": {"title": "Пластина 90x55x8"},
+  "expect": {
+    "volume_mm3": "W*H*T - 4*pi*(d/2)**2*T",
+    "volume_tol": 1e-6,
+    "bbox_mm": [0, 0, 0, "W", "H", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}

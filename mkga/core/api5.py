@@ -499,6 +499,8 @@ class FakeApi5:
     def _iface_(self, iface: str, kind: str, member: str, args: tuple):
         if (iface, member) == ("KompasObject", "Document3D"):
             return self
+        if (iface, member) == ("KompasObject", "ActiveDocument3D"):     # снимок текущего вида (A37)
+            return self
         if iface != "ksDocument3D":
             raise NotImplementedError(f"фейк API5: {iface}.{member}")
         if member == "Open":

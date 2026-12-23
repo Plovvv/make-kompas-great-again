@@ -1,0 +1,7 @@
+{"schema":1,"name":"Пластина с пазом 85x50x7","params":{"W":85,"H":50,"T":7,"sl":40,"sw":9},
+"ops":[{"op":"sketch","id":"p","plane":"XOY","shapes":[{"polyline":{"points":[["-W/2","-H/2"],["W/2","-H/2"],["W/2","H/2"],["-W/2","H/2"]],"closed":true}}]},
+{"op":"extrude","sketch":"p","depth":"T"},
+{"op":"sketch","id":"s","plane":"XOY","shapes":[{"polyline":{"points":[["-sl/2","-sw/2"],["sl/2","-sw/2"],["sl/2","sw/2"],["-sl/2","sw/2"]],"closed":true}}]},
+{"op":"cut_extrude","sketch":"s","direction":"both"}],
+"props":{"title":"Пластина с пазом 85x50x7"},
+"expect":{"volume_mm3":"W*H*T-sl*sw*T","volume_tol":1e-6,"bbox_mm":["-W/2","-H/2",0,"W/2","H/2","T"],"bbox_tol_mm":0.001}}

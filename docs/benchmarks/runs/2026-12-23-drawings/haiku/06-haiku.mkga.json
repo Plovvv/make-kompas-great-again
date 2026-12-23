@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "Пластина 85x50x7 с сквозным пазом 40x9",
+  "params": {"W": 85, "H": 50, "T": 7, "SL": 40, "SW": 9},
+  "ops": [
+    {"op": "sketch", "id": "plate", "plane": "XOY", "shapes": [{"polyline": {"points": [[0, 0], [85, 0], [85, 50], [0, 50]], "closed": true}}]},
+    {"op": "extrude", "sketch": "plate", "depth": "T"},
+    {"op": "sketch", "id": "slot", "plane": "XOY", "shapes": [{"polyline": {"points": [[22.5, 20.5], [62.5, 20.5], [62.5, 29.5], [22.5, 29.5]], "closed": true}}]},
+    {"op": "cut_extrude", "sketch": "slot", "direction": "both"}
+  ],
+  "props": {"title": "Пластина с пазом 85x50x7"},
+  "expect": {
+    "volume_mm3": "W*H*T - SL*SW*T",
+    "volume_tol": 1e-6,
+    "bbox_mm": [0, 0, 0, "W", "H", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}

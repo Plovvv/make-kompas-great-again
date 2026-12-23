@@ -1,0 +1,8 @@
+{"schema":1,"name":"Фланец 90x30x12","params":{"D":90,"d":30,"T":12,"dh":8,"P":68},
+"ops":[{"op":"sketch","id":"o","plane":"XOY","shapes":[{"circle":{"x":0,"y":0,"r":"D/2"}}]},
+{"op":"extrude","sketch":"o","depth":"T"},
+{"op":"sketch","id":"b","plane":"XOY","shapes":[{"circle":{"x":0,"y":0,"r":"d/2"}}]},
+{"op":"cut_extrude","sketch":"b","direction":"both"},
+{"op":"hole","plane":"XOY","offset":"T","diameter":"dh","circle":{"count":4,"radius":"P/2","angle_deg":0}}],
+"props":{"title":"Фланец 90x30x12"},
+"expect":{"volume_mm3":"pi/4*(D**2-d**2)*T-4*pi*(dh/2)**2*T","volume_tol":1e-6,"bbox_mm":["-D/2","-D/2",0,"D/2","D/2","T"],"bbox_tol_mm":0.001}}

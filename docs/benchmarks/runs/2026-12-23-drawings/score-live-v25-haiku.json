@@ -1,0 +1,247 @@
+{
+  "from_drawing": true,
+  "schema": 1,
+  "fake_kompas": false,
+  "note": "",
+  "kompas_version": "25.0.5.0",
+  "tasks_total": 10,
+  "results": [
+    {
+      "task": 1,
+      "model": "haiku",
+      "file": "01-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 18208.67102,
+      "expected_volume_mm3": 18208.67102,
+      "volume_rel_error": 1.1345088741237295e-11,
+      "extents_mm": [
+        28.0,
+        32.0,
+        32.0
+      ],
+      "expected_extents_mm": [
+        28.0,
+        32.0,
+        32.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 142.9381,
+      "expected_mass_g": 142.9381
+    },
+    {
+      "task": 2,
+      "model": "haiku",
+      "file": "02-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 38538.141683,
+      "expected_volume_mm3": 38538.141683,
+      "volume_rel_error": 2.2482169478326436e-12,
+      "extents_mm": [
+        8.0,
+        55.0,
+        90.0
+      ],
+      "expected_extents_mm": [
+        8.0,
+        55.0,
+        90.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 302.5244,
+      "expected_mass_g": 302.5244
+    },
+    {
+      "task": 3,
+      "model": "haiku",
+      "file": "03-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 65445.65816,
+      "expected_volume_mm3": 65445.65816,
+      "volume_rel_error": 6.378586508146744e-12,
+      "extents_mm": [
+        12.0,
+        90.0,
+        90.0
+      ],
+      "expected_extents_mm": [
+        12.0,
+        90.0,
+        90.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 513.7484,
+      "expected_mass_g": 513.7484
+    },
+    {
+      "task": 4,
+      "model": "haiku",
+      "file": "04-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 26979.997709,
+      "expected_volume_mm3": 26979.997709,
+      "volume_rel_error": 1.0796626679722208e-12,
+      "extents_mm": [
+        26.0,
+        26.0,
+        78.0
+      ],
+      "expected_extents_mm": [
+        26.0,
+        26.0,
+        78.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 211.793,
+      "expected_mass_g": 211.793
+    },
+    {
+      "task": 5,
+      "model": "haiku",
+      "file": "05-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 1373.932203,
+      "expected_volume_mm3": 1373.932203,
+      "volume_rel_error": 1.2252206458334148e-10,
+      "extents_mm": [
+        8.0,
+        17.0,
+        19.62991
+      ],
+      "expected_extents_mm": [
+        8.0,
+        17.0,
+        19.629909
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 10.7854,
+      "expected_mass_g": 10.7854
+    },
+    {
+      "task": 6,
+      "model": "haiku",
+      "file": "06-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 27230.0,
+      "expected_volume_mm3": 27230.0,
+      "volume_rel_error": 1.3360186584986093e-16,
+      "extents_mm": [
+        7.0,
+        50.0,
+        85.0
+      ],
+      "expected_extents_mm": [
+        7.0,
+        50.0,
+        85.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 213.7555,
+      "expected_mass_g": 213.7555
+    },
+    {
+      "task": 7,
+      "model": "haiku",
+      "file": "07-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 23237.57546,
+      "expected_volume_mm3": 23237.57546,
+      "volume_rel_error": 1.89510878773259e-11,
+      "extents_mm": [
+        34.0,
+        48.0,
+        48.0
+      ],
+      "expected_extents_mm": [
+        34.0,
+        48.0,
+        48.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 182.415,
+      "expected_mass_g": 182.415
+    },
+    {
+      "task": 8,
+      "model": "haiku",
+      "file": "08-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 63408.335324,
+      "expected_volume_mm3": 63408.335324,
+      "volume_rel_error": 4.2651702356998145e-12,
+      "extents_mm": [
+        12.0,
+        90.0,
+        90.0
+      ],
+      "expected_extents_mm": [
+        12.0,
+        90.0,
+        90.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 497.7554,
+      "expected_mass_g": 497.7554
+    },
+    {
+      "task": 9,
+      "model": "haiku",
+      "file": "09-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 14640.0,
+      "expected_volume_mm3": 14640.0,
+      "volume_rel_error": 0.0,
+      "extents_mm": [
+        25.0,
+        40.0,
+        60.0
+      ],
+      "expected_extents_mm": [
+        25.0,
+        40.0,
+        60.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 114.924,
+      "expected_mass_g": 114.924
+    },
+    {
+      "task": 10,
+      "model": "haiku",
+      "file": "10-haiku.mkga.json",
+      "status": "ok",
+      "volume_mm3": 37320.365668,
+      "expected_volume_mm3": 37320.365668,
+      "volume_rel_error": 5.242459358139436e-13,
+      "extents_mm": [
+        12.0,
+        45.0,
+        70.0
+      ],
+      "expected_extents_mm": [
+        12.0,
+        45.0,
+        70.0
+      ],
+      "extents_ok": true,
+      "error": "",
+      "mass_g": 292.9649,
+      "expected_mass_g": 292.9649
+    },
+    {
+      "task": 11,
+      "model": "haiku",
+      "file": "11-haiku.question.txt",
+      "status": "asked",
+      "error": ""
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "Пластина 70x45x12, R6 по углам, фаска 1x45 по верхним кромкам",
+  "params": {"W": 70, "H": 45, "T": 12, "R": 6, "C": 1},
+  "ops": [
+    {"op": "sketch", "id": "plate", "plane": "XOY", "shapes": [{"polyline": {"points": [[0, 0], [70, 0], [70, 45], [0, 45]], "closed": true}}]},
+    {"op": "extrude", "sketch": "plate", "depth": "T"},
+    {"op": "fillet", "edges": {"kind": "line", "parallel": "z"}, "radius": "R"},
+    {"op": "chamfer", "edges": {"max": "z"}, "distance": "C"}
+  ],
+  "props": {"title": "Пластина со скруглениями 70x45x12"},
+  "expect": {
+    "volume_mm3": "W*H*T - 4*(1-pi/4)*R**2*T - C**2/2*(2*(W-2*R) + 2*(H-2*R) + 2*pi*(R-C/3))",
+    "volume_tol": 1e-3,
+    "bbox_mm": [0, 0, 0, "W", "H", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}
