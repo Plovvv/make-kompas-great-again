@@ -1,0 +1,60 @@
+{
+  "id": "sz-handle-plastic",
+  "category": "profiles",
+  "subcategory": "handles",
+  "number": "(пластиковая)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Ручка-скоба пластиковая 90-140",
+  "aliases": [],
+  "kind_name": "Ручка пластиковая",
+  "full_name": "Ручка дверная пластиковая",
+  "section": "other",
+  "shape": "handle_u",
+  "material": {
+    "name": "АБС-пластик",
+    "density": 1.05
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): A813 https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_plastikovaya_90_mm_a813/, A812 https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_plastikovaya_120_mm_a812/, D25 https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_plastikovaya_140_mm_d25/",
+  "verified": false,
+  "notes": "Выпуклый верх и скругления не моделируются, перекладина плоская. Глубина отверстий A813 и A812 (27 мм) снята с модели. У D25 сверху колодец под головку винта.",
+  "sizes": {
+    "90 мм": {
+      "round": 1,
+      "C": 90,
+      "L": 108,
+      "W": 18,
+      "H": 34,
+      "tb": 7,
+      "lw": 18,
+      "d": 6,
+      "D": 0,
+      "hh": 27
+    },
+    "120 мм": {
+      "round": 1,
+      "C": 120,
+      "L": 144,
+      "W": 24,
+      "H": 40,
+      "tb": 13,
+      "lw": 24,
+      "d": 8.5,
+      "D": 0,
+      "hh": 27
+    },
+    "140 мм": {
+      "round": 0,
+      "C": 122,
+      "L": 140,
+      "W": 25.8,
+      "H": 40,
+      "tb": 9.3,
+      "lw": 22.6,
+      "d": 6.5,
+      "D": 13,
+      "hh": 5
+    }
+  }
+}
