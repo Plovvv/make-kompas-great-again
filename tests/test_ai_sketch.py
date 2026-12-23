@@ -118,7 +118,8 @@ class SketchWindowTests(unittest.TestCase):
         self.addCleanup(root.destroy)
         win = open_sketch(root, base_png(284, 302), "")
         win.update()
-        self.assertGreater(win.scale, 1.0)                       # маленькая картинка увеличена
+        self.assertGreaterEqual(win.scale, 1.0)                  # маленькая картинка не уменьшается
+        self.assertLessEqual(win.winfo_height(), win.winfo_screenheight() - win.theme.px(120))   # низ не уходит за экран
         self.assertGreaterEqual(win.winfo_width(), win.theme.px(660) - 2)
         for widget in (win.ok_btn, win.undo_btn, *win.tool_buttons.values()):
             self.assertTrue(widget.winfo_ismapped())
