@@ -55,7 +55,7 @@ COARSE_PITCH = [(1, 0.25), (1.2, 0.25), (1.4, 0.3), (1.6, 0.35), (1.8, 0.35), (2
                 (45, 4.5), (48, 5.0), (52, 5.0), (56, 5.5), (60, 5.5), (64, 6.0)]
 # Формы, у которых есть диаметр, и ключ диаметра в таблице: для них можно задать свой диаметр (размеры условные).
 CUSTOM_DIAMETER_KEY = {"cap_screw": "d", "csk_screw": "d", "button_screw": "d", "flange_button_screw": "d", "hex_bolt": "d",
-                       "set_screw": "d", "cyl_slot_screw": "d", "csk_slot_screw": "d", "nut_hex": "d", "nut_nyloc": "d",
+                       "set_screw": "d", "cyl_slot_screw": "d", "csk_slot_screw": "d", "nut_hex": "d", "nut_nyloc": "d", "nut_cap": "d",
                        "nut_square": "d", "washer_flat": "d1", "washer_spring": "d1", "pin_dowel": "d"}
 CUSTOM_DIAMETER_SPAN = (0.5, 2.0)     # свой диаметр: от 0,5 наименьшего до 2 наибольшего диаметра таблицы
 
