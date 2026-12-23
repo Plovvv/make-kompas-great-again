@@ -99,10 +99,10 @@ class BuildSelectionTest(unittest.TestCase):
                 pass
         return spy
 
-    def test_auto_format_gets_views_without_iso_for_a_plate_and_rows_of_notes(self):
+    def test_plate_gets_face_and_edge_views_and_notes_rows(self):
         spy = self.start({"notes": {"general_tolerances": True}, "requirements": ["Притупить острые кромки."]})
         args, kwargs = spy.call_args
-        self.assertEqual(args[1], ("front", "top", "left"))
+        self.assertEqual(args[1], ("front", "left"))
         self.assertEqual(kwargs["rows"], 3)
 
     def test_explicit_views_keep_iso(self):
@@ -115,6 +115,23 @@ class BuildSelectionTest(unittest.TestCase):
     def test_placeholder_stops_before_kompas(self):
         with self.assertRaises(dl.LayoutError):
             self.start({"requirements": ["ТТ на листах..."]})
+
+
+class MainViewTest(unittest.TestCase):
+    def test_flat_part_looks_at_its_face(self):
+        self.assertEqual(d2.main_orientation((990, 650, 5)), "front")      # тонкая ось Z: «Спереди» уже лицом
+        self.assertEqual(d2.main_orientation((990, 5, 650)), "top")        # тонкая Y: лицо в проекции «Сверху»
+        self.assertEqual(d2.main_orientation((5, 990, 650)), "left")
+
+    def test_solid_part_keeps_front_and_request_wins(self):
+        self.assertEqual(d2.main_orientation((80, 40, 30)), "front")
+        self.assertEqual(d2.main_orientation((990, 5, 650), "front"), "front")
+        self.assertEqual(d2.check_main_view(None), "auto")
+        with self.assertRaises(dl.LayoutError):
+            d2.check_main_view("iso")
+
+    def test_orientation_names_exist(self):
+        self.assertEqual({v[0] for v in d2.ORIENTATIONS.values()}, {"#Спереди", "#Сверху", "#Слева"})
 
 
 class StampWarningTest(unittest.TestCase):

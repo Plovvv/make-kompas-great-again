@@ -60,6 +60,35 @@ class LiveDrawingTest(unittest.TestCase):
                     self.assertIn("section", report.views)
         session.commit()
 
+    def test_flat_plate_on_xoz_gets_main_view_from_its_face(self):
+        """Тонкая ось Y: главным должен стать вид «Сверху» модели (лицо листа), сбоку тонкий вид."""
+        from mkga.core.kompas import connect
+        from mkga.core.model3d import Part
+
+        kompas = connect()
+        out = Path(os.environ.get("MKGA_LIVE_OUT") or tempfile.mkdtemp(prefix="mkga-a29-"))
+        out.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="mkga-a29-work-"))
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        session = BackupStore(work / "backups").begin("test", "A29 main view")
+        part_path = work / "sheet.m3d"
+        with Part.new(kompas) as part:
+            with part.sketch("XOZ") as sk:
+                sk.rect(-60, -30, 120, 60)
+            part.extrude(sk, 4)
+            part.set_title("Лист пробный")
+            part.save_as(session, part_path)
+        target = out / "flat_xoz.cdw"
+        with drawing2d.build(kompas, part_path, {"notes": {"general_tolerances": True}}) as (doc, report):
+            target.unlink(missing_ok=True)
+            kompas.save_as(session, doc, target)
+        print("flat_xoz", report.sheet_format, dl.scale_label(report.scale), report.views, report.warnings)
+        (out / "flat_xoz.png").write_bytes(api5.render_drawing(kompas, target, dpi=100))
+        self.assertEqual(report.views, ["front", "left"])
+        self.assertTrue(any("Сверху" in w for w in report.warnings), report.warnings)
+        self.assertGreater(report.dimensions, 2)
+        session.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

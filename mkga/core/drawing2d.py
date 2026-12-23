@@ -29,6 +29,8 @@ PROJECTIONS = {"front": 1, "top": 3, "left": 5, "iso": 7}
 DEFAULT_VIEWS = ("front", "top", "left", "iso")
 SHEET_FORMATS = {"A0": 0, "A1": 1, "A2": 2, "A3": 3, "A4": 4}     # ksDocumentFormatEnum
 PROJECTION_NAME = "#Спереди"
+# Какая проекция МОДЕЛИ берётся главным видом: ось взгляда («глубина») у «Спереди» Z, у «Сверху» Y, у «Слева» X.
+ORIENTATIONS = {"front": ("#Спереди", 2), "top": ("#Сверху", 1), "left": ("#Слева", 0)}
 AXES = ("x", "y", "z")
 _EPS = 1e-6
 
@@ -134,12 +136,27 @@ def dimension_view(item: _View, model: ModelData) -> dd.View:
                    tuple(sorted(levels)))
 
 
-def _add_views(kompas: Kompas, doc, source: Path, names: Sequence[str], model: ModelData) -> list[_View]:
+def main_orientation(dims: Sequence[float], requested: str = "auto") -> str:
+    """Какая проекция модели станет главным видом: front, top или left.
+
+    Лист (плоская деталь) должен смотреть на нас большой гранью, а толщина видна на виде сбоку: главным берётся
+    проекция, у которой ось взгляда идёт по самому тонкому размеру. У остальных деталей прежний «Спереди».
+    """
+    if requested != "auto":
+        return requested
+    if not dl.is_flat(dims):
+        return "front"
+    thin = min(range(3), key=lambda i: dims[i])
+    return next(name for name, (_projection, axis) in ORIENTATIONS.items() if axis == thin)
+
+
+def _add_views(kompas: Kompas, doc, source: Path, names: Sequence[str], model: ModelData,
+               orientation: str = "front") -> list[_View]:
     with com_errors("создание видов"):
         views = doc.ViewsAndLayersManager.Views
         before = int(views.Count)
         types = tuple(PROJECTIONS[n] for n in names)
-        ok = views.AddStandartViews(str(source), PROJECTION_NAME, types, 100.0, 100.0, 1.0, 20.0, 20.0)
+        ok = views.AddStandartViews(str(source), ORIENTATIONS[orientation][0], types, 100.0, 100.0, 1.0, 20.0, 20.0)
         if not ok or int(views.Count) - before != len(names):
             raise KompasError(f"КОМПАС не построил виды детали {source.name}")
         return [_describe(name, views.View(before + i), model.bbox) for i, name in enumerate(names)]
@@ -296,6 +313,15 @@ def check_requirements(raw) -> list[str]:
     return lines
 
 
+def check_main_view(raw) -> str:
+    """`main_view`: auto (по умолчанию), front, top или left: проекция МОДЕЛИ, которая станет главным видом."""
+    if raw in (None, "auto"):
+        return "auto"
+    if raw in ORIENTATIONS:
+        return raw
+    raise dl.LayoutError("main_view: auto, front, top или left")
+
+
 def check_section(raw) -> tuple[bool, str | None]:
     """`section`: false/нет, true или {"view": "front|top|left"} -> (нужен, вид)."""
     if not raw:
@@ -332,9 +358,13 @@ def build(kompas: Kompas, source: Path, spec: dict):
     model = read_model(kompas, source)
     warnings: list[str] = []
     dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
-    if not explicit_views and "iso" in names and dl.is_flat(dims3):
-        names = tuple(n for n in names if n != "iso")
-        warnings.append("деталь плоская (лист): изометрия не строится; добавьте её в views, если она нужна")
+    main = main_orientation(dims3, check_main_view(spec.get("main_view")))
+    if not explicit_views and dl.is_flat(dims3):
+        names = ("front", "left")
+        warnings.append("деталь плоская (лист): главный вид лицом листа и вид сбоку, изометрия не строится; "
+                        "нужные виды можно задать в views")
+    if main != "front":
+        warnings.append(f"главным видом взята проекция модели «{ORIENTATIONS[main][0][1:]}»")
     if sheet_format == "auto":
         rows = sum(-(-len(t) // 55) for t in requirements)
         sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, rows=rows, section=want_section)
@@ -347,7 +377,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
             sheet.Format.VerticalOrientation = sheet_format == "A4"
             if not sheet.Update():
                 raise KompasError("КОМПАС не сменил формат листа")
-        items = _add_views(kompas, doc, source, names, model)
+        items = _add_views(kompas, doc, source, names, model, main)
         if want_section:
             base, line = section_plan(items, model, section_source)
             items.append(_add_section(doc, source, base, line, model))
