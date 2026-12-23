@@ -5,8 +5,8 @@
 
     python tools/probe_view_snapshot.py [папка_для_картинок]
 
-Печатает JSON: что вышло у SaveAsToRasterFormat по активному документу (размер картинки), имена членов
-интерфейсов, связанных с видом (View, Orient, Projection, Camera), и значения, которые удалось прочитать.
+Печатает JSON: снимок текущего вида через `mkga.core.viewshot` (размер, габарит), члены менеджера проекций и
+возможные способы прочитать текущую ориентацию вида.
 """
 
 from __future__ import annotations
@@ -48,24 +48,6 @@ def png_size(data: bytes):
     return None
 
 
-def snapshot(kompas, api, out_dir: Path, name: str, report: dict) -> None:
-    kobj = api.query(kompas.api5, "KompasObject")
-    doc3d = api.call(kobj, "ActiveDocument3D")
-    if doc3d is None:
-        report[name] = "ActiveDocument3D вернул None"
-        return
-    d3 = api.query(doc3d, "ksDocument3D")
-    params = api.call(d3, "RasterFormatParam")
-    params.format = 0
-    params.colorBPP = 24
-    params.extResolution = 150
-    params.extScale = 1.0
-    target = out_dir / f"{name}.png"
-    ok = api.call(d3, "SaveAsToRasterFormat", str(target), params)
-    data = target.read_bytes() if target.is_file() else b""
-    report[name] = {"ok": bool(ok), "bytes": len(data), "size": png_size(data)}
-
-
 def main(argv: list[str]) -> int:
     ensure_utf8_output()
     out_dir = Path(argv[0]) if argv else Path(tempfile.mkdtemp(prefix="mkga-viewshot-"))
@@ -89,21 +71,39 @@ def main(argv: list[str]) -> int:
                 n for n in api.member_ids("ksDocument3D")[1] if any(w in n.lower() for w in WORDS))
         except Exception as e:  # noqa: BLE001
             report["api5_members"] = f"<ошибка: {e}>"
-        for attr in ("ViewProjectionManager", "ViewsAndLayersManager", "Views"):
-            try:
-                value = getattr(doc, attr)
-                report[attr] = member_names(value)
-                for sub in ("CurrentProjection", "Current", "ActiveView", "Count"):
-                    try:
-                        report[f"{attr}.{sub}"] = str(getattr(value, sub))
-                    except Exception as e:  # noqa: BLE001
-                        report[f"{attr}.{sub}"] = f"<{type(e).__name__}>"
-            except Exception as e:  # noqa: BLE001
-                report[attr] = f"<ошибка: {type(e).__name__}: {e}>"
+        vpm = None
         try:
-            snapshot(kompas, api, out_dir, "current-view", report)
+            vpm = doc.ViewProjectionManager
         except Exception as e:  # noqa: BLE001
-            report["current-view"] = f"<ошибка: {e}>"
+            report["ViewProjectionManager"] = f"<ошибка: {e}>"
+        if vpm is not None:
+            report["vpm_members"] = member_names(vpm)
+            report["vpm.Count"] = str(getattr(vpm, "Count", "?"))
+            names = []
+            for i in range(int(getattr(vpm, "Count", 0) or 0)):
+                try:
+                    item = vpm.ViewProjection(i)
+                    names.append({"i": i, "name": str(getattr(item, "Name", "?")),
+                                  "members": member_names(item) if i == 0 else None})
+                except Exception as e:  # noqa: BLE001
+                    names.append({"i": i, "error": f"{type(e).__name__}: {e}"})
+            report["projections"] = names
+            for sub in ("BaseUserOrientation", "CurrentViewProjection", "ActiveViewProjection"):
+                try:
+                    value = getattr(vpm, sub)
+                    report[f"vpm.{sub}"] = {"value": str(value), "members": member_names(value),
+                                            "name": str(getattr(value, "Name", None))}
+                except Exception as e:  # noqa: BLE001
+                    report[f"vpm.{sub}"] = f"<{type(e).__name__}: {e}>"
+        from mkga.core.viewshot import snapshot_active, view_text
+        try:
+            shot = snapshot_active(kompas)
+            (out_dir / "current-view.png").write_bytes(shot.png)
+            report["viewshot"] = {"bytes": len(shot.png), "size": png_size(shot.png), "name": shot.name,
+                                  "bbox": shot.bbox_mm, "orientation": shot.orientation,
+                                  "text": view_text(shot)}
+        except Exception as e:  # noqa: BLE001
+            report["viewshot"] = f"<ошибка: {type(e).__name__}: {e}>"
     finally:
         part.close()
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
