@@ -53,6 +53,8 @@ NIF_ICON = 0x00000002
 NIF_TIP = 0x00000004
 NIF_INFO = 0x00000010
 NIIF_INFO = 0x00000001
+NIIF_USER = 0x00000004
+NIIF_LARGE_ICON = 0x00000020
 NIIF_NOSOUND = 0x00000010
 NIN_BALLOONUSERCLICK = 0x00000405
 
@@ -310,13 +312,16 @@ class Notifier:
         self._on_click = None
         self._wndproc = None
         self._hicon = 0
+        self._mod_icon_ok = False
         self._frame_hwnd_cache = 0
 
         if not IS_WINDOWS:
             return
         try:
             self._win32 = _Win32()
-            self._hicon = self._mod_hicon() or self._win32.load_info_icon()
+            mod_hicon = self._mod_hicon()
+            self._mod_icon_ok = bool(mod_hicon)
+            self._hicon = mod_hicon or self._win32.load_info_icon()
             if root is not None:
                 root.bind("<FocusIn>", self._on_focus_in, add="+")
                 root.bind("<Destroy>", self._on_destroy, add="+")
@@ -465,7 +470,13 @@ class Notifier:
         data.szTip = f"{self.identity.name} MKGA" if self.identity else "MKGA"
         data.szInfo = text[:255]
         data.szInfoTitle = title[:63]
-        data.dwInfoFlags = NIIF_INFO | (0 if self.sound else NIIF_NOSOUND)
+        if self._mod_icon_ok:
+            # Большой значок в теле уведомления: значок мода вместо синей «i».
+            data.hBalloonIcon = self._hicon
+            kind = NIIF_USER | NIIF_LARGE_ICON
+        else:
+            kind = NIIF_INFO
+        data.dwInfoFlags = kind | (0 if self.sound else NIIF_NOSOUND)
         shell = self._win32.shell32
         with self._lock:
             if not self._icon_added:
