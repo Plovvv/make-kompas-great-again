@@ -12,7 +12,7 @@
   3. save: сохранить сборку на то же место, открыть заново, ссылка указывает на новый файл;
   4. variants: 23.12.2026 живая проба показала: запись FileName работает, но doc.Changed остаётся False и SaveAs
      ссылку не сохраняет. Варианты «пометить изменённой» (RebuildModel, Update, UpdatePlacement, Save, запись
-     Changed, переименование компонента) пробуются на свежих сборках, каждый печатает результат.
+     Changed, переименование компонента; второй прогон: RebuildDocument, NeedRebuild, Unload/Load, IsModified, SaveAs в другой файл) пробуются на свежих сборках, каждый печатает результат.
 
 Результат перенести в docs/RENAME.md (раздел «Проба API») и обновить `mkga/core/rename.py`, если запись FileName
 не разрешена (тогда запасной путь придётся искать отдельно: правка `Sources` в `.a3d` запрещена).
@@ -162,9 +162,41 @@ def main() -> int:
                         print("Changed после UpdatePlacement:", doc.Changed)
                     elif name == "save":
                         saved_by = "Save"
-                    elif name == "changed_flag":
-                        doc.Changed = True
-                        print("Changed после записи флага:", doc.Changed)
+                    elif name == "rebuild_doc":
+                        print("RebuildDocument:", doc.RebuildDocument())
+                        print("Changed после RebuildDocument:", doc.Changed)
+                    elif name == "needrebuild":
+                        comp.NeedRebuild = True
+                        top.NeedRebuild = True
+                        print("RebuildModel:", top.RebuildModel(True), "Changed:", doc.Changed)
+                    elif name == "unload_load":
+                        print("LoadState до:", comp.LoadState)
+                        print("Unload:", comp.Unload(True), "LoadState:", comp.LoadState)
+                        print("Load:", comp.Load(True), "LoadState:", comp.LoadState, "FileName:", comp.FileName)
+                        print("Changed:", doc.Changed)
+                    elif name == "modified":
+                        print("IsModified (IFeature7):", top.IsModified(True), comp.IsModified(True))
+                    elif name == "saveas_other":
+                        other = folder / f"{name}-copy.a3d"
+                        with store.begin("probe-rename", name + "-copy") as session:
+                            k.save_as(session, doc, other)
+                        doc.Close(0)
+                        doc = k.open_document(other, visible=False)
+                        names2 = [Path(str(doc.TopPart.Parts.Part(i).FileName)).name
+                                  for i in range(doc.TopPart.Parts.Count)]
+                        doc.Close(0)
+                        print("копия сохранена, ссылки в копии:", names2)
+                        if dst.name in names2:
+                            return "ссылка сохранилась в копии (SaveAs в другой файл работает)"
+                        raise RuntimeError(f"в копии ссылки прежние: {names2}")
+                    elif name == "replace":
+                        placement = comp.Placement
+                        outs = []
+                        info = {"mates": top.MateConstraints.Count, "count": top.Parts.Count}
+                        new = top.Parts.AddFromFile(str(dst), True, False)
+                        print("AddFromFile:", new, info)
+                        print("Parts после добавления:", top.Parts.Count)
+                        return "замена компонентом: см. вывод (сопряжения старого компонента не переносятся)"
                     elif name == "rename_comp":
                         comp.Name = comp.Name + "_"
                         comp.Name = comp.Name[:-1]
@@ -191,7 +223,7 @@ def main() -> int:
                     step("keep: состав, положения, масса после смены", keep)
                 with __import__("contextlib").suppress(Exception):
                     state["doc"].Close(0)
-            for name in ("plain", "rebuild", "update", "placement", "save", "changed_flag", "rename_comp"):
+            for name in ("rebuild_doc", "needrebuild", "unload_load", "modified", "saveas_other", "replace"):
                 step(f"variant {name}", variant(name))
         print("\nДокументов до и после:", before, k.app7.Documents.Count)
     print("\nИтог (перенесите в docs/RENAME.md):")
