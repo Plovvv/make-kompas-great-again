@@ -219,6 +219,8 @@ def all_tools(read_only: bool = False) -> list[Tool]:
         tools += list(bulk_tools.TOOLS)
         from . import drawing_tools           # чертёж по модели (A29)
         tools += list(drawing_tools.TOOLS)
+        from . import automation_tools        # автоматизации (A34)
+        tools += list(automation_tools.TOOLS)
     try:
         from . import vcs_tools
     except ImportError:  # A07 ещё не подключена

@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-TAB_MODS = ("components", "versions", "agent", "bom")
+TAB_MODS = ("components", "versions", "agent", "bom", "automations")
 
 
 def gui_resources() -> dict:
