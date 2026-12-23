@@ -200,6 +200,42 @@ def straighten3(kompas):
             part.close()
 
 
+def straighten4(kompas):
+    """Add(Type): значение ksObj3dTypeEnum для развёртки берём из библиотеки констант 3D."""
+    from mkga.core.typelib import read_enums
+    enums = read_enums()
+    values = {k: v for k, v in enums.get("ksObj3dTypeEnum", {}).items() if re.search("straighten|unfold|bend", k, re.I)}
+    print("ksObj3dTypeEnum:", values)
+    for name, value in values.items():
+        if "straighten" not in name.lower():
+            continue
+        part = new_bent(kompas)
+        try:
+            coll = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens")
+            item = coll.Add(value)
+            print(f"Add({name}={value}) ->", item, "Count", coll.Count)
+            if item is None:
+                continue
+            flat = [f for f in part.faces() if getattr(f, "IsPlanar", False)]
+            try:
+                item.FixedFace = flat[0]
+                print("  FixedFace записан")
+            except Exception as exc:  # noqa: BLE001
+                print("  FixedFace не записан:", str(exc)[:100])
+            try:
+                bends = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBends")
+                item.BendObjects = [bends.Item(0)]
+                print("  BendObjects записан")
+            except Exception as exc:  # noqa: BLE001
+                print("  BendObjects не записан:", str(exc)[:100])
+            print("  Update:", item.Update(), "Valid:", item.Valid)
+            report(part, "после")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Add({name}) не вышло:", str(exc)[:200])
+        finally:
+            part.close()
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -207,7 +243,7 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
