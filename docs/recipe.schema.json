@@ -21,6 +21,27 @@
     "params": {
       "$ref": "#/$defs/params"
     },
+    "variables": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "description": "Имена из params, которые станут внешними переменными детали КОМПАС (человек меняет их в окне «Переменные»). Глубины extrude и cut_extrude (direction normal, без depth2), заданные выражением из этих имён, чисел и + - * / ( ), связываются с переменными; остальные размеры остаются числами."
+    },
+    "embodiments": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "params"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 50},
+          "params": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/expr"}}
+        }
+      },
+      "description": "Исполнения детали: имя и значения переменных из variables (число или выражение над params)."
+    },
     "ops": {
       "$ref": "#/$defs/ops"
     },

@@ -434,6 +434,37 @@ def render_image(kompas, path: str | Path, target: str | Path, fmt: str | int = 
     return dst
 
 
+def render_drawing(kompas, path: str | Path, dpi: int = 72) -> bytes:
+    """PNG первого листа чертежа `.cdw`, открытого скрыто через API5 `ksDocument2D`. Проверено на v25 (22.12.2026).
+
+    Файл не меняется; картинка собирается во временной папке и возвращается байтами.
+    """
+    src = Path(path).resolve()
+    api = Api5()
+    source = kompas.api5 if _hook(kompas.api5) is not None else (kompas if _hook(kompas) is not None else kompas.api5)
+    if _hook(source) is None and not hasattr(source, "_oleobj_"):
+        raise KompasError("на фейковом КОМПАСе картинку чертежа так не получить")
+    kobj = api.query(source, "KompasObject")
+    with tempfile.TemporaryDirectory(prefix="mkga-drawing-", ignore_cleanup_errors=True) as tmp:
+        staged = Path(tmp) / "sheet.png"
+        doc = api.query(api.call(kobj, "Document2D"), "ksDocument2D")
+        if not api.call(doc, "ksOpenDocument", str(src), True):
+            raise KompasError(f"КОМПАС не открыл {src.name} скрыто")
+        try:
+            params = api.call(doc, "RasterFormatParam")
+            params.format = PNG
+            params.colorBPP = 24
+            params.extResolution = int(dpi)
+            params.extScale = 1.0
+            if not api.call(doc, "SaveAsToRasterFormat", str(staged), params):
+                raise KompasError(f"КОМПАС не сохранил картинку для {src.name}")
+        finally:
+            api.call(doc, "ksCloseDocument")
+        if not staged.is_file() or not staged.stat().st_size:
+            raise KompasError("файла картинки чертежа нет")
+        return staged.read_bytes()
+
+
 # --- фейковый КОМПАС ----------------------------------------------------------------------------
 # Минимальные, но настоящие по формату заглушки картинок: PNG (1x1) и JPG.
 _STUB_PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"

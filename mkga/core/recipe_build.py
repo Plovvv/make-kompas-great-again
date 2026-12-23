@@ -34,7 +34,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from . import gear, inspect3d
+from . import embodiments, gear, inspect3d, params3d, variables
 from .edges import EdgeSelectError, select_edges
 from .expr import RecipeError
 from .model3d import ModelError, Part
@@ -56,6 +56,9 @@ class BuildResult:
     volume_mm3: float
     bbox_mm: tuple[float, ...] | None
     tree: list[dict]
+    variables: tuple[str, ...] = ()        # параметры, ставшие внешними переменными детали (A33)
+    linked: tuple[str, ...] = ()           # что связано с переменными: «операция N: depth = L»
+    embodiments: tuple[dict, ...] = ()     # исполнения: {"name", "params", "volume_mm3", "mass_g"} (A33)
 
     def close(self) -> None:
         """Закрыть созданный документ без сохранения (повторный вызов безопасен)."""
@@ -78,16 +81,19 @@ def build(recipe: dict, kompas) -> BuildResult:
     data = evaluate(recipe)        # проверка и вычисление всех полей ДО КОМПАСа
     part = Part.new(kompas)
     try:
-        _execute(part, data)
+        made = _execute(part, data)
+        variables, linked = _expose_variables(part, recipe, data, made)
         volume = _measure_volume(part)
         bbox = _measure_bounds(part)
         _check_expect(data.get("expect"), volume, bbox,
                       [op["plane"] for op in data["ops"] if op["op"] == "sketch"])
+        embodiments = _build_embodiments(part, data, volume)
         tree = _read_tree(part)
     except BaseException:
         _close_quietly(part)       # созданный нами документ не оставляем открытым ни при какой ошибке
         raise
-    return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree)
+    return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree, variables=variables, linked=linked,
+                       embodiments=embodiments)
 
 
 # --- операции рецепта ---------------------------------------------------------------------------------
@@ -104,6 +110,8 @@ def _execute(part: Part, data: Mapping) -> dict[str, list]:
                 made = _OPERATIONS[op["op"]](part, op, sketches)
             if op["op"] != "sketch" and "id" in op:
                 features[op["id"]] = made if isinstance(made, list) else [made]
+            if op["op"] in ("extrude", "cut_extrude"):
+                features.setdefault(_BY_INDEX, {})[index] = made
         except Exception as exc:            # отказ КОМПАСа или ошибка фигуры — всё с номером операции
             raise RecipeError(f"операция {index} ({op['op']}): {_text_of(exc)}") from exc
     if "props" in data:
@@ -112,6 +120,85 @@ def _execute(part: Part, data: Mapping) -> dict[str, list]:
         except Exception as exc:
             raise RecipeError(f"props: {_text_of(exc)}") from exc
     return features
+
+
+#: Ключ в словаре результатов `_execute`: выдавливания по номеру операции (для связи с переменными, A33).
+_BY_INDEX = "\0by_index"
+
+
+def _expose_variables(part: Part, recipe: Mapping, data: Mapping, made: Mapping) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Параметры из `variables` становятся внешними переменными детали; глубины выдавливаний связываются с ними.
+
+    Размер после связи проверяется: объём не должен измениться (иначе связь неверна, и мы это не скрываем).
+    """
+    names = tuple(data.get("variables", ()))
+    if not names:
+        return (), ()
+    values = data["params"]
+    created: dict[str, Any] = {}
+    for name in names:
+        try:
+            created[name] = variables.add_variable(part, name, values[name], "Параметр рецепта")
+        except Exception as exc:
+            raise RecipeError(f"переменная «{name}»: {_text_of(exc)}") from exc
+    linked: list[str] = []
+    before = _measure_volume(part)
+    for index, raw in enumerate(recipe["ops"], 1):
+        if raw.get("op") not in ("extrude", "cut_extrude") or raw.get("direction", "normal") != "normal" \
+                or "depth2" in raw:
+            continue
+        expression = variables.linkable_expression(raw.get("depth"), names, values)
+        feature = made.get(_BY_INDEX, {}).get(index)
+        if expression is None or feature is None:
+            continue
+        var = variables.depth_variable(feature)
+        if var is None:
+            continue                       # переменной глубины нет (сквозной вырез и т. п.): остаётся числом
+        try:
+            variables.link_expression(var, expression)
+        except Exception as exc:
+            raise RecipeError(f"операция {index} ({raw['op']}): связь depth с переменной: {_text_of(exc)}") from exc
+        linked.append(f"операция {index}: depth = {expression}")
+    if linked:
+        part.doc.RebuildDocument()
+        after = _measure_volume(part)
+        if abs(after - before) > 1e-6 * max(abs(before), 1.0):
+            raise RecipeError(f"после связи размеров с переменными объём изменился: {before:.4f} → {after:.4f} мм³")
+    return names, tuple(linked)
+
+
+def _build_embodiments(part: Part, data: Mapping, base_volume: float) -> tuple[dict, ...]:
+    """Исполнения: таблица переменных (строка 0 основное, дальше по исполнению), запись в менеджере, замер каждого.
+
+    Значения исполнения ставятся строкой таблицы и пересборкой; объём и масса читаются при каждом и после возврата
+    к основному варианту объём должен совпасть с исходным.
+    """
+    items = data.get("embodiments")
+    if not items:
+        return ()
+    names = list(data["variables"])
+    base = {name: data["params"][name] for name in names}
+    rows = [("Основное", base)] + [(item["name"], {**base, **item["params"]}) for item in items]
+    try:
+        embodiments.build_table(part, names, rows)
+        report = []
+        for number, item in enumerate(items, 1):
+            embodiments.apply_row(part, number)
+            broken = params3d.broken_features(part.top)
+            if broken:
+                raise RecipeError(f"исполнение «{item['name']}» не построилось: {', '.join(broken)}")
+            report.append({"name": item["name"], "params": dict(item["params"]),
+                           "volume_mm3": _measure_volume(part), "mass_g": float(part.mass_g)})
+        embodiments.apply_row(part, 0)
+        back = _measure_volume(part)
+        if abs(back - base_volume) > 1e-6 * base_volume:
+            raise RecipeError(f"после возврата к основному варианту объём {back:.4f} вместо {base_volume:.4f} мм³")
+        embodiments.register_embodiments(part, [item["name"] for item in items])
+    except RecipeError:
+        raise
+    except Exception as exc:
+        raise RecipeError(f"исполнения: {_text_of(exc)}") from exc
+    return tuple(report)
 
 
 def _op_sketch(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
@@ -173,6 +260,35 @@ def _op_chamfer(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
 def _op_spring(part: Part, op: Mapping, _sketches: dict[str, Any]) -> None:
     """Витая пружина вдоль +Z (спираль и кинематическая операция, mkga.core.model3d.Part.spring)."""
     part.spring(op["diameter"], op["wire"], op["pitch"], op["turns"], right=op["hand"] == "right")
+
+
+def _op_sheet(part: Part, op: Mapping, sketches, _features) -> Any:
+    """Листовое тело из замкнутого контура эскиза: толщина листа и радиус сгиба."""
+    return part.sheet_body(sketches[op["sketch"]], op["thickness"], op["radius"])
+
+
+def _op_sheet_bend(part: Part, op: Mapping, _sketches, _features) -> Any:
+    """Отгиб листа по ребру, выбранному селектором; радиус по умолчанию равен толщине листа."""
+    try:
+        found = select_edges(part.edges(), op["edges"])
+    except EdgeSelectError as exc:
+        raise RecipeError(fix_hint(str(exc), "edge_selection")) from exc
+    if len(found) != 1:
+        raise RecipeError(f"отгиб: селектор нашёл рёбер {len(found)}, нужно ровно одно (уточните max/min/at/parallel)")
+    radius = op["radius"] if op["radius"] is not None else getattr(part, "sheet_thickness", None)
+    if radius is None:
+        raise RecipeError("отгиб: нет листового тела (сначала операция sheet)")
+    return part.sheet_flange(found[0], op["angle"], op["length"], radius, up=op["direction"] == "up")
+
+
+def _op_rib(part: Part, op: Mapping, _sketches, _features) -> Any:
+    """Ребро жёсткости: замкнутый контур на плоскости, выдавленный симметрично на толщину ребра.
+
+    IRib КОМПАСа толщины не имеет, поэтому ребро строится проверенным выдавливанием `middle` (приплавляется к телу).
+    """
+    with part.sketch(op["plane"], op["offset"]) as sketch:
+        sketch.polyline([tuple(point) for point in op["points"]], closed=True)
+    return part.extrude(sketch, op["thickness"], direction="middle")
 
 
 def _op_hole(part: Part, op: Mapping, _sketches, _features) -> list:
@@ -241,6 +357,9 @@ def _op_loft(part: Part, op: Mapping, sketches, _features) -> Any:
 
 
 _FEATURE_OPERATIONS = {
+    "sheet": _op_sheet,
+    "sheet_bend": _op_sheet_bend,
+    "rib": _op_rib,
     "hole": _op_hole,
     "pattern_circular": _op_pattern_circular,
     "pattern_linear": _op_pattern_linear,

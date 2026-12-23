@@ -111,6 +111,56 @@ class FeatureOps:
         return self._pattern("зеркальный массив", O3D_MIRROR, features,
                              Plane=self.top.DefaultObject(_PLANE_CODES[plane]))
 
+    # --- листовой металл -----------------------------------------------------------------------------------
+    def sheet_body(self, sketch, thickness: float, radius: float = 0.0):
+        """Листовое тело: замкнутый контур эскиза с толщиной `thickness` (по нормали эскиза), радиус сгибов `radius`.
+
+        Живой v25 (23.12.2026): `ISheetMetalContainer` берётся QueryInterface от TopPart (com_iface),
+        `SheetMetalBodies.Add()`, затем `Sketch`, `Thickness`, `Radius`; объём равен площади на толщину.
+        """
+        if thickness <= 0:
+            _fail("толщина листа должна быть больше нуля")
+        if radius < 0:
+            _fail("радиус сгиба не может быть отрицательным")
+        if self._additive:
+            _fail("листовое тело: оно строится первой операцией детали")
+        with com_errors("листовое тело"):
+            bodies = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalBodies")
+            body = bodies.Add()
+            body.Sketch = sketch.raw
+            body.Thickness = float(thickness)
+            body.Radius = float(radius)
+            built = body.Update()
+        _check_built(body, "листовое тело", built)
+        self._additive += 1
+        self.sheet_thickness = float(thickness)
+        return body
+
+    def sheet_flange(self, edge, angle: float, length: float, radius: float, *, up: bool = True):
+        """Отгиб листа по прямому ребру `edge` (mkga.core.edges.Edge): угол, прямая часть `length`, радиус.
+
+        Живой v25 (23.12.2026): `SheetMetalBends.Add()`, `BendObject` = ребро, `Direction` True это отгиб в сторону
+        +Z листа на XOY. Объём прироста: ширина × (толщина × length + угол × ((r+t)² − r²) / 2).
+        """
+        if edge.kind != "line":
+            _fail("отгиб строится по прямому ребру")
+        if not 0 < angle <= 180 or length <= 0 or radius < 0:
+            _fail("отгиб: угол от 0 до 180, длина больше нуля, радиус не меньше нуля")
+        before = self.volume_mm3
+        with com_errors("отгиб листа"):
+            bend = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalBends").Add()
+            bend.BendObject = edge.raw
+            bend.Angle = float(angle)
+            bend.Length = float(length)
+            bend.Radius = float(radius)
+            bend.InternalRadius = True
+            bend.Direction = bool(up)
+            built = bend.Update()
+        _check_built(bend, "отгиб листа", built)
+        if self.volume_mm3 <= before * (1 + 1e-9):
+            _fail("КОМПАС не построил отгиб (ребро не принадлежит листовому телу?)")
+        return bend
+
     # --- оболочка ---------------------------------------------------------------------------------------
     def shell(self, thickness: float, open_faces: Sequence):
         """Оболочка толщиной `thickness` внутрь тела; `open_faces` удаляются (открытая сторона).
