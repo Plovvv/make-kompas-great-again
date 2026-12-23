@@ -74,11 +74,15 @@ class SketchWindow(tk.Toplevel):
         self.rowconfigure(2, weight=1)
         bar = ttk.Frame(self, padding=(t.pad_small, t.pad_small))
         bar.grid(row=0, column=0, sticky="ew")
-        self.tool_buttons: dict[str, ttk.Radiobutton] = {}
+        self.tool_buttons: dict[str, tk.Radiobutton] = {}
         for key, title in TOOLS:
-            button = ttk.Radiobutton(bar, text=title, value=key, variable=self.tool, style="Toolbutton",
-                                     command=self._tool_changed)
-            button.pack(side="left", padx=(0, t.px(2)))
+            p = t.palette
+            button = tk.Radiobutton(bar, text=title, value=key, variable=self.tool, indicatoron=False,
+                                    command=self._tool_changed, background=p.surface, foreground=p.text,
+                                    selectcolor=p.accent_soft, activebackground=p.accent_soft,
+                                    activeforeground=p.text, relief="flat", borderwidth=1,
+                                    highlightthickness=0, padx=t.px(8), pady=t.px(4))
+            button.pack(side="left", padx=(0, t.px(3)))
             self.tool_buttons[key] = button
         bar2 = ttk.Frame(self, padding=(t.pad_small, 0))
         bar2.grid(row=1, column=0, sticky="ew")
