@@ -175,16 +175,16 @@ def straighten2(kompas):
 def straighten3(kompas):
     """Add(параметр): сначала неподвижная плоская грань, потом числа 0..2. Каждый вариант в новой детали."""
     count = None
-    for variant in ("face0", "face1", "int0", "int1", "int2"):
+    for variant in ("face0", "face1", "face2", "face3"):
         part = new_bent(kompas)
         try:
             planes = [f for f in part.faces() if getattr(f, "IsPlanar", False)]
             if count is None:
                 count = len(planes)
-                print("плоских граней:", count, [round(float(f.Area), 1) for f in planes])
+                print("плоских граней:", count)
             coll = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalBendedStraightens")
-            arg = {"face0": lambda: planes[0], "face1": lambda: planes[1], "int0": lambda: 0, "int1": lambda: 1,
-                   "int2": lambda: 2}[variant]()
+            arg = {"face0": lambda: planes[0], "face1": lambda: planes[1], "face2": lambda: planes[2], "face3": lambda: planes[-1],
+                   }[variant]()
             item = coll.Add(arg)
             print(f"Add({variant}) ->", item, "Count", coll.Count)
             try:
