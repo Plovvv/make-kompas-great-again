@@ -59,8 +59,7 @@ def draw_stud(dims, length=None) -> Drawing:
               Line(c, -r, c, r, THIN), Line(shown - c, -r, shown - c, r, THIN)]
     _center_h(prims, -gap * 0.4, shown + gap * 0.4, 0.0)
     dim_h(prims, 0.0, shown, -r, -r - gap, f"l {num(real_length)}", text)
-    dim_v(prims, -r, r, shown, shown + gap, f"d {num(d)}", text)
-    dim_h(prims, 0.0, c, r, r + gap, f"P {num(p)}", text)
+    dim_v(prims, -r, r, shown, shown + gap, f"M{num(d)}×{num(p)}", text)
     region = (-gap * 0.6, -r - gap * 1.8, shown + gap * 3.0, r + gap * 1.8)
     return _finish(prims, [region], (("Вид сбоку", "резьба по всей длине, шаг P " + num(p)),))
 

@@ -311,6 +311,38 @@ def _place_dim(sheet: _Sheet, dim: Dim, side: str, edge: float, p_a, p_b, measur
     out.append(Label(cx, cy, dim.text, "center", DIM, 0 if horiz else 90, box))
 
 
+def _place_inside(sheet: _Sheet, dim: Dim, p_a, p_b, geom_box: Box, geom: list, measure: Measure, out: list) -> None:
+    """Размер по самой детали: стрелки между точками, число над линией внутри или на продолжении за видом."""
+    unit = sheet.unit
+    tw, th = measure(dim.text)
+    (ua, y), (ub, _) = sorted((p_a, p_b))
+    arrow = 8.0 * unit
+    inner = ub - ua >= 2 * arrow + 3 * unit
+    tail = 0.0 if inner else arrow + 4 * unit
+    start, end = ua - tail, ub + tail
+    cy = y - 2.5 * unit - th / 2
+    box = ((ua + ub - tw) / 2, cy - th / 2, (ua + ub + tw) / 2, cy + th / 2)
+    if tw + 4 * unit > ub - ua or sheet.on_text(box) or _covers(geom, box):
+        if dim.inside > 0:
+            left = max(geom_box[2], end) + 5 * unit
+            box = (left, cy - th / 2, left + tw, cy + th / 2)
+            end = box[2]
+        else:
+            right = min(geom_box[0], start) - 5 * unit
+            box = (right - tw, cy - th / 2, right, cy + th / 2)
+            start = box[0]
+        while sheet.on_text(box):                                     # за уже стоящим числом
+            step = dim.inside * (tw + 6 * unit)
+            box = (box[0] + step, box[1], box[2] + step, box[3])
+            start, end = min(start, box[0]), max(end, box[2])
+    sheet.texts.append(box)
+    sheet.lines.append((start, y, end, y))
+    out.append(Line(start, y, end, y, DIM))
+    for x, direction in ((ua, 1.0), (ub, -1.0)):
+        out.append(Arrow(x, y, direction if inner else -direction, 0.0))
+    out.append(Label((box[0] + box[2]) / 2, cy, dim.text, "center", DIM, 0, box))
+
+
 def _point(horiz: bool, along: float, across: float) -> tuple[float, float]:
     return (along, across) if horiz else (across, along)
 
@@ -379,7 +411,9 @@ def _view_prims(view: _View, scale: float, measure: Measure, unit: float) -> tup
     sheet = _Sheet(unit)
     dims = sorted(view.dims, key=lambda d: (abs(_squeeze(view, int(d.vertical), d.b) - _squeeze(view, int(d.vertical), d.a)),
                                             d.text))
-    for d in dims:
+    for d in (d for d in dims if d.inside):              # по детали: место у них одно, ставятся первыми
+        _place_inside(sheet, d, px(d.a, d.feature), px(d.b, d.feature), geom_box, view.geom_px, measure, out)
+    for d in (d for d in dims if not d.inside):
         if d.vertical:
             side = "right" if d.line >= d.feature else "left"
             p_a, p_b = px(d.feature, d.a), px(d.feature, d.b)

@@ -405,7 +405,7 @@ def draw_cross(dims: Mapping[str, float], length: float | None = None):
     g, e = ring(D, t), _cross_socket(dims)
     r, a, c, end = g.r, g.a, g.c, big_l - g.hr
     gap, text = _metrics(dims, (big_l,))
-    quarter = [(r, -end + c), (r, -r), (end - c, -r), (end, -r + c)]
+    quarter = [(r, -end + c), (r, -r), (end - c, -r), (end, -r + c), (end, r - c)]     # плечо с обеими фасками
     pts: list = []
     for k in range(4):                                         # поворот четверти контура на 90°
         for x, y in quarter:

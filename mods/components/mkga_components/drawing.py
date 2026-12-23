@@ -74,6 +74,7 @@ class Dim(Text):
     b: float = 0.0
     feature: float = 0.0      # координата точки детали по другой оси
     line: float = 0.0         # где размер хотел бы стоять; важна только сторона относительно feature
+    inside: int = 0           # ±1: без выносных, линия прямо по детали (кольцо, диаметр отверстия); куда вынести число
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,13 @@ def num(x: float) -> str:
 def dim_h(prims: list, x1: float, x2: float, y_feature: float, y_dim: float, label: str, text_gap: float) -> None:
     """Горизонтальный размер между x1 и x2 у точек y_feature; y_dim выше или ниже y_feature задаёт сторону вида."""
     prims.append(Dim((x1 + x2) / 2, y_dim, label, "s", DIM, False, x1, x2, y_feature, y_dim))
+
+
+def dim_in(prims: list, x1: float, x2: float, y: float, label: str, side: int = 1) -> None:
+    """Горизонтальный размер прямо по детали на высоте y, без выносных линий: для отверстия кольца и его стенки, где
+    вынесенный за контур размер тянул бы выносные через всю деталь. Число стоит между стрелками, а если не помещается,
+    на продолжении линии за видом: side = 1 справа, -1 слева."""
+    prims.append(Dim((x1 + x2) / 2, y, label, "s", DIM, False, x1, x2, y, y, 1 if side >= 0 else -1))
 
 
 def dim_v(prims: list, y1: float, y2: float, x_feature: float, x_dim: float, label: str, text_gap: float) -> None:
