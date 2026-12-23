@@ -552,6 +552,22 @@ class AgentWindow(WindowBase):
         menu.add_command(label="Прикрепить файл", command=self.attachments.choose)
         menu.add_command(label="Приложить выделенное", command=self._append_selection)
         menu.add_command(label="Набросок на виде", command=self._start_sketch)
+        menu.add_separator()
+        menu.add_command(label="Сделать автоматизацию", command=self._automation_make)
+        items = self._automations()
+        refine = tk.Menu(menu, tearoff=0)
+        merge = tk.Menu(menu, tearoff=0)
+        for a in items:
+            refine.add_command(label=a.name, command=lambda a=a: self._automation_refine(a))
+        for a in items:
+            sub = tk.Menu(merge, tearoff=0)
+            for b in items:
+                if b.id != a.id:
+                    sub.add_command(label=b.name, command=lambda a=a, b=b: self._automation_merge(a, b))
+            merge.add_cascade(label=a.name, menu=sub)
+        menu.add_cascade(label="Доработать автоматизацию", menu=refine, state="normal" if items else "disabled")
+        menu.add_cascade(label="Объединить автоматизации", menu=merge,
+                         state="normal" if len(items) > 1 else "disabled")
         try:
             x = self.plus_btn.winfo_rootx()
             y = self.plus_btn.winfo_rooty() + self.plus_btn.winfo_height()
@@ -561,6 +577,35 @@ class AgentWindow(WindowBase):
                 menu.grab_release()
             except tk.TclError:
                 pass
+
+    @staticmethod
+    def _automations() -> list:
+        from mkga import automations
+        try:
+            return automations.list_all()
+        except Exception:  # noqa: BLE001 - меню не должно падать из-за чужого файла
+            return []
+
+    def _put_prompt(self, text: str) -> None:
+        existing = self._input_text().strip()
+        self._fill_input(f"{existing}\n\n{text}" if existing else text)
+        try:
+            self.input.focus_set()
+            self.input.mark_set("insert", "1.0 lineend")
+        except tk.TclError:
+            pass
+
+    def _automation_make(self) -> None:
+        from mkga.ai import automation_prompts
+        self._put_prompt(automation_prompts.make_prompt())
+
+    def _automation_refine(self, auto) -> None:
+        from mkga.ai import automation_prompts
+        self._put_prompt(automation_prompts.refine_prompt(auto))
+
+    def _automation_merge(self, first, second) -> None:
+        from mkga.ai import automation_prompts
+        self._put_prompt(automation_prompts.merge_prompt(first, second))
 
     def _append_selection(self) -> None:
         """«Приложить выделенное»: прочитать выделение в активном 3D-документе и добавить его описание в задание."""
