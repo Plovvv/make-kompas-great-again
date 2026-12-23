@@ -387,3 +387,16 @@ def busy_message(store: JobStore | None = None) -> str | None:
         return None
     return (f"Идёт фоновое задание «{job.title}» ({job.step}/{len(job.steps)}). Пока оно не закончено, записывать "
             f"нельзя: читайте или поставьте работу в очередь инструментом job_submit.")
+
+
+def unnotified_final(store: JobStore) -> list[Job]:
+    """Закончившиеся задания, о которых окно ещё не сообщало (для уведомления A21)."""
+    try:
+        return [j for j in store.list(20) if j.is_final and not j.notified]
+    except OSError:
+        return []
+
+
+def summary_line(job: Job) -> str:
+    """Короткая фраза для уведомления и списка: «Чертежи: готово» или «… ошибка»."""
+    return f"«{job.title}»: {job.status_title()}" + (" (откачено)" if job.rolled_back else "")
