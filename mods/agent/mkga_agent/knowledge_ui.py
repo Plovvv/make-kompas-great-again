@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from mkga.ai import company
+from mkga.ui.popup import PopupMenu
 
 __all__ = ["KnowledgeControl"]
 
@@ -63,11 +64,11 @@ class KnowledgeControl:
 
     # ------------------------------------------------------------------ меню
 
-    def add_to_menu(self, menu: tk.Menu) -> None:
-        sub = tk.Menu(menu, tearoff=0)
+    def add_to_menu(self, menu: PopupMenu) -> None:
+        sub = menu.submenu()
         config = company.load_config()
         for folder in company.folders():
-            f = tk.Menu(sub, tearoff=0)
+            f = sub.submenu()
             f.add_checkbutton(label="Использовать в этом задании", onvalue=True, offvalue=False,
                               variable=tk.BooleanVar(value=folder in config["task"]),
                               command=lambda n=folder: self._toggle("task", n))
@@ -76,7 +77,7 @@ class KnowledgeControl:
                               command=lambda n=folder: self._toggle("always", n))
             f.add_separator()
             f.add_command(label="Добавить файлы…", command=lambda n=folder: self.add_files(n))
-            removal = tk.Menu(f, tearoff=0)
+            removal = f.submenu()
             for e in company.entries(folder):
                 removal.add_command(label=e.name, command=lambda n=folder, x=e.name: self.remove(n, x))
             f.add_cascade(label="Убрать файл", menu=removal,

@@ -10,6 +10,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from mkga.ui import raster
+from mkga.ui.popup import PopupMenu
 
 BUBBLE_RADIUS = 14
 BUBBLE_PAD_X = 14
@@ -184,15 +185,18 @@ class Chip(tk.Label):
                  **_ignored):
         palette = theme.palette
         self._palette = palette
+        self._theme = theme
         self._bg = background or palette.surface
         super().__init__(master, background=self._bg, foreground=palette.muted, cursor="hand2",
                          font=tkfont.nametofont("TkTextFont"), borderwidth=0,
-                         padx=theme.px(8), pady=theme.px(4))
+                         padx=theme.px(8), pady=theme.px(4), takefocus=1, highlightthickness=1,
+                         highlightbackground=self._bg, highlightcolor=palette.accent)
         self._var = textvariable
         self._values: list[str] = []
         self._max_chars = max_chars
         self._var.trace_add("write", lambda *_a: self._sync())
-        self.bind("<Button-1>", self._popup)
+        for sequence in ("<Button-1>", "<Return>", "<space>"):
+            self.bind(sequence, self._popup)
         self.bind("<Enter>", lambda _e: super(Chip, self).configure(foreground=self._palette.text,
                                                                     background=self._palette.accent_soft))
         self.bind("<Leave>", lambda _e: super(Chip, self).configure(foreground=self._palette.muted,
@@ -229,13 +233,14 @@ class Chip(tk.Label):
     def _popup(self, _event=None) -> None:
         if not self._values:
             return
-        menu = tk.Menu(self, tearoff=False)
-        for value in self._values:
-            menu.add_command(label=value, command=lambda v=value: self._choose(v))
-        try:
-            menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
-        finally:
-            menu.grab_release()
+        menu = PopupMenu(self, self._theme)
+        current = self._var.get()
+        for value in self._values:          # галочка у выбранного
+            menu.add_checkbutton(label=value, variable=tk.BooleanVar(master=self, value=value == current),
+                                 command=lambda v=value: self._choose(v))
+        top, gap = self.winfo_rooty(), self._theme.px(4)
+        menu.popup(self.winfo_rootx(), top + self.winfo_height() + gap, above=top - gap, upward=True,
+                   right=self.winfo_rootx() + self.winfo_width())
 
     def _choose(self, value: str) -> None:
         self._var.set(value)
@@ -266,8 +271,10 @@ class FlatButton(tk.Label):
         font.configure(size=int(font.cget("size") * 1.5) if int(font.cget("size")) > 0 else font.cget("size"))
         self._font_ref = font
         super().__init__(master, text=text, background=bg, foreground=palette.muted, font=font,
-                         cursor="hand2", borderwidth=0, padx=theme.px(8), pady=0)
+                         cursor="hand2", borderwidth=0, padx=theme.px(8), pady=0, takefocus=1,
+                         highlightthickness=1, highlightbackground=bg, highlightcolor=palette.accent)
         self._command = command
-        self.bind("<Button-1>", lambda _e: self._command())
+        for sequence in ("<Button-1>", "<Return>", "<space>"):
+            self.bind(sequence, lambda _e: self._command())
         self.bind("<Enter>", lambda _e: self.configure(foreground=palette.text, background=palette.accent_soft))
         self.bind("<Leave>", lambda _e: self.configure(foreground=palette.muted, background=bg))

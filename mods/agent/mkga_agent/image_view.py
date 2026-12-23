@@ -19,6 +19,7 @@ import tkinter as tk
 from fractions import Fraction
 from tkinter import ttk
 
+from mkga.ui.popup import PopupMenu
 from mkga.ui.theme import LIGHT, apply_theme, geometry_over, screen_size
 
 __all__ = ["ImageViewer", "show_image"]
@@ -156,11 +157,7 @@ class ImageViewer(tk.Toplevel):
         self.canvas.bind("<Button-4>", lambda _e: self.zoom_in())
         self.canvas.bind("<Button-5>", lambda _e: self.zoom_out())
 
-        self._menu = tk.Menu(
-            self, tearoff=0, background=p.surface, foreground=p.text,
-            activebackground=p.accent_soft, activeforeground=p.text,
-            disabledforeground=p.muted, font=t.font_small,
-        )
+        self._menu = PopupMenu(self, t)
         self._menu.add_command(label="100%", command=self.actual_size)
         self._menu.add_command(label="По размеру окна", command=self.fit_to_window)
         self._menu.add_separator()
@@ -182,10 +179,7 @@ class ImageViewer(tk.Toplevel):
             self.bind(sequence, lambda _e, fn=command: fn())
 
     def _show_menu(self, event) -> str:
-        try:
-            self._menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self._menu.grab_release()
+        self._menu.popup(event.x_root, event.y_root)
         return "break"
 
     # ------------------------------------------------------------------ масштаб

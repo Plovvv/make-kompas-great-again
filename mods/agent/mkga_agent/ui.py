@@ -23,6 +23,7 @@ from mkga.ui import dock
 from mkga.ui import mod_icon
 from mkga.ui.base import WindowBase
 from mkga.ui.notify import Notifier
+from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, palette_by_name
@@ -494,7 +495,7 @@ class AgentWindow(WindowBase):
 
     def _show_usage_menu(self, event=None) -> None:
         """Подробности расхода по нажатию на строку в шапке (раньше это была отдельная колонка справа)."""
-        menu = tk.Menu(self.root, tearoff=False)
+        menu = PopupMenu(self.root, self.theme)
         for var in (self._ctx_var, self._dialog_var, self._cost_var, self._limits_var, self._steps_var):
             text = var.get().strip()
             for line in text.splitlines() or [text]:
@@ -505,10 +506,7 @@ class AgentWindow(WindowBase):
             menu.add_command(label=f"{self._account_var.get()}: обновить", command=self._refresh_account)
         x = event.x_root if event is not None else self.usage_label.winfo_rootx()
         y = event.y_root if event is not None else self.usage_label.winfo_rooty() + self.usage_label.winfo_height()
-        try:
-            menu.tk_popup(x, y)
-        finally:
-            menu.grab_release()
+        menu.popup(x, y)
 
     def _chat_styles(self) -> None:
         """Стили списка диалогов и полосы прокрутки на фоне окна (а не белой карточки)."""
@@ -603,7 +601,7 @@ class AgentWindow(WindowBase):
         Точка расширения: сюда добавятся «Знания» (A35) и «Автоматизация» (A34), когда их инструменты будут
         построены; «Набросок на виде» (A37) уже здесь.
         """
-        menu = tk.Menu(self.root, tearoff=0)
+        menu = PopupMenu(self.root, self.theme)
         menu.add_command(label="Прикрепить файл", command=self.attachments.choose)
         menu.add_command(label="Приложить выделенное", command=self._append_selection)
         menu.add_command(label="Набросок на виде", command=self._start_sketch)
@@ -612,23 +610,23 @@ class AgentWindow(WindowBase):
         menu.add_command(label="Сделать автоматизацию", command=self._automation_make)
         from mkga import automations as automations_mod
         items = self._automations()
-        refine = tk.Menu(menu, tearoff=0)
-        merge = tk.Menu(menu, tearoff=0)
+        refine = menu.submenu()
+        merge = menu.submenu()
         for a in items:
             refine.add_command(label=a.name, command=lambda a=a: self._automation_refine(a))
         for a in items:
-            sub = tk.Menu(merge, tearoff=0)
+            sub = merge.submenu()
             for b in items:
                 if b.id != a.id:
                     sub.add_command(label=b.name, command=lambda a=a, b=b: self._automation_merge(a, b))
             merge.add_cascade(label=a.name, menu=sub)
-        back = tk.Menu(menu, tearoff=0)
+        back = menu.submenu()
         has_back = False
         for a in items:
             old = automations_mod.list_versions(a)
             if not old:
                 continue
-            sub = tk.Menu(back, tearoff=0)
+            sub = back.submenu()
             for n in reversed(old):
                 sub.add_command(label=f"Версия {n}", command=lambda a=a, n=n: self._automation_restore(a, n))
             back.add_cascade(label=a.name, menu=sub)
@@ -638,15 +636,14 @@ class AgentWindow(WindowBase):
                          state="normal" if len(items) > 1 else "disabled")
         menu.add_cascade(label="Вернуть прежнюю версию", menu=back,
                          state="normal" if has_back else "disabled")
-        try:
-            x = self.plus_btn.winfo_rootx()
-            y = self.plus_btn.winfo_rooty() + self.plus_btn.winfo_height()
-            menu.tk_popup(x, y)
-        finally:
-            try:
-                menu.grab_release()
-            except tk.TclError:
-                pass
+        self._popup_under(menu, self.plus_btn, upward=True)
+
+    @staticmethod
+    def _popup_under(menu: PopupMenu, widget, *, upward: bool = False) -> None:
+        """Открыть меню у кнопки: под ней, а если не помещается (или `upward`), над ней."""
+        top = widget.winfo_rooty()
+        menu.popup(widget.winfo_rootx(), top + widget.winfo_height() + menu.theme.px(4),
+                   above=top - menu.theme.px(4), upward=upward, right=widget.winfo_rootx() + widget.winfo_width())
 
     @staticmethod
     def _automations() -> list:
@@ -1266,16 +1263,10 @@ class AgentWindow(WindowBase):
             self.tree.selection_set(row)
         except tk.TclError:
             return
-        menu = tk.Menu(self.root, tearoff=0)
+        menu = PopupMenu(self.root, self.theme)
         menu.add_command(label="Переименовать", command=lambda: self._rename(row))
         menu.add_command(label="Удалить", command=lambda: self._delete(row))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            try:
-                menu.grab_release()
-            except tk.TclError:
-                pass
+        menu.popup(event.x_root, event.y_root)
 
     def _title_of(self, conv_id: str) -> str:
         try:
@@ -2167,7 +2158,7 @@ class AgentWindow(WindowBase):
 
     def _show_kompas_menu(self, _event=None) -> None:
         """Клик по точке связи: версия КОМПАС, документ, состояние агента и «Переподключить»."""
-        menu = tk.Menu(self.root, tearoff=0)
+        menu = PopupMenu(self.root, self.theme)
         if self._kompas_connected:
             menu.add_command(label=f"КОМПАС-3D v{self._kompas_version} ({self._kompas_edition})",
                              state="disabled")
@@ -2180,15 +2171,7 @@ class AgentWindow(WindowBase):
         menu.add_command(label=self._agent_state_text(), state="disabled")
         menu.add_separator()
         menu.add_command(label="Переподключить", command=self.check_kompas)
-        try:
-            x = self.kompas_dot.winfo_rootx()
-            y = self.kompas_dot.winfo_rooty() + self.kompas_dot.winfo_height()
-            menu.tk_popup(x, y)
-        finally:
-            try:
-                menu.grab_release()
-            except tk.TclError:
-                pass
+        self._popup_under(menu, self.kompas_dot)
 
     def _fill_input(self, text: str) -> None:
         self._clear_input()
@@ -2234,9 +2217,9 @@ class AgentWindow(WindowBase):
                     self._send_text(last)
 
     def _show_menu(self) -> None:
-        menu = tk.Menu(self.root, tearoff=0)
+        menu = PopupMenu(self.root, self.theme)
         menu.add_command(label="Новый диалог", command=self.new_conversation)
-        history_menu = tk.Menu(menu, tearoff=0)
+        history_menu = menu.submenu()
         try:
             items = self.history.list()[:15]
         except Exception:  # noqa: BLE001
@@ -2256,7 +2239,7 @@ class AgentWindow(WindowBase):
         menu.add_command(label="Папки агента…", command=self.manage_agent_folders)
         menu.add_command(label=self._beside_text(), command=self.place_beside)
         menu.add_command(label="Проверить КОМПАС", command=self.check_kompas)
-        notify_menu = tk.Menu(menu, tearoff=0)
+        notify_menu = menu.submenu()
         self._notify_vars = {}
         for label, field in (("Разрешения", "permissions"), ("Вопросы", "questions"),
                              ("Конец ответа", "finished"), ("Ошибки", "errors"),
@@ -2267,15 +2250,7 @@ class AgentWindow(WindowBase):
                 label=label, variable=var,
                 command=lambda f=field, v=var: self._set_notify_option(f, v.get()))
         menu.add_cascade(label="Уведомления", menu=notify_menu)
-        try:
-            x = self.hamburger.winfo_rootx()
-            y = self.hamburger.winfo_rooty() + self.hamburger.winfo_height()
-            menu.tk_popup(x, y)
-        finally:
-            try:
-                menu.grab_release()
-            except tk.TclError:
-                pass
+        self._popup_under(menu, self.hamburger)
 
     def open_connect(self, start: str | None = None) -> None:
         """Одно окно для всех способов подключить ИИ (подписка, ключ API, своя модель, окно приложения)."""
