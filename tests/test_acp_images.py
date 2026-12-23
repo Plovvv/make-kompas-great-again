@@ -217,6 +217,22 @@ class ImageUiTests(unittest.TestCase):
         self.assertIn("photo.jpg", text.get("1.0", "end"))
         self.assertIn("JPEG", text.get("1.0", "end"))
 
+    def test_viewer_wheel_renders_once_per_burst(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+        from mkga_agent.image_view import ImageViewer
+
+        viewer = ImageViewer(self.root, {"mime": "image/png", "data": PNG, "name": "part.png"}, self.theme)
+        self.root.update()
+        with mock.patch.object(viewer, "_render") as render:
+            for _ in range(5):
+                viewer._on_wheel(SimpleNamespace(delta=120))
+            render.assert_not_called()
+            self.assertGreater(viewer.scale, 1.0)
+            viewer._flush_wheel()
+            render.assert_called_once()
+        viewer.destroy()
+
     def test_viewer_zoom_fit_and_jpeg_placeholder(self) -> None:
         from mkga_agent.image_view import ImageViewer
 
