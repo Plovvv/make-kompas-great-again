@@ -27,6 +27,7 @@ READ_ONLY_TOOLS = frozenset({
     "recipe_validate",
     "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview", "assembly_part_preview", "assembly_fasten_preview", "part_params",
     "model_info", "model_edit_preview", "drawing_preview", "vcs_status", "vcs_log", "automation_list",
+    "knowledge_list", "knowledge_search", "knowledge_read",
     "assembly_parts", "assembly_mass", "assembly_material_preview",
 })
 
