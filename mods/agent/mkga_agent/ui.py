@@ -11,6 +11,7 @@ from tkinter import messagebox, simpledialog, ttk
 from mkga.ai import acp
 from mkga.ai import attachments as ai_attachments
 from mkga.ai import chat as chat_mod
+from mkga.ai import company
 from mkga.ai import config as ai_config
 from mkga.ai import credentials
 from mkga.ai import history as ai_history
@@ -33,6 +34,7 @@ from .acp_ui import AcpBridge, label_of
 from .attach_ui import AttachmentStrip
 from .clients_ui import ClientsDialog
 from .connect_ui import ConnectDialog
+from .knowledge_ui import KnowledgeControl
 from .providers_ui import ProvidersDialog, ask_consent
 from .render import TranscriptRenderer
 
@@ -358,6 +360,7 @@ class AgentWindow(WindowBase):
                                          style="Card.Small.Muted.TLabel", anchor="w")
         self.selection_label.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, t.px(2)))
         self.selection_label.grid_remove()   # видна только когда КОМПАС подключён и что-то выделено
+        self.knowledge = KnowledgeControl(self, self.input_card)   # чип «Знания: N файлов» (A35)
 
         # поле без своей рамки: рамкой служит карточка, под полем «+», модель и «Отправить»
         self.input = tk.Text(self.input_card, height=3, width=2, wrap="word", relief="flat",
@@ -554,6 +557,7 @@ class AgentWindow(WindowBase):
         menu.add_command(label="Прикрепить файл", command=self.attachments.choose)
         menu.add_command(label="Приложить выделенное", command=self._append_selection)
         menu.add_command(label="Набросок на виде", command=self._start_sketch)
+        self.knowledge.add_to_menu(menu)
         menu.add_separator()
         menu.add_command(label="Сделать автоматизацию", command=self._automation_make)
         items = self._automations()
@@ -1089,6 +1093,8 @@ class AgentWindow(WindowBase):
         self.render.clear()
         self._steps = 0
         self._limits = None
+        self._knowledge_warned = False
+        self.knowledge.reset_task()
         self._update_title()
         self._update_usage()
         self._show_start_screen()
@@ -1398,6 +1404,12 @@ class AgentWindow(WindowBase):
             self.render.add_error(str(exc), getattr(exc, "kind", "other"))
             return
         caps = ai_attachments.model_caps(provider, self._model or provider.model)
+        if (ai_config.needs_consent(provider) and not getattr(self, "_knowledge_warned", False)
+                and company.cloud_warning()):
+            if not self.knowledge.confirm_cloud():
+                self.set_status("Отправка отменена: знания предприятия")
+                return
+            self._knowledge_warned = True
         if self.attachments.items:
             lines = ai_attachments.send_warnings(self.attachments.items, caps, self._model or provider.model)
             if lines and not self._confirm_attachments(lines):
@@ -1434,12 +1446,17 @@ class AgentWindow(WindowBase):
 
         read_attachment = getattr(self.history, "read_attachment", None)
 
+        def _knowledge_block() -> str:
+            block = company.prompt_block()
+            return "\n\n" + block if block else ""
+
         def work() -> None:
             nonlocal messages
             try:
                 if read_attachment is not None:     # копии вложений -> картинки, PDF и текст для модели
                     messages = ai_attachments.expand_for_model(messages, read_attachment, caps)
-                agent = chat_mod.Agent(client, tools, runner, model=model or None)
+                agent = chat_mod.Agent(client, tools, runner, model=model or None,
+                                       system=chat_mod.SYSTEM_PROMPT + _knowledge_block())
                 added = agent.run(messages,
                                   on_event=lambda event: self.post("agent", event),
                                   cancel=cancel)
