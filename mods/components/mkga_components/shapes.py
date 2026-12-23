@@ -1577,7 +1577,7 @@ EXTRA_MODULES = ("shape_angle_cast", "shape_stud", "shape_taper_pin", "shape_spr
                  "shape_eye_bolt", "shape_pneumatic_plug", "shape_plug_shoulder", "shape_fit_speed_elbow", "shape_fit_straight", "shape_fit_branch", "shape_fit_cap",
                  "shape_fit_extra", "shape_fit_female", "shape_bearing_kp", "shape_bearing_kfl", "shape_bearing", "shape_coupling_disc", "shape_coupling_slit",
                  "shape_coupling", "shape_shaft_support", "shape_lead_nut", "shape_linear_bushing", "shape_ballscrew", "shape_screw_support", "shape_t_nut_swivel", "shape_linear_guide", "shape_angle_inner",
-                 "shape_pulley_gt2", "shape_washer_tooth", "shape_circlip", "shape_fit_valve", "shape_fit_manifold", "shape_coupler", "shape_motion")
+                 "shape_pulley_gt2", "shape_washer_tooth", "shape_circlip", "shape_fit_valve", "shape_fit_manifold", "shape_coupler", "shape_motion", "shape_feet")
 
 
 def _load_extra() -> None:
