@@ -45,7 +45,6 @@ _RULES = (
     "Открытую или готовую деталь меняй так: model_info, model_edit_preview, model_edit_apply.\n"
     "Сборка (раздел 4.4): recipe_validate, assembly_preview, assembly_create; файлы сборки и деталей "
     "в одной папке.\n"
-    "Деталь по месту в открытой сборке: kompas_selection, assembly_part_preview, assembly_part_add.\n"
     "Перед многошаговой работой вызови plan_update (шаги).\n"
     "Сам не пиши файлы в обход инструментов."
 )
