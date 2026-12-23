@@ -215,6 +215,8 @@ def all_tools(read_only: bool = False) -> list[Tool]:
         tools += list(inplace_tools.TOOLS)
         from . import fasten_tools            # набор крепежа в отверстия сборки (A28 п. 3)
         tools += list(fasten_tools.TOOLS)
+        from . import bulk_tools              # действия над всей сборкой (A32)
+        tools += list(bulk_tools.TOOLS)
     try:
         from . import vcs_tools
     except ImportError:  # A07 ещё не подключена
