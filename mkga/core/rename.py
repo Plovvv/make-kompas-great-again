@@ -1,18 +1,19 @@
 """Переименование детали или сборки без потери ссылок (задача M01).
 
-Порядок (так КОМПАС ни разу не увидит «файл не найден», то есть блокирующих окон нет):
+Способ выбран по живым пробам на КОМПАС v25 (23.12.2026, `docs/RENAME.md`): программно (API7, API5, правка `.a3d`) ссылку
+существующего компонента сменить нельзя, а штатное окно КОМПАС «Не прочитан файл компонента» с кнопкой «Заменить...»
+работает. Порядок:
 
-1. Проверка имени и открытых документов (несохранённые правки: отказ, документ не трогаем).
-2. Копия файла под новым именем (старый файл пока на месте).
-3. В каждой сборке, где файл вставлен напрямую, КОМПАС открывает сборку скрыто, у компонента меняется `FileName`
-   на новый файл, сборка сохраняется на то же место. Косвенные пользователи (сборка → подсборка → файл) не
-   правятся: они ссылаются на подсборку, а не на файл.
-4. Проверка: у каждой сборки тот же состав, положения, фиксация и масса, ссылка на новый файл.
-5. Старый файл уходит в корзину.
+1. Проверка имени, поиск сборок папки, где файл вставлен напрямую, проверка, что в КОМПАС НЕТ открытых документов и что
+   в этих сборках нет других потерянных деталей (иначе «Для всех» заменило бы и их).
+2. Чтение состояния каждой сборки до (состав, положения, фиксация, сопряжения, масса), закрытие.
+3. Копия файла под новым именем, старый в корзину (сессия `safe_io`).
+4. Каждая сборка открывается, как из Проводника; `opener(сборка, новый файл)` (в моде: наблюдатель окна на UI
+   Automation, «Для всех», «Заменить...», выбор файла) возвращает открытый документ; сверка с состоянием «до»,
+   сохранение через `Kompas.save_as`, закрытие, повторное открытие и проверка ссылок.
+5. Любая ошибка: сессия откатывает файлы, открытые документы закрываются без сохранения.
 
-Всё внутри одной сессии `safe_io`: при любой ошибке файлы возвращаются, документы, открытые мод-ом, закрываются без
-сохранения. Сами `.a3d` в обход КОМПАС не пишутся (`docs/GITCAD_AUDIT.md`). Что API КОМПАС разрешает менять
-`FileName` компонента, ещё не проверено живьём: см. `tools/probe_rename_api.py` и `docs/RENAME.md`.
+Правка `.a3d` в обход КОМПАС запрещена (`docs/GITCAD_AUDIT.md`).
 """
 
 from __future__ import annotations
@@ -47,20 +48,21 @@ class RenamePlan:
     direct: list[Path] = field(default_factory=list)          # сборки, где ссылку надо сменить
     indirect: list[Path] = field(default_factory=list)        # через подсборку: правки не нужны
     scan_errors: list[tuple[Path, str]] = field(default_factory=list)
-    open_unchanged: list[Path] = field(default_factory=list)  # открыты без правок: закроем и откроем обратно
-    open_changed: list[Path] = field(default_factory=list)    # несохранённые правки: не трогаем
+    open_docs: list[Path] = field(default_factory=list)       # открытые в КОМПАС документы: с ними не работаем
+    open_changed: list[Path] = field(default_factory=list)    # из них с несохранёнными правками (мод их не трогает)
 
     @property
     def ok(self) -> bool:
-        return not self.problems and not self.open_changed
+        return not self.problems and not self.open_docs
 
     def lines(self) -> list[str]:
         """Что изменится, для показа перед подтверждением."""
         out = [f"Файл: {self.src.name} → {self.dst.name}"]
         out += [f"Сменить ссылку в сборке: {p}" for p in self.direct]
         out += [f"Без правок (ссылка через подсборку): {p}" for p in self.indirect]
-        out += [f"Будет закрыт и открыт обратно: {p.name}" for p in self.open_unchanged]
-        out += [f"НЕЛЬЗЯ: несохранённые правки в {p.name}" for p in self.open_changed]
+        out += [f"НЕЛЬЗЯ: в КОМПАС открыт документ {p.name}"
+                + (" (несохранённые правки, мод его не трогает)" if p in self.open_changed else "; закройте его")
+                for p in self.open_docs]
         out += [f"НЕЛЬЗЯ: {text}" for text in self.problems]
         out += [f"Внимание: {text}" for text in self.warnings]
         return out
@@ -148,14 +150,33 @@ def plan_rename(src: str | Path, new_name: str, folder: str | Path, kompas=None)
     plan.warnings.append("сборки вне папки поиска не видны: ссылки в них придётся указать вручную")
     for path, reason in scan.errors:
         plan.warnings.append(f"сборка не прочитана ({path.name}): {reason}")
+    for assembly in plan.direct:
+        for raw in _missing_refs(assembly, source):
+            plan.problems.append(f"в сборке {assembly.name} уже есть потерянная деталь {raw}: окно замены коснулось бы и её")
     if kompas is not None:
-        touched = {_path_key(p) for p in (source, *plan.direct)}
         for doc in _open_documents(kompas):
-            path = document_path(doc)
-            if path is None or _path_key(path) not in touched:
-                continue
-            (plan.open_changed if _changed(doc) else plan.open_unchanged).append(path)
+            path = document_path(doc) or Path("(без имени)")
+            plan.open_docs.append(path)
+            if _changed(doc):
+                plan.open_changed.append(path)
     return plan
+
+
+def _missing_refs(assembly: Path, src: Path) -> list[str]:
+    """Ссылки сборки на несуществующие файлы, кроме переименовываемого (их быть не должно)."""
+    from mkga.vcs.refs import read_assembly_refs, resolve_ref
+    missing = []
+    try:
+        refs = read_assembly_refs(assembly)
+    except Exception:  # noqa: BLE001 - нечитаемую сборку уже назвал поиск
+        return missing
+    for raw in refs:
+        local, _text = resolve_ref(assembly, raw)
+        if local is None or _path_key(local) == _path_key(src):
+            continue
+        if not Path(local).exists():
+            missing.append(raw)
+    return missing
 
 
 def _snapshot(top) -> dict:
@@ -197,60 +218,67 @@ def _close(doc, save: bool = False) -> None:
         doc.Close(1 if save else 0)
 
 
-def apply_rename(plan: RenamePlan, kompas, session, *, log: Callable[[str], None] = lambda text: None,
+Opener = Callable[[Path, Path], object]
+
+
+def apply_rename(plan: RenamePlan, kompas, session, *, opener: Opener | None = None,
+                 log: Callable[[str], None] = lambda text: None,
                  title: str | None = None, marking: str | None = None) -> RenameResult:
     """Выполнить переименование внутри `session` (`BackupStore.begin(...)`).
 
-    Предпросмотр (`session.dry_run`): ничего не открывается и не пишется. При ошибке бросается `RenameError`;
-    откат файлов делает выход из `with` сессии, открытые здесь документы закрываются без сохранения.
+    `opener(сборка, новый_файл)` открывает сборку и проводит через окно замены, возвращает открытый документ КОМПАС
+    (в моде это `mkga_rename.dialog.DialogOpener`). Предпросмотр (`session.dry_run`): ничего не открывается и не
+    пишется. При ошибке бросается `RenameError`; откат файлов делает выход из `with` сессии, открытые здесь документы
+    закрываются без сохранения.
     """
     if not plan.ok:
-        raise RenameError("; ".join([*plan.problems, *(f"несохранённые правки: {p.name}" for p in plan.open_changed)]))
+        raise RenameError("; ".join([*plan.problems, *(f"в КОМПАС открыт {p.name}" for p in plan.open_docs)]))
     if session.dry_run:
         session.track(plan.dst)
+        session.delete(plan.src)
         for assembly in plan.direct:
             session.track(assembly)
         return RenameResult(plan.src, plan.dst, list(plan.direct), [])
-    was_open = [p for p in plan.open_unchanged]
+    if opener is None:
+        raise RenameError("не задан способ замены ссылки (opener)")
     opened: list = []
     checks: list[str] = []
+    states: dict[Path, dict] = {}
     try:
-        for doc in _open_documents(kompas):
-            path = document_path(doc)
-            if path is not None and _path_key(path) in {_path_key(p) for p in plan.open_unchanged}:
-                if _changed(doc):
-                    raise RenameError(f"в {path.name} появились несохранённые правки, переименование отменено")
+        for assembly in plan.direct:                                  # состояние «до», пока старый файл на месте
+            doc = kompas.open_document(assembly, visible=False)
+            try:
+                top = doc.TopPart
+                states[assembly] = {"snap": _snapshot(top), "refs": _count_refs(top, plan.src)}
+            finally:
                 _close(doc)
-                log(f"закрыт без правок: {path.name}")
+            if not states[assembly]["refs"]:
+                raise RenameError(f"в {assembly.name} не нашлось компонента {plan.src.name}")
         session.write_bytes(plan.dst, plan.src.read_bytes())
         log(f"создан файл {plan.dst.name}")
+        session.delete(plan.src)
+        log(f"старый файл {plan.src.name} в корзине")
         for assembly in plan.direct:
-            doc = kompas.open_document(assembly, visible=False)
+            doc = opener(assembly, plan.dst)
             opened.append(doc)
             top = doc.TopPart
-            before = _snapshot(top)
-            count = 0
-            for i in range(top.Parts.Count):
-                comp = top.Parts.Part(i)
-                if _path_key(str(comp.FileName)) == _path_key(plan.src):
-                    try:
-                        comp.FileName = str(plan.dst)
-                    except Exception as e:  # noqa: BLE001
-                        raise RenameError(f"КОМПАС не дал сменить файл компонента в {assembly.name}: {e}") from e
-                    if _path_key(str(comp.FileName)) != _path_key(plan.dst):
-                        raise RenameError(f"в {assembly.name} ссылка не сменилась: {comp.FileName}")
-                    count += 1
-            if not count:
-                raise RenameError(f"в {assembly.name} не нашлось компонента {plan.src.name}")
-            with contextlib.suppress(Exception):
-                top.RebuildModel(True)
-            diffs = _same(before, _snapshot(top))
+            got = _count_refs(top, plan.dst)
+            if got != states[assembly]["refs"]:
+                raise RenameError(f"в {assembly.name} ссылка сменена у {got} из {states[assembly]['refs']} компонентов")
+            diffs = _same(states[assembly]["snap"], _snapshot(top))
             if diffs:
                 raise RenameError(f"{assembly.name}: " + "; ".join(diffs))
             kompas.save_as(session, doc, assembly)
             opened.remove(doc)
             _close(doc)
-            checks.append(f"{assembly.name}: ссылок сменено {count}, состав и масса прежние")
+            check = kompas.open_document(assembly, visible=False)
+            try:
+                again = _count_refs(check.TopPart, plan.dst)
+            finally:
+                _close(check)
+            if again != states[assembly]["refs"]:
+                raise RenameError(f"{assembly.name}: после сохранения и повторного открытия ссылка новая у {again} компонентов")
+            checks.append(f"{assembly.name}: ссылок сменено {again}, состав, положения, сопряжения и масса прежние")
             log(checks[-1])
         if title is not None or marking is not None:
             doc = kompas.open_document(plan.dst, visible=False)
@@ -264,17 +292,16 @@ def apply_rename(plan: RenamePlan, kompas, session, *, log: Callable[[str], None
             kompas.save_as(session, doc, plan.dst)
             opened.remove(doc)
             _close(doc)
-        session.delete(plan.src)
-        log(f"старый файл {plan.src.name} в корзине")
     except BaseException:
         for doc in opened:
             _close(doc, save=False)
         raise
-    for path in was_open:
-        target = plan.dst if _path_key(path) == _path_key(plan.src) else path
-        with contextlib.suppress(Exception):
-            kompas.open_document(target, visible=True)
     return RenameResult(plan.src, plan.dst, list(plan.direct), checks)
+
+
+def _count_refs(top, path: Path) -> int:
+    """Сколько компонентов верхнего уровня сборки ссылаются на файл `path`."""
+    return sum(1 for i in range(top.Parts.Count) if _path_key(str(top.Parts.Part(i).FileName)) == _path_key(path))
 
 
 __all__ = ["RenameError", "RenamePlan", "RenameResult", "check_new_name", "plan_rename", "apply_rename",

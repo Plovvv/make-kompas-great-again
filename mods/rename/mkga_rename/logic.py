@@ -7,6 +7,7 @@ from typing import Callable
 
 from mkga.core import rename
 from mkga.core.api5 import document_path
+from . import dialog
 
 
 def active_file(kompas) -> str:
@@ -55,7 +56,8 @@ def _has_kompas(ctx) -> bool:
         return False
 
 
-def execute(ctx, values: dict, log, set_changes, ask: Callable[[str, str], bool]) -> rename.RenameResult | None:
+def execute(ctx, values: dict, log, set_changes, ask: Callable[[str, str], bool],
+            opener=None) -> rename.RenameResult | None:
     plan = make_plan(ctx, values, log)
     if not plan.ok:
         for line in plan.lines():
@@ -68,8 +70,8 @@ def execute(ctx, values: dict, log, set_changes, ask: Callable[[str, str], bool]
     title = values.get("title") or None
     marking = values.get("marking") or None
     with ctx.session(f"Переименование {plan.src.name} → {plan.dst.name}") as session:
-        result = rename.apply_rename(plan, kompas, session, log=lambda text: log(text, ""),
-                                     title=title, marking=marking)
+        result = rename.apply_rename(plan, kompas, session, opener=opener or dialog.DialogOpener(kompas),
+                                     log=lambda text: log(text, ""), title=title, marking=marking)
         set_changes(session.changes)
     for check in result.checks:
         log(check, "ok")

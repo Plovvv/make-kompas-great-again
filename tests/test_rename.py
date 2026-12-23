@@ -32,8 +32,20 @@ class RenameCase(unittest.TestCase):
         write_a3d(self.other, [])
         self.bytes_before = {p: p.read_bytes() for p in (self.part, self.sub, self.top, self.other)}
 
+    def fake_opener(self, assembly, new_file):
+        """Как окно «Заменить...» с «Для всех»: сборка открывается, ссылки на пропавший файл становятся новыми."""
+        doc = self.k.open_document(assembly, visible=False)
+        top = doc.TopPart
+        for i in range(top.Parts.Count):
+            comp = top.Parts.Part(i)
+            if not Path(str(comp.FileName)).exists():
+                comp.FileName = str(new_file)
+        doc.Changed = True
+        return doc
+
     def run_rename(self, new_name="Кронштейн 2", **kw):
         plan = rename.plan_rename(self.part, new_name, self.folder, self.k)
+        kw.setdefault("opener", self.fake_opener)
         with self.store.begin("rename", "t") as session:
             return plan, rename.apply_rename(plan, self.k, session, **kw)
 
@@ -58,16 +70,28 @@ class PlanTests(RenameCase):
     def test_long_path(self):
         self.assertFalse(rename.plan_rename(self.part, "я" * 300, self.folder).ok)
 
-    def test_changed_open_document_blocks(self):
+    def test_any_open_document_blocks(self):
         doc = self.k.open_document(self.sub)
-        doc.Changed = True
         plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
         self.assertFalse(plan.ok)
-        self.assertEqual([p.name for p in plan.open_changed], ["Узел.a3d"])
+        self.assertEqual([p.name for p in plan.open_docs], ["Узел.a3d"])
+        self.assertEqual(plan.open_changed, [])
+        self.assertTrue(any("закройте" in line for line in plan.lines()))
         with self.assertRaises(rename.RenameError):
             with self.store.begin("rename", "t") as s:
-                rename.apply_rename(plan, self.k, s)
+                rename.apply_rename(plan, self.k, s, opener=self.fake_opener)
         self.assertTrue(self.part.exists())
+        doc.Changed = True
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        self.assertEqual([p.name for p in plan.open_changed], ["Узел.a3d"])
+        self.assertTrue(any("несохранённые" in line for line in plan.lines()))
+
+    def test_other_missing_part_blocks(self):
+        lost = self.folder / "Потерян.m3d"
+        write_a3d(self.sub, [str(self.part), str(lost)])
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        self.assertFalse(plan.ok)
+        self.assertTrue(any("Потерян" in p for p in plan.problems))
 
 
 class ApplyTests(RenameCase):
@@ -86,7 +110,7 @@ class ApplyTests(RenameCase):
     def test_undo_restores_everything(self):
         with self.store.begin("rename", "t") as session:
             plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
-            rename.apply_rename(plan, self.k, session)
+            rename.apply_rename(plan, self.k, session, opener=self.fake_opener)
             sid = session.info.id
         report = self.store.undo(sid)
         self.assertTrue(report.ok)
@@ -108,37 +132,47 @@ class ApplyTests(RenameCase):
         self.k.save_as = broken
         with self.assertRaises(rename.RenameError):
             with self.store.begin("rename", "t") as session:
-                rename.apply_rename(plan, self.k, session)
+                rename.apply_rename(plan, self.k, session, opener=self.fake_opener)
         self.assertTrue(self.part.exists())
         self.assertFalse(plan.dst.exists())
         for path, data in self.bytes_before.items():
             self.assertEqual(path.read_bytes(), data, path.name)
         self.assertEqual(self.k.app7.Documents.Count, top_doc_count)
 
-    def test_filename_not_settable_is_error(self):
-        from mkga.core.fake import FakeComponent7
-        FakeComponent7.FileName = property(lambda self: self._fn, lambda self, v: None)
-        self.addCleanup(lambda: delattr(FakeComponent7, "FileName"))
+    def test_opener_failure_rolls_back(self):
         plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
-        # свойство без записи: имя не меняется, мод обязан это заметить
-        with self.assertRaises(Exception):
+
+        def broken(assembly, new_file):
+            raise rename.RenameError("окно замены не появилось")
+
+        with self.assertRaises(rename.RenameError):
+            with self.store.begin("rename", "t") as s:
+                rename.apply_rename(plan, self.k, s, opener=broken)
+        self.assertTrue(self.part.exists())
+        self.assertFalse(plan.dst.exists())
+        for path, data in self.bytes_before.items():
+            self.assertEqual(path.read_bytes(), data, path.name)
+
+    def test_link_not_changed_is_error(self):
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        with self.assertRaises(rename.RenameError):
+            with self.store.begin("rename", "t") as s:
+                rename.apply_rename(plan, self.k, s, opener=lambda a, f: self.k.open_document(a, visible=False))
+        self.assertTrue(self.part.exists())
+
+    def test_no_opener_is_error(self):
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        with self.assertRaises(rename.RenameError):
             with self.store.begin("rename", "t") as s:
                 rename.apply_rename(plan, self.k, s)
-        self.assertTrue(self.part.exists())
 
     def test_dry_run_touches_nothing(self):
         plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
         with self.store.begin("rename", "t", dry_run=True) as session:
-            rename.apply_rename(plan, self.k, session)
+            rename.apply_rename(plan, self.k, session, opener=self.fake_opener)
             changes = session.changes
         self.assertTrue(changes)
         self.assertFalse(plan.dst.exists())
-
-    def test_open_unchanged_part_is_closed_and_reopened(self):
-        self.k.open_document(self.part)
-        plan, _ = self.run_rename("Новая")
-        paths = [d.Path for d in self.k.app7.documents]
-        self.assertTrue(any(p.endswith("Новая.m3d") for p in paths))
 
 
 if __name__ == "__main__":
@@ -182,7 +216,8 @@ class ModLogicTests(RenameCase):
 
     def test_execute_confirmed(self):
         from mkga_rename import logic
-        result = logic.execute(self.ctx, self.values(), self.log, self.changes.extend, lambda m, q: True)
+        result = logic.execute(self.ctx, self.values(), self.log, self.changes.extend, lambda m, q: True,
+                                opener=self.fake_opener)
         self.assertEqual(result.dst.name, "Новая.m3d")
         self.assertFalse(self.part.exists())
         self.assertEqual(len([s for s in self.store.sessions() if s.mod_id == "rename"]), 1)
@@ -209,3 +244,44 @@ class WindowTests(ModLogicTests):
             win.root.update()
             win.file_var.set(str(self.part))
             self.assertEqual(win._values()["file"], str(self.part))
+
+
+class DialogOpenerTests(unittest.TestCase):
+    def test_command_and_flow(self):
+        import sys
+        mod = Path(__file__).resolve().parent.parent / "mods" / "rename"
+        if str(mod) not in sys.path:
+            sys.path.insert(0, str(mod))
+        from mkga_rename import dialog
+        cmd = dialog.watcher_command(Path("C:/p/Новая.m3d"))
+        self.assertIn("-NewFile", cmd)
+        self.assertIn("Новая.m3d", cmd[cmd.index("-NewFile") + 1])
+        self.assertTrue(dialog.SCRIPT.exists())
+        self.assertEqual(dialog.SCRIPT.read_bytes()[:3], b"\xef\xbb\xbf")   # Windows PowerShell 5.1 читает UTF-8 только с BOM
+
+        class Proc:
+            def __init__(self, out, code):
+                self.out, self.returncode, self.stdout = out, code, True
+            def poll(self):
+                return self.returncode
+            def communicate(self, timeout=None):
+                return self.out, None
+            def kill(self):
+                pass
+
+        k = make_fake_kompas()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        part = save_part(k, folder, "a.m3d", title="a")
+        asm = save_assembly(k, folder, "s.a3d", "s", [(part, 1)])
+        started = []
+        ok = dialog.DialogOpener(k, spawn=lambda c: Proc("ЛОГ x\nГОТОВО\n", 0),
+                                 start=lambda p: (started.append(p), k.open_document(asm, visible=False)),
+                                 sleep=lambda s: None, timeout=2)
+        self.assertEqual(ok(asm, folder / "b.m3d"), k.app7.Documents.Item(0))
+        self.assertEqual(started, [str(asm)])
+        bad = dialog.DialogOpener(k, spawn=lambda c: Proc("ОШИБКА окно не появилось\n", 2),
+                                  start=lambda p: None, sleep=lambda s: None, timeout=2)
+        with self.assertRaisesRegex(dialog.DialogError, "окно не появилось"):
+            bad(asm, folder / "b.m3d")
