@@ -1,0 +1,72 @@
+{
+  "id": "sz-hinge-plastic",
+  "category": "profiles",
+  "subcategory": "hinges",
+  "number": "(пластиковая)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Петля пластиковая 30-40",
+  "aliases": [],
+  "kind_name": "Петля пластиковая",
+  "full_name": "Петля пластиковая для профиля",
+  "section": "other",
+  "shape": "hinge",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "чёрная",
+        "color": "#202124",
+        "specularity": 0.35,
+        "shininess": 0.35
+      },
+      {
+        "name": "серая",
+        "color": "#8C9096",
+        "specularity": 0.3,
+        "shininess": 0.3
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "Полиамид",
+    "density": 1.35
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): T33 https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_seriya_30/petlya_plastikovaya_30_30_t33/, T35 https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_seriya_40/petlya_plastikovaya_40_40_t35/",
+  "verified": false,
+  "notes": "Показана раскрытой на 180°, створки не поворачиваются. Гнёзда под винты ступенчатые вместо конуса, скругления и рёбра не моделируются, шарнир разделён двумя прорезями.",
+  "sizes": {
+    "30x30": {
+      "W": 56,
+      "H": 48,
+      "t": 8,
+      "za": 8.5,
+      "Dk": 16,
+      "g": 0.8,
+      "dp": 6,
+      "Lp": 54.2,
+      "hx": 30,
+      "hy": 25.5,
+      "d": 6.5,
+      "D": 13.2,
+      "cs": 3.4
+    },
+    "40x40": {
+      "W": 75.5,
+      "H": 48.3,
+      "t": 8,
+      "za": 8.5,
+      "Dk": 16,
+      "g": 0.8,
+      "dp": 6,
+      "Lp": 54.2,
+      "hx": 40,
+      "hy": 25.6,
+      "d": 9,
+      "D": 18,
+      "cs": 4.5
+    }
+  }
+}
