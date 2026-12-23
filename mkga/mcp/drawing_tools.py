@@ -79,6 +79,7 @@ def _build(env: ToolEnv, kompas, path: Path, arguments: dict) -> _Built:
 def _lines(path: Path, report: drawing2d.Report) -> list[str]:
     lines = [f"Чертёж детали «{path.stem}»: лист {report.sheet_format}, масштаб {dl.scale_label(report.scale)}, "
              f"виды: {', '.join(report.views)}, размеров: {report.dimensions}."]
+    lines += [f"{n[0].upper()}{n[1:]}." for n in report.notes]
     lines += [f"Внимание: {w}." for w in report.warnings]
     lines.append("Шероховатость и фамилии не заполняются, технические требования только заданные (общие допуски и радиусы через notes): "
                  "проверьте чертёж в КОМПАС.")
@@ -93,7 +94,8 @@ def _result(lines: list[str], image: bytes, data: dict) -> ToolResult:
 
 def _data(path: Path, report: drawing2d.Report) -> dict:
     return {"source": str(path), "format": report.sheet_format, "scale": dl.scale_label(report.scale),
-            "views": report.views, "dimensions": report.dimensions, "warnings": report.warnings}
+            "views": report.views, "dimensions": report.dimensions, "warnings": report.warnings,
+            "notes": report.notes}
 
 
 def _prepare(env: ToolEnv, arguments: dict):

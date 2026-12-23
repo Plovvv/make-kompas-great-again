@@ -105,6 +105,10 @@ class BuildSelectionTest(unittest.TestCase):
         self.assertEqual(args[1], ("front", "top", "left"))
         self.assertEqual(kwargs["rows"], 3)
 
+    def test_report_keeps_decisions_apart_from_warnings(self):
+        r = d2.Report("A4", 1.0, ["front"], 3, [], ["лист подобран автоматически: A4"])
+        self.assertEqual((r.warnings, len(r.notes)), ([], 1))
+
     def test_explicit_views_keep_iso(self):
         spy = self.start({"views": ["front", "iso"]})
         self.assertEqual(spy.call_args[0][1], ("front", "iso"))

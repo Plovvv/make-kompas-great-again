@@ -52,6 +52,7 @@ class Report:
     views: list
     dimensions: int
     warnings: list
+    notes: list = field(default_factory=list)       # что агент решил сам (лист, виды): не замечания
 
 
 def read_model(kompas: Kompas, path: Path) -> ModelData:
@@ -331,14 +332,15 @@ def build(kompas: Kompas, source: Path, spec: dict):
         raise dl.LayoutError(f"разрез на виде {section_source}, а его нет в views")
     model = read_model(kompas, source)
     warnings: list[str] = []
+    notes: list[str] = []
     dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
     if not explicit_views and "iso" in names and dl.is_flat(dims3):
         names = tuple(n for n in names if n != "iso")
-        warnings.append("деталь плоская (лист): изометрия не строится; добавьте её в views, если она нужна")
+        notes.append("деталь плоская (лист): изометрия не строится; добавьте её в views, если она нужна")
     if sheet_format == "auto":
         rows = sum(-(-len(t) // 55) for t in requirements)
         sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, rows=rows, section=want_section)
-        warnings.append(f"лист подобран автоматически: {sheet_format}")
+        notes.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
         with com_errors("формат листа"):
@@ -371,6 +373,6 @@ def build(kompas: Kompas, source: Path, spec: dict):
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
         shown = list(names) + (["section"] if want_section else [])
-        yield doc, Report(sheet_format, plan.scale, shown, count, warnings)
+        yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes)
     finally:
         kompas.close_document(doc)
