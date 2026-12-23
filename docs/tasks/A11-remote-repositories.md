@@ -1,6 +1,6 @@
 # A11. Контроль версий, часть 3: GitHub, GitLab, ветки и запросы на слияние прямо в моде
 
-**Статус:** сделано 02.12.2026 (ядро `mkga/vcs/sync.py`, `remote.py`, `credentials.py`, мод «GitCAD»; в поставке 0.2.4), проверено
+**Статус:** сделано 02.12.2026 (ядро `mkga/vcs/sync.py`, `remote.py`, `credentials.py`, мод «GitCAD»; сейчас GitCAD 0.4.0), проверено
 автотестами без сети и снимками окон. Шаг 0 выполнен для GitHub: приложение зарегистрировано 03.12.2026, Client ID в
 `remote_apps.json`, настоящий GitHub выдаёт код входа (полный вход по коду на аккаунте не проверялся); для GitLab.com
 приложения нет, вход только токеном. **Не выполнено:** живая проверка на настоящих GitHub и GitLab.com (вход, создание и
@@ -109,7 +109,7 @@
 `mkga/vcs/remote.py`, `mkga/vcs/sync.py` (или `repo.py`), `mkga/vcs/credentials.py`, `mkga/vcs/remote_apps.json`,
 `mkga/vcs/cli.py` (`vcs credential`, `vcs remote ...`, `vcs push|pull|clone|branch`), `mods/versions/mkga_versions/`
 (окна), `tests/test_vcs_remote.py`, `tests/test_vcs_sync.py`, `tests/test_versions_window.py`, `docs/VCS.md`,
-`mods/versions/README.md`, `CHANGELOG.md`. Версия мода: 0.2.0 (в поставке 0.2.4; заметная новая возможность).
+`mods/versions/README.md`, `CHANGELOG.md`. Версия мода: 0.2.0 (сейчас в поставке 0.4.0; заметная новая возможность).
 
 ## Ловушки
 

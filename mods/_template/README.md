@@ -3,11 +3,11 @@
 1. Скопируйте папку `mods/_template` в `mods/<ваш-id>` или в отдельный репозиторий.
 2. Поправьте `mkga-mod.json` (описание полей в `../../docs/ARCHITECTURE.md`).
 3. Логику пишите в `main.py` в функции `run(ctx)`.
-4. Для хаба с вкладками добавьте `build_tab(ctx, parent)`: интерфейс строится в `parent`,
+4. Чтобы мод открывался вкладкой хаба (по умолчанию с 0.4.0), добавьте `build_tab(ctx, parent)`: интерфейс строится в `parent`,
    `mainloop()` вызывать не нужно, функция возвращает `ModWindow` или виджет Tk.
-4. Проверьте манифест и код: `python -m mkga validate mods/<ваш-id>` и `python -m mkga check mods/<ваш-id>`.
-5. Соберите zip так, чтобы `mkga-mod.json` лежал в корне архива или в единственной папке внутри него.
-6. Установите для проверки: `python -m mkga install-zip путь/к/архиву.zip`, запустите: `python -m mkga run <ваш-id>`.
+5. Проверьте манифест и код: `python -m mkga validate mods/<ваш-id>` и `python -m mkga check mods/<ваш-id>`.
+6. Соберите zip так, чтобы `mkga-mod.json` лежал в корне архива или в единственной папке внутри него.
+7. Установите для проверки: `python -m mkga install-zip путь/к/архиву.zip`, запустите: `python -m mkga run <ваш-id>`.
 
 Правила для модов:
 - Файлы пользователя меняйте только через `ctx.session` (снимок, откат, предпросмотр, корзина), а не прямыми `open(..., "w")`, `os.remove` и `shutil.*`.

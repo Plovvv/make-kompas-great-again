@@ -281,7 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
 def normalize_executable() -> None:
     """Убрать `..` из `sys.executable` собранной версии.
 
-    Прежние (до 0.3.5) пункты модов в меню КОМПАС вели на `...\\MKGA\\..\\MKGA\\MKGA.exe`. Windows
+    Прежние (до 0.4.0) пункты модов в меню КОМПАС вели на `...\\MKGA\\..\\MKGA\\MKGA.exe`. Windows
     запускает тот же файл, но `sys.executable` остаётся с `..`, и раньше этот путь уходил дальше: в настройки ИИ-клиентов,
     помощник git, запуск модов из хаба.
     """

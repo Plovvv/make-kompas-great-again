@@ -1,10 +1,10 @@
 # A28. ИИ-агент: деталь по месту в сборке и сопряжения
 
-Статус: **пп. 1, 2, 4 сделаны 23.12.2026** (инструменты `assembly_part_preview`/`assembly_part_add`, `mkga/core/inplace.py`, `mkga/mcp/inplace_tools.py`, тесты `tests/test_inplace.py`, живой `tests/test_live_inplace.py` на v25: накладка с двумя отверстиями на основание держит после перестроения; сопряжения были проверены ещё 10.12.2026). П. 3 (крепёж в отверстия агентом: `mkga/mcp/fasten_tools.py`, `assembly_fasten_preview`/`assembly_fasten` на расстановке мода каталога) сделан 23.12.2026, тесты `tests/test_fasten_tools.py`, живой `tests/test_live_inplace_tools.py`. Записано 09.12.2026 по разбору [MecAgent](../MECAGENT_COMPARISON.md). **Нужен КОМПАС:** да. **Человек:** глаза.
+Статус: **пп. 1-4 сделаны 23.12.2026** (инструменты `assembly_part_preview`/`assembly_part_add`, `mkga/core/inplace.py`, `mkga/mcp/inplace_tools.py`, тесты `tests/test_inplace.py`, живой `tests/test_live_inplace.py` на v25: накладка с двумя отверстиями на основание держит после перестроения; сопряжения были проверены ещё 10.12.2026). П. 3 (крепёж в отверстия агентом: `mkga/mcp/fasten_tools.py`, `assembly_fasten_preview`/`assembly_fasten` на расстановке мода каталога) сделан 23.12.2026, тесты `tests/test_fasten_tools.py`, живой `tests/test_live_inplace_tools.py`. Записано 09.12.2026 по разбору [MecAgent](../MECAGENT_COMPARISON.md). **Нужен КОМПАС:** да. **Человек:** глаза.
 ## Зачем
 
 Пример MecAgent: «спроектируй плиту двигателя, которая крепится к двум выбранным граням 4 винтами M6, и сопряги». У нас
-сборка строится по рецепту (A16), но сопряжения на живом КОМПАС выключены, а детали «по месту» нет.
+сборка строится по рецепту (A16), сопряжения проверены на живом v25 10.12.2026 и включены, а детали «по месту» не было.
 
 ## Что сделать
 

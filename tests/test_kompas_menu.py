@@ -69,7 +69,7 @@ class TextEditing(unittest.TestCase):
             km.apply_entries("<Kit_Config></Kit_Config>", ENTRIES)
 
     def test_default_entries_is_one_hub_item(self):
-        # Хаб 0.3.5 открывает моды вкладками: в меню КОМПАС один пункт (решение Федора 11.12.2026).
+        # Хаб 0.4.0 открывает моды вкладками: в меню КОМПАС один пункт (решение Федора 11.12.2026).
         exe = os.path.join(tempfile.gettempdir(), "MKGA", "MKGA.exe")
         mods = os.path.join(tempfile.gettempdir(), "mods")
         e = km.default_entries(exe, [("components", "Каталог комплектующих")], mods)
@@ -256,7 +256,7 @@ class RealFileCopy(unittest.TestCase):
 
 
 def old_style_rows(folder: str, mods_dir: str | None = None) -> list:
-    """Пункты, которые писал MKGA до 0.3.5: хаб и по пункту на мод (путь мода с заходами `..`)."""
+    """Пункты, которые писал MKGA до 0.4.0: хаб и по пункту на мод (путь мода с заходами `..`)."""
     exe = os.path.join(folder, "MKGA.exe")
     extra = f'--mods-dir "{mods_dir}" ' if mods_dir else ""
     rows = [km.MenuEntry("MKGA: хаб модов", exe, "", "Каталог модов MKGA: найти, поставить и запустить мод")]
@@ -267,7 +267,7 @@ def old_style_rows(folder: str, mods_dir: str | None = None) -> list:
 
 
 class Migration(unittest.TestCase):
-    """Переход с пунктов «хаб + мод» (до 0.3.5) на один пункт хаба при запуске хаба."""
+    """Переход с пунктов «хаб + мод» (до 0.4.0) на один пункт хаба при запуске хаба."""
 
     def setUp(self):
         self.folder = os.path.join(tempfile.gettempdir(), "Soft", "MKGA")
