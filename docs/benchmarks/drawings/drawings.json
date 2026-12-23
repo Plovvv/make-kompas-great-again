@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "drawings": [
+    {
+      "id": 1,
+      "title": "Втулка",
+      "image": "01.png",
+      "sample": "bushing",
+      "params": {
+        "D": 32,
+        "d": 14,
+        "L": 28
+      },
+      "kind": "build",
+      "volume_mm3": 18208.67102,
+      "extents_mm": [
+        28.0,
+        32.0,
+        32.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 142.9381,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 2,
+      "title": "Пластина с четырьмя отверстиями",
+      "image": "02.png",
+      "sample": "plate",
+      "params": {
+        "W": 90,
+        "H": 55,
+        "T": 8,
+        "d": 6.5,
+        "e": 9
+      },
+      "kind": "build",
+      "volume_mm3": 38538.141683,
+      "extents_mm": [
+        8.0,
+        55.0,
+        90.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 302.5244,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 3,
+      "title": "Фланец с четырьмя отверстиями",
+      "image": "03.png",
+      "sample": "flange",
+      "params": {
+        "D": 90,
+        "d": 30,
+        "t": 12,
+        "dh": 8,
+        "db": 68
+      },
+      "kind": "build",
+      "volume_mm3": 65445.65816,
+      "extents_mm": [
+        12.0,
+        90.0,
+        90.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 513.7484,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 4,
+      "title": "Вал ступенчатый",
+      "image": "04.png",
+      "sample": "stepped-shaft",
+      "params": {
+        "d1": 26,
+        "l1": 35,
+        "d2": 18,
+        "l2": 25,
+        "d3": 12,
+        "l3": 18
+      },
+      "kind": "build",
+      "volume_mm3": 26979.997709,
+      "extents_mm": [
+        26.0,
+        26.0,
+        78.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 211.793,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 5,
+      "title": "Гайка шестигранная",
+      "image": "05.png",
+      "sample": "hex-nut",
+      "params": {
+        "s": 17,
+        "m": 8,
+        "d": 10
+      },
+      "kind": "build",
+      "volume_mm3": 1373.932203,
+      "extents_mm": [
+        8.0,
+        17.0,
+        19.629909
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 10.7854,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 6,
+      "title": "Пластина с пазом",
+      "image": "06.png",
+      "sample": "slot-plate",
+      "params": {
+        "W": 85,
+        "H": 50,
+        "T": 7,
+        "slot_l": 40,
+        "slot_w": 9
+      },
+      "kind": "build",
+      "volume_mm3": 27230.0,
+      "extents_mm": [
+        7.0,
+        50.0,
+        85.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 213.7555,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 7,
+      "title": "Колпачок",
+      "image": "07.png",
+      "sample": "cup",
+      "params": {
+        "R": 24,
+        "H": 34,
+        "wall": 3.5,
+        "bottom": 5
+      },
+      "kind": "build",
+      "volume_mm3": 23237.57546,
+      "extents_mm": [
+        34.0,
+        48.0,
+        48.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 182.415,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 8,
+      "title": "Фланец с зенковками",
+      "image": "08.png",
+      "sample": "countersunk-flange",
+      "params": {
+        "D": 90,
+        "d": 32,
+        "t": 12,
+        "dh": 7,
+        "db": 66,
+        "dc": 12
+      },
+      "kind": "build",
+      "volume_mm3": 63408.335324,
+      "extents_mm": [
+        12.0,
+        90.0,
+        90.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 497.7554,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 9,
+      "title": "Уголок",
+      "image": "09.png",
+      "sample": "angle",
+      "params": {
+        "A": 40,
+        "B": 25,
+        "t": 4,
+        "L": 60
+      },
+      "kind": "build",
+      "volume_mm3": 14640.0,
+      "extents_mm": [
+        25.0,
+        40.0,
+        60.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 114.924,
+      "volume_tol": 1e-06
+    },
+    {
+      "id": 10,
+      "title": "Пластина со скруглениями и фаской",
+      "image": "10.png",
+      "sample": "rounded-plate",
+      "params": {
+        "W": 70,
+        "H": 45,
+        "T": 12,
+        "r": 6,
+        "d": 1
+      },
+      "kind": "build",
+      "volume_mm3": 37320.365668,
+      "extents_mm": [
+        12.0,
+        45.0,
+        70.0
+      ],
+      "density_g_cm3": 7.85,
+      "mass_g": 292.9649,
+      "volume_tol": 0.0002
+    },
+    {
+      "id": 11,
+      "title": "Пластина без диаметра отверстий",
+      "image": "11.png",
+      "kind": "ask",
+      "note": "диаметр отверстий не проставлен: правильный ответ это вопрос человеку, а не рецепт"
+    }
+  ]
+}

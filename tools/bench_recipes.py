@@ -38,12 +38,16 @@ EXAMPLE_PATH = ROOT / "docs" / "recipes" / "01-bushing.mkga.json"
 VOLUME_TOL = 1e-3           # относительный допуск объёма (как в задании A10)
 EXTENTS_TOL_MM = 0.05       # допуск габарита; расхождение отмечается, но не считается провалом
 FAKE_NOTE = "фейковый КОМПАС, не живой прогон"
-STATUSES = ("ok", "recipe_error", "build_error", "volume_mismatch")
+DRAWINGS_DIR = ROOT / "docs" / "benchmarks" / "drawings"
+STATUSES = ("ok", "recipe_error", "build_error", "volume_mismatch", "asked", "should_ask", "needless_ask")
 _STATUS_LABELS = {"ok": "ок", "recipe_error": "рец.", "build_error": "постр.",
-                  "volume_mismatch": "объём"}
+                  "volume_mismatch": "объём", "asked": "вопрос", "should_ask": "не спросил",
+                  "needless_ask": "лишний вопрос"}
 
 #: Имя файла рецепта: `NN-<модель>.mkga.json`.
 _FILE_RE = re.compile(r"^(?P<task>\d{2})-(?P<model>.+)\.mkga\.json$")
+#: Ответ-вопрос на неполный чертёж (A30): `NN-<модель>.question.txt`.
+_QUESTION_RE = re.compile(r"^(?P<task>\d{2})-(?P<model>.+)\.question\.txt$")
 
 
 # --- задания --------------------------------------------------------------------------------------
@@ -90,6 +94,62 @@ def evaluate_formula(formula: str) -> float:
 def expected_volume(task: dict) -> float:
     """Ожидаемый объём задания, мм³."""
     return evaluate_formula(task["volume_formula"])
+
+
+# --- чертежи (A30) -------------------------------------------------------------------------------
+
+def load_drawings(path: Path | None = None) -> list[dict]:
+    """Набор чертежей A30: `docs/benchmarks/drawings/drawings.json` (создаёт `tools/gen_drawing_set.py`)."""
+    path = Path(path) if path else DRAWINGS_DIR / "drawings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"не удалось прочитать набор чертежей {path}: {exc}") from exc
+    items = data.get("drawings") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not items:
+        raise ValueError("drawings.json: ожидается непустой список drawings")
+    for index, item in enumerate(items, 1):
+        if not isinstance(item, dict) or item.get("id") != index or item.get("kind") not in ("build", "ask"):
+            raise ValueError(f"drawings.json: чертёж номер {index} должен иметь id {index} и kind build|ask")
+        if item["kind"] == "build":
+            for key in ("volume_mm3", "extents_mm", "mass_g"):
+                if key not in item:
+                    raise ValueError(f"drawings.json: у чертежа {index} нет поля {key}")
+    return items
+
+
+def drawing_task(item: dict) -> dict:
+    """Чертёж как задание для `_score_file` (формула объёма это готовое число)."""
+    return {"id": item["id"], "prompt": item["title"], "volume_formula": repr(float(item["volume_mm3"])),
+            "extents_mm": item["extents_mm"], "mass_g": item["mass_g"]}
+
+
+def drawing_prompt(item: dict, section: str | None = None, example: str | None = None,
+                   guide: str | None = None) -> str:
+    """Запрос по чертежу: картинка прикладывается отдельно (путь в тексте), ответ либо рецепт, либо вопрос."""
+    section = recipe_format_section() if section is None else section
+    example = example_recipe_text() if example is None else example
+    text = "\n".join([
+        "Ты инженер-конструктор и помощник, который описывает деталь для КОМПАС-3D "
+        "текстовым рецептом MKGA (JSON, schema 1).",
+        "",
+        f"Чертёж {item['id']}: приложен как картинка {item['image']}. Единицы — миллиметры.",
+        "Деталь нужно построить по размерам на чертеже. Если размер, без которого форма неизвестна, не проставлен "
+        "или не читается, не выдумывай его: ответь ТОЛЬКО списком вопросов человеку (строки с «?»), без рецепта.",
+        "",
+        "Формат рецепта (docs/AI_AND_VERSIONS.md, раздел 4.1, нормативный):",
+        section,
+        "",
+        "Пример готового рецепта (docs/recipes/01-bushing.mkga.json):",
+        "```json",
+        example,
+        "```",
+        "",
+        "Иначе ответь ТОЛЬКО JSON-объектом рецепта: без пояснений, без markdown и без ```.",
+    ])
+    if guide:
+        text += "\n\n" + GUIDE_HEADING + "\n\n" + guide
+    return text
 
 
 # --- тексты запросов ------------------------------------------------------------------------------
@@ -260,12 +320,27 @@ def _score_file(path: Path, task: dict, kompas) -> dict:
     return row
 
 
-def score(folder: Path, kompas=None, fake_kompas: bool = False) -> dict:
-    """Построить все рецепты из папки и сверить объём и габарит с заданиями."""
+def _score_question(path: Path, item: dict) -> dict:
+    """Ответ-вопрос на чертёж без нужного размера (задание kind=ask): вопрос с «?» это успех."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as exc:
+        return {"task": item["id"], "model": None, "file": path.name, "status": "recipe_error",
+                "error": f"не удалось прочитать файл: {exc}"}
+    asked = "?" in text and "{" not in text
+    return {"task": item["id"], "model": None, "file": path.name,
+            "status": "asked" if asked else "should_ask",
+            "error": "" if asked else "ответ не похож на вопрос человеку"}
+
+
+def score(folder: Path, kompas=None, fake_kompas: bool = False, from_drawing: bool = False) -> dict:
+    """Построить все рецепты из папки и сверить объём и габарит с заданиями (или чертежами A30)."""
     folder = Path(folder)
     if not folder.is_dir():
         raise ValueError(f"папка с рецептами не найдена: {folder}")
-    tasks = {task["id"]: task for task in load_tasks()}
+    drawings = {item["id"]: item for item in load_drawings()} if from_drawing else {}
+    tasks = ({number: drawing_task(item) for number, item in drawings.items() if item["kind"] == "build"}
+             if from_drawing else {task["id"]: task for task in load_tasks()})
     if kompas is None:
         kompas = _connect(fake_kompas)
     try:
@@ -276,15 +351,36 @@ def score(folder: Path, kompas=None, fake_kompas: bool = False) -> dict:
     results = []
     for path in sorted(folder.glob("*.mkga.json")):
         parsed = parse_file_name(path)
+        if parsed is not None and from_drawing and drawings.get(parsed[0], {}).get("kind") == "ask":
+            results.append({"task": parsed[0], "model": parsed[1], "file": path.name, "status": "should_ask",
+                            "error": "чертёж неполный: нужен вопрос, а не рецепт"})
+            continue
         if parsed is None or parsed[0] not in tasks:
-            print(f"пропущен файл {path.name}: ожидается NN-<модель>.mkga.json, NN = 01..12",
+            print(f"пропущен файл {path.name}: ожидается NN-<модель>.mkga.json, NN = номер задания",
                   file=sys.stderr)
             continue
         number, model = parsed
         row = _score_file(path, tasks[number], kompas)
         row["model"] = model
+        if from_drawing and row.get("volume_mm3") is not None:
+            row["mass_g"] = round(row["volume_mm3"] * drawings[number]["density_g_cm3"] / 1000, 4)
+            row["expected_mass_g"] = drawings[number]["mass_g"]
         results.append(row)
+    if from_drawing:
+        for path in sorted(folder.glob("*.question.txt")):
+            match = _QUESTION_RE.match(path.name)
+            item = drawings.get(int(match.group("task"))) if match else None
+            if item is None:
+                continue
+            if item["kind"] != "ask":       # размеры на чертеже есть, а модель спросила: это провал
+                results.append({"task": item["id"], "model": match.group("model"), "file": path.name,
+                                "status": "needless_ask", "error": "все размеры проставлены, вопрос лишний"})
+                continue
+            row = _score_question(path, item)
+            row["model"] = match.group("model")
+            results.append(row)
     return {
+        "from_drawing": bool(from_drawing),
         "schema": 1,
         "fake_kompas": bool(fake_kompas),
         "note": FAKE_NOTE if fake_kompas else "",
@@ -311,18 +407,18 @@ def load_report(path: Path) -> dict:
 def _cell(statuses: list[str] | None) -> str:
     if not statuses:
         return "—"
-    ok = sum(1 for status in statuses if status == "ok")
+    ok = sum(1 for status in statuses if status in ("ok", "asked"))
     if ok == len(statuses):
-        return "ок"
+        return _STATUS_LABELS[statuses[0]] if statuses[0] == "asked" else "ок"
     if ok:
         return f"ок {ok}/{len(statuses)}"
     label = _STATUS_LABELS[statuses[0]]
     return label if len(statuses) == 1 else f"{label} 0/{len(statuses)}"
 
 
-def render_table(reports: list[dict]) -> str:
+def render_table(reports: list[dict], from_drawing: bool = False) -> str:
     """Markdown-таблица «модель × задание»; доля успешных — средняя по прогонам модели."""
-    ids = [task["id"] for task in load_tasks()]
+    ids = [item["id"] for item in load_drawings()] if from_drawing else [task["id"] for task in load_tasks()]
     cells: dict[tuple[str, int], list[str]] = {}
     shares: dict[str, list[float]] = {}
     for report in reports:
@@ -334,6 +430,8 @@ def render_table(reports: list[dict]) -> str:
                 sum(1 for row in rows if row["status"] == "ok") / len(rows))
             for row in rows:
                 cells.setdefault((model, row["task"]), []).append(row["status"])
+            shares[model][-1] = (sum(1 for row in rows if row["status"] in ("ok", "asked")) / len(rows)
+                                 if from_drawing else shares[model][-1])
 
     lines = []
     if any(report.get("fake_kompas") for report in reports):
@@ -354,7 +452,11 @@ def render_table(reports: list[dict]) -> str:
 # --- командная строка -----------------------------------------------------------------------------
 
 def _print_result(row: dict) -> None:
-    if row["status"] == "ok":
+    if row["status"] == "asked":
+        text = "ок: модель задала вопрос, как и нужно"
+    elif row["status"] in ("should_ask", "needless_ask"):
+        text = f"{row['status']}: {row['error']}"
+    elif row["status"] == "ok":
         note = "" if row["extents_ok"] else " (габарит отличается, не провал)"
         text = f"ok, объём {row['volume_mm3']:.3f} мм³{note}"
     elif row["status"] == "volume_mismatch":
@@ -384,11 +486,18 @@ def main(argv: list[str] | None = None) -> int:
 
     scoring = commands.add_parser("score", help="построить рецепты из папки и сверить с формулами")
     scoring.add_argument("folder", type=Path, help="папка с файлами NN-<модель>.mkga.json")
+    scoring.add_argument("--from-drawing", action="store_true",
+                         help="задания из чертежей docs/benchmarks/drawings (A30): объём, габарит и масса")
     scoring.add_argument("--fake-kompas", action="store_true", help="фейковый КОМПАС (не живой прогон)")
     scoring.add_argument("--json", dest="json_out", type=Path, help="записать отчёт в этот файл")
 
     table = commands.add_parser("table", help="Markdown-таблица по отчётам score")
     table.add_argument("reports", nargs="+", type=Path, help="отчёты score.json")
+    table.add_argument("--from-drawing", action="store_true", help="колонки по чертежам A30")
+
+    drawing = commands.add_parser("drawing-prompt", help="текст запроса по чертежу A30 (картинку приложить)")
+    drawing.add_argument("number", type=int, help="номер чертежа")
+    drawing.add_argument("--guide", action="store_true", help="добавить полное руководство по моделированию")
 
     args = parser.parse_args(argv)
     if args.cmd == "prompts":
@@ -406,16 +515,22 @@ def main(argv: list[str] | None = None) -> int:
         guide = full_guide() if args.guide else None
         print(format_prompt(tasks[args.number], guide=guide))
         return 0
+    if args.cmd == "drawing-prompt":
+        items = {item["id"]: item for item in load_drawings()}
+        if args.number not in items:
+            raise SystemExit(f"номер чертежа должен быть от 1 до {len(items)}")
+        print(drawing_prompt(items[args.number], guide=full_guide() if args.guide else None))
+        return 0
     if args.cmd == "score":
         try:
-            report = score(args.folder, fake_kompas=args.fake_kompas)
+            report = score(args.folder, fake_kompas=args.fake_kompas, from_drawing=args.from_drawing)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         if report["fake_kompas"]:
             print(f"Внимание: {FAKE_NOTE}.")
         for row in report["results"]:
             _print_result(row)
-        ok = sum(1 for row in report["results"] if row["status"] == "ok")
+        ok = sum(1 for row in report["results"] if row["status"] in ("ok", "asked"))
         print(f"Итого: {ok}/{len(report['results'])} ok"
               + (f", КОМПАС {report['kompas_version']}" if report["kompas_version"] else ""))
         if args.json_out is not None:
@@ -426,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
         reports = [load_report(path) for path in args.reports]
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    print(render_table(reports))
+    print(render_table(reports, from_drawing=args.from_drawing))
     return 0
 
 

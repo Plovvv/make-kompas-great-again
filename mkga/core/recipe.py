@@ -70,7 +70,7 @@ DIRECTIONS = ("normal", "reverse", "both", "middle")
 SHAPES = ("circle", "line", "arc", "polyline", "rect", "polygon", "gear")
 SPEC_SECTIONS = (25, 30)  # 25 «Стандартные изделия», 30 «Прочие изделия»
 
-_TOP_ORDER = ("schema", "name", "params", "ops", "props", "expect")
+_TOP_ORDER = ("schema", "name", "params", "variables", "embodiments", "ops", "props", "expect")
 _OP_ORDER = {
     "sketch": ("op", "id", "plane", "offset", "shapes"),
     "extrude": ("op", "id", "sketch", "depth", "direction", "depth2"),
@@ -80,6 +80,9 @@ _OP_ORDER = {
     "fillet": ("op", "edges", "radius"),
     "chamfer": ("op", "edges", "distance", "distance2"),
     "spring": ("op", "diameter", "wire", "pitch", "turns", "hand"),
+    "sheet": ("op", "id", "sketch", "thickness", "radius"),
+    "sheet_bend": ("op", "id", "edges", "angle", "length", "radius", "direction"),
+    "rib": ("op", "id", "plane", "offset", "thickness", "points"),
     "hole": ("op", "id", "plane", "offset", "diameter", "at", "circle", "grid", "depth", "direction",
              "counterbore", "countersink", "thread"),
     "pattern_circular": ("op", "ops", "axis", "count", "angle"),
@@ -113,7 +116,7 @@ RESERVED_NAMES = frozenset({
 })
 
 __all__ = [
-    "DEFAULT_VOLUME_TOL", "MAX_ABS_VALUE", "MAX_EXPRESSION_LENGTH", "MAX_OPS", "MAX_PARAMS",
+    "DEFAULT_VOLUME_TOL", "MAX_ABS_VALUE", "MAX_EMBODIMENTS", "MAX_EXPRESSION_LENGTH", "MAX_OPS", "MAX_PARAMS",
     "MAX_SHAPES", "PLANE_AXIS_FACTS", "Recipe", "RecipeError", "SCHEMA_VERSION", "build",
     "evaluate", "fix_hint", "parse", "parse_file", "resolve_params", "to_text", "validate",
 ]
@@ -426,6 +429,7 @@ def _validate(recipe: Recipe, existing: int = 0) -> None:
         _require_text(recipe["name"], "name", max_length=200, allow_empty=False)
 
     _validate_params(recipe.get("params", {}))
+    _validate_variables(recipe)
 
     ops = recipe.get("ops")
     if ops is None:
@@ -461,6 +465,46 @@ def _validate_params(params: Any) -> None:
         if name in RESERVED_NAMES:
             raise RecipeError(f"параметр {name!r}: это имя занято константой или функцией выражений")
         _numeric(value, f"параметр {name}", _EXPR)
+
+
+MAX_EMBODIMENTS = 50
+
+
+def _validate_variables(recipe: Mapping[str, Any]) -> None:
+    """`variables` (имена параметров, ставшие переменными модели) и `embodiments` (исполнения детали)."""
+    params = recipe.get("params", {})
+    variables = recipe.get("variables", [])
+    if not isinstance(variables, list):
+        raise RecipeError(f"variables: ожидается список имён параметров, получено {_type_name(variables)}")
+    for name in variables:
+        if not isinstance(name, str) or name not in params:
+            raise RecipeError(f"variables: «{name}» не объявлен в params")
+    if len(set(variables)) != len(variables):
+        raise RecipeError("variables: имена не должны повторяться")
+    embodiments = recipe.get("embodiments", [])
+    if not isinstance(embodiments, list):
+        raise RecipeError(f"embodiments: ожидается список, получено {_type_name(embodiments)}")
+    if len(embodiments) > MAX_EMBODIMENTS:
+        raise RecipeError(f"исполнений {len(embodiments)}, допустимо не больше {MAX_EMBODIMENTS}")
+    seen: set[str] = set()
+    for index, item in enumerate(embodiments, 1):
+        where = f"исполнение {index}"
+        item = _require_object(item, where)
+        unknown = [key for key in item if key not in ("name", "params")]
+        if unknown:
+            raise RecipeError(f"{where}: неизвестные ключи {', '.join(map(str, unknown))}")
+        name = _require_field(item, "name", where)
+        _require_text(name, f"{where}: name", max_length=50, allow_empty=False)
+        if name in seen:
+            raise RecipeError(f"{where}: имя «{name}» повторяется")
+        seen.add(name)
+        values = item.get("params", {})
+        if not isinstance(values, dict) or not values:
+            raise RecipeError(f"{where}: params должен быть непустым объектом «переменная: число»")
+        for key, value in values.items():
+            if key not in variables:
+                raise RecipeError(f"{where}: «{key}» нет в variables (исполнения меняют только переменные модели)")
+            _numeric(value, f"{where}: {key}", _EXPR)
 
 
 def _validate_op(op: Any, index: int, declared: set[str], features: set[str], bodies: int) -> int:
@@ -780,6 +824,14 @@ def evaluate(recipe: Recipe, *, bodies: int = 0) -> Recipe:
     if "name" in recipe:
         result["name"] = recipe["name"]
     result["params"] = params
+    if recipe.get("variables"):
+        result["variables"] = list(recipe["variables"])
+    if recipe.get("embodiments"):
+        result["embodiments"] = [
+            {"name": item["name"],
+             "params": {key: _numeric(value, f"исполнение «{item['name']}»: {key}", _EXPR, params)
+                        for key, value in item["params"].items()}}
+            for item in recipe["embodiments"]]
     result["ops"] = ops
     if "props" in recipe:
         result["props"] = _evaluate_props(recipe["props"], params)
@@ -1085,7 +1137,7 @@ def _canonical_op(op: Any, index: int) -> dict[str, Any]:
                         ("counterbore", ("diameter", "depth")), ("countersink", ("diameter",))):
         if kind == "hole" and name in ordered:
             ordered[name] = _ordered(ordered[name], order, f"{where} ({kind}): {name}")
-    if kind in ("fillet", "chamfer"):
+    if kind in ("fillet", "chamfer", "sheet_bend"):
         ordered["edges"] = _ordered(ordered["edges"], SELECTOR_KEYS, f"{where} ({kind}): edges")
     return ordered
 

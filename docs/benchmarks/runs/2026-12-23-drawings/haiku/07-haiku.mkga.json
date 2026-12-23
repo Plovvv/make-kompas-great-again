@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "Колпачок Ø48x34, дно 5, стенка 3,5",
+  "params": {"R": 24, "H": 34, "F": 5, "W": 3.5},
+  "ops": [
+    {"op": "sketch", "id": "profile", "plane": "XOZ", "shapes": [{"polyline": {"points": [[0, 0], [24, 0], [24, -34], [20.5, -34], [20.5, -5], [0, -5]], "closed": true}}]},
+    {"op": "revolve", "sketch": "profile", "axis": "OZ", "angle": 360}
+  ],
+  "props": {"title": "Колпачок Ø48x34"},
+  "expect": {
+    "volume_mm3": "pi*(R**2*H - (R-W)**2*(H-F))",
+    "volume_tol": 1e-3,
+    "bbox_mm": ["-R", "-R", 0, "R", "R", "H"],
+    "bbox_tol_mm": 0.001
+  }
+}

@@ -356,8 +356,28 @@ class WindowLogicTests(unittest.TestCase):
         self.assertEqual(confirm_window._text_height("x" * 400), 6)
 
 
+@unittest.skipUnless(confirm_window is not None, "нет tkinter")
+class NoteTableTests(unittest.TestCase):
+    def test_pipe_table_is_aligned_and_separator_dropped(self):
+        note = "Размеры:\n| Имя | Значение |\n|---|---|\n| D | 10 |\n| длина | 120 |\nконец"
+        lines = confirm_window.note_lines(note)
+        self.assertEqual([t for t, _ in lines],
+                         ["Размеры:", "Имя    Значение", "D      10", "длина  120", "конец"])
+        self.assertEqual([k for _, k in lines], [False, True, True, True, False])
+
+    def test_plain_text_untouched(self):
+        self.assertEqual(confirm_window.note_lines("a | b\nc"), [("a | b", False), ("c", False)])
+
+
 @unittest.skipUnless(confirm_window is not None and display_available(), "нет дисплея для tkinter")
 class ConfirmWindowTests(unittest.TestCase):
+    def test_note_table_shows_all_rows(self):
+        rows = "\n".join(f"| p{i} | {i} |" for i in range(5))
+        window = self._window(make_proposal(note=f"| Размер | Значение |\n|---|---|\n{rows}"))
+        window.root.update()
+        self.assertGreaterEqual(int(window.note_text.cget("height")), 6)
+        self.assertNotIn("|", window.note_text.get("1.0", "end"))
+
     def _window(self, data=None, timeout=30):
         window = confirm_window.ConfirmWindow(data or make_proposal(), timeout=timeout)
         self.addCleanup(window.close)

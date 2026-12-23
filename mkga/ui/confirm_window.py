@@ -101,6 +101,38 @@ def _text_height(text: str, width: int = 60, max_lines: int = 6) -> int:
     return max(2, min(max_lines, lines))
 
 
+def _is_table_line(line: str) -> bool:
+    text = line.strip()
+    return text.startswith("|") and text.endswith("|") and text.count("|") >= 3
+
+
+def note_lines(note: str) -> list[tuple[str, bool]]:
+    """Текст пояснения построчно: таблицы из «|» выравниваются колонками (строка, это_таблица).
+
+    Строки-разделители `|---|---|` убираются. Остальной текст не меняется.
+    """
+    out: list[tuple[str, bool]] = []
+    lines = str(note).splitlines()
+    i = 0
+    while i < len(lines):
+        if not _is_table_line(lines[i]):
+            out.append((lines[i], False))
+            i += 1
+            continue
+        block = []
+        while i < len(lines) and _is_table_line(lines[i]):
+            cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+            if not all(set(c) <= set("-: ") for c in cells):       # не разделитель `---`
+                block.append(cells)
+            i += 1
+        columns = max((len(r) for r in block), default=0)
+        widths = [max((len(r[c]) for r in block if c < len(r)), default=0) for c in range(columns)]
+        for row in block:
+            out.append(("  ".join((row[c] if c < len(row) else "").ljust(widths[c]) for c in range(columns)).rstrip(),
+                        True))
+    return out
+
+
 # --- окно -------------------------------------------------------------------------------------------
 
 class ConfirmWindow:
@@ -229,7 +261,12 @@ class ConfirmWindow:
         holder = ttk.Frame(card, style="CardInner.TFrame")
         holder.grid(row=2, column=0, sticky="nsew")
         holder.columnconfigure(0, weight=1)
-        height = _text_height(note)
+        shown = note_lines(note)
+        # Высота по числу строк, до трети экрана: таблица размеров должна быть видна целиком (замечание 23.12.2026).
+        _w, screen_h = screen_size(self.root)
+        line_px = max(1, int(t.font_small.metrics("linespace")))
+        max_lines = max(6, int(screen_h * 0.30) // line_px)
+        height = max(3, min(max_lines, 1 + sum(max(1, math.ceil(len(x) / 60)) for x, _t in shown)))
         self.note_text = tk.Text(
             holder, height=height, wrap="word", relief="flat", borderwidth=0, highlightthickness=0,
             background=p.surface, foreground=p.muted, font=t.font_small, cursor="arrow",
@@ -239,7 +276,9 @@ class ConfirmWindow:
         scrollbar = ttk.Scrollbar(holder, orient="vertical", command=self.note_text.yview)
         scrollbar.grid(row=0, column=1, sticky="ns")
         self.note_text.configure(yscrollcommand=scrollbar.set)
-        self.note_text.insert("1.0", f"«{note}»")
+        self.note_text.tag_configure("table", font=t.font_mono, wrap="none", foreground=p.text)
+        for number, (line, is_table) in enumerate(shown):
+            self.note_text.insert("end", line + ("\n" if number < len(shown) - 1 else ""), "table" if is_table else "")
         self.note_text.configure(state="disabled")
 
     def _build_image(self, parent: tk.Misc) -> None:

@@ -1,0 +1,20 @@
+﻿кто возвращает ISheetMetalContainer: []
+кто возвращает ISheetMetalBodies: ['ISheetMetalContainer.SheetMetalBodies', 'ISheetMetalContainer.SheetMetalRuledShells', 'ISheetMetalContainer.SheetMetalLinearRuledShells']
+QI ISheetMetalContainer. SheetMetalBodies ок у TopPart -> None
+QI ISheetMetalContainer. SheetMetalPlates ок у TopPart -> None
+QI SheetMetalBodies у doc не вышел: запрос интерфейса ISheetMetalContainer: Интерфейс не поддерживается, код 0x80004002
+QI SheetMetalPlates у doc не вышел: запрос интерфейса ISheetMetalContainer: Интерфейс не поддерживается, код 0x80004002
+QI ISheetMetalContainer. SheetMetalBodies ок у TopPart.Owner -> None
+QI ISheetMetalContainer. SheetMetalPlates ок у TopPart.Owner -> None
+QI SheetMetalBodies у TopPart.Part не вышел: 'NoneType' object has no attribute '_oleobj_'
+QI SheetMetalPlates у TopPart.Part не вышел: 'NoneType' object has no attribute '_oleobj_'
+SheetMetalBodies Count = 0
+SheetMetalPlates Count = 0
+SheetMetalShoulders Count = 0
+SheetMetalLineBends Count = 0
+SheetMetalBends Count = 0
+SheetMetalSketchBends Count = 0
+SheetMetalCuts Count = 0
+SheetMetalFlangings Count = 0
+Bodies Update: True Valid: True
+  объём мм3 (ожидается 9600): 9600.000000000002

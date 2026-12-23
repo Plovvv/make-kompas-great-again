@@ -133,7 +133,7 @@ class AgentSelectionTests(unittest.TestCase):
         menu = _FakeMenu()
         with mock.patch.object(tk, "Menu", lambda *a, **k: menu):
             window._show_plus_menu()
-        self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное"])
+        self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде"])
         self.assertEqual(menu.commands[1], window._append_selection)
 
     def test_append_selection_fills_input(self) -> None:
@@ -163,3 +163,29 @@ class AgentSelectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_sketch_flow_attaches_image_and_text(self) -> None:
+        """A37: снимок вида -> окно наброска -> «Приложить» кладёт PNG во вложения и описание в запрос."""
+        window = self.window
+        doc = FakeDocument("Пластина.m3d")
+        doc.DocumentType = 4
+        kompas = make_fake_kompas(documents=[doc])
+        opened = []
+        import mkga_agent.sketch_ui as sketch_ui
+        real = sketch_ui.open_sketch
+
+        def capture(*args, **kwargs):
+            win = real(*args, **kwargs)
+            opened.append(win)
+            return win
+
+        with mock.patch.object(window.ctx, "kompas", return_value=kompas), \
+                mock.patch.object(sketch_ui, "open_sketch", capture):
+            window._start_sketch()
+            self.assertTrue(self._pump(5, lambda: bool(opened)), "окно наброска не открылось")
+        from mkga.ai import sketch as sk
+        win = opened[0]
+        win.sketch.add(sk.Shape("label", [(0, 0)], text="отверстие здесь"))
+        win.apply()
+        self.assertEqual([a.name for a in window.attachments.items], ["набросок.png"])
+        self.assertIn("Метка 1: отверстие здесь", window._input_text())

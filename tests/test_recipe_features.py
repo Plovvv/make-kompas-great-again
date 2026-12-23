@@ -461,6 +461,47 @@ class BuildTests(RecipeCase):
         result.close()
         self.assertEqual(kompas.app7.Documents.Count, 0)
 
+    def test_rib_triangle_on_plate(self):
+        # XOZ: y эскиза это -Z; треугольник 40×20 над плитой, толщина ребра 4
+        rib = {"op": "rib", "plane": "XOZ", "thickness": 4, "points": [[-20, -10], [20, -10], [-20, -30]]}
+        self.build_ok(plate() + [rib], BOX + 0.5 * 40 * 20 * 4)
+
+    def test_rib_errors(self):
+        rib = {"op": "rib", "plane": "XOZ", "thickness": 4, "points": [[0, 0], [1, 0], [0, 1]]}
+        self.assert_error([rib], "не из чего")
+        self.assert_error(plate() + [dict(rib, points=[[0, 0], [1, 0]])], "points")
+        self.assert_error(plate() + [dict(rib, thickness=0)], "thickness")
+        self.assert_error(plate() + [{k: v for k, v in rib.items() if k != "points"}], "points")
+
+    def test_sheet_body(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        result, _ = self.build_ok([sk, sheet], 80 * 60 * 2)
+        body, = result.part.top.SheetMetalBodies.items
+        self.assertEqual((body.Thickness, body.Radius), (2.0, 3.0))
+        result, _ = self.build_ok([sk, dict(sheet, thickness=1.5)] , 80 * 60 * 1.5)
+        self.assertEqual(result.part.top.SheetMetalBodies.items[0].Radius, 3.0)
+        result, _ = self.build_ok([sk, {"op": "sheet", "sketch": "s", "thickness": 1.5}], 80 * 60 * 1.5)
+        self.assertEqual(result.part.top.SheetMetalBodies.items[0].Radius, 1.5)
+
+    def test_sheet_errors(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": 0, "y": 0, "w": 10, "h": 10}}]}
+        self.assert_error([sk, {"op": "sheet", "sketch": "q", "thickness": 2}], "q")
+        self.assert_error([sk, {"op": "sheet", "sketch": "s"}], "thickness")
+        self.assert_error([sk, {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 0}], "radius")
+        self.assert_error([sk, {"op": "extrude", "sketch": "s", "depth": 5},
+                           {"op": "sheet", "sketch": "s", "thickness": 2}], "первой")
+
+    def test_sheet_bend(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        bend = {"op": "sheet_bend", "edges": {"kind": "line", "at": {"x": 40}, "max": "z"}, "angle": 90, "length": 20,
+                "radius": 3}
+        flat = 80 * 60 * 2
+        self.build_ok([sk, sheet, bend], flat + 60 * (2 * 20 + PI / 2 * (25 - 9) / 2))
+        self.assert_error([sk, sheet, dict(bend, angle=200)], "angle")
+        self.assert_error([bend], "не из чего")
+
 
 if __name__ == "__main__":
     unittest.main()
