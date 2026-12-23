@@ -111,7 +111,8 @@ class BuildSelectionTest(unittest.TestCase):
         spy = self.start({"notes": {"general_tolerances": True}, "requirements": ["Притупить острые кромки."]})
         args, kwargs = spy.call_args
         self.assertEqual(args[1], ("front", "top", "left"))
-        self.assertEqual(kwargs["rows"], 3)
+        self.assertEqual(len(kwargs["requirements"]), 2)
+        self.assertEqual(kwargs["depth"], 2)
 
     def test_report_keeps_decisions_apart_from_warnings(self):
         r = d2.Report("A4", 1.0, ["front"], 3, [], ["лист подобран автоматически: A4"])

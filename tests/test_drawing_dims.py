@@ -42,6 +42,11 @@ class PlanTest(unittest.TestCase):
         values = [d.value for d in dd.plan([front]) if isinstance(d, dd.Linear) and d.horizontal]
         self.assertEqual(values, [20, 60, 80])
 
+    def test_crowded_dimensions_are_found_by_scale(self):
+        planned = [dd.Linear("front", (0, 0), (4, 0), True, 10.0, 4.0), dd.Linear("front", (0, 0), (80, 0), True, 18.0, 80.0)]
+        self.assertEqual([d.value for d in dd.crowded(planned, 1.0)], [4.0])
+        self.assertEqual(dd.crowded(planned, 4.0), [])
+
 
 if __name__ == "__main__":
     unittest.main()
