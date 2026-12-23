@@ -97,7 +97,10 @@ def target_path(src: Path, new_name: str) -> Path:
     name = new_name.strip()
     if not name.lower().endswith(src.suffix.lower()):
         name += src.suffix
-    return src.with_name(name)
+    try:
+        return src.with_name(name)
+    except ValueError:        # Windows: недопустимое имя; причину назовёт check_new_name
+        return src
 
 
 def _open_documents(kompas) -> list:
