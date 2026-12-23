@@ -67,3 +67,20 @@ class SectionAndRequirementsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaggerPlanTest(unittest.TestCase):
+    def test_two_tiers_when_half_length_fits(self):
+        # звенья по 8 мм, число 12 мм: 2·8 >= 14, хватает двух ярусов, выносится каждое второе
+        lengths, widths = [8.0] * 4, [12.0] * 4
+        self.assertEqual(d2.stagger_plan(lengths, widths), [1, 3])
+        self.assertEqual(d2.fan_runs(lengths, widths), [])
+
+    def test_fan_when_two_tiers_not_enough(self):
+        # звенья по 4,4 мм: два яруса не спасают, серия разводится веером целиком
+        lengths, widths = [30.0, 4.4, 4.4, 4.4, 4.4, 30.0], [14.0] + [12.0] * 4 + [14.0]
+        self.assertEqual(d2.stagger_plan(lengths, widths), [])
+        self.assertEqual(d2.fan_runs(lengths, widths), [[1, 2, 3, 4]])
+
+    def test_single_tight_link_is_left(self):
+        self.assertEqual(d2.fan_runs([30.0, 5.0, 30.0], [14.0, 12.0, 14.0]), [])
