@@ -29,6 +29,7 @@ from .. import home_model
 from ..home_model import HomeDetails, HomeTile
 from ..release_stage import label as stage_label
 from . import mod_icon
+from .popup import PopupMenu
 from .scroll import ScrollFrame
 from .theme import LIGHT, Theme
 
@@ -430,15 +431,12 @@ class HomePage(ttk.Frame):
 
     def _show_tile_menu(self, event, tile: HomeTile) -> str:
         self.select(tile.mod_id)
-        menu = tk.Menu(self, tearoff=False)
+        menu = PopupMenu(self, self.theme)
         menu.add_command(label="Открыть", command=lambda: self._open_mod(tile.mod_id))
         menu.add_command(label="Открепить" if tile.pinned else "Закрепить",
                          command=lambda: self._toggle_pin(tile.mod_id))
         self._context_menu = menu
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        menu.popup(event.x_root, event.y_root)
         return "break"
 
     def _toggle_pin(self, mod_id: str) -> None:

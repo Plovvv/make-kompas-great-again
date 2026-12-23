@@ -225,6 +225,20 @@ class BrowserWindowTests(unittest.TestCase):
     def mod_tab(self, window, mod_id="alpha"):
         return next(t for t in window.model_window.tabs if t.kind == MOD and t.target == mod_id)
 
+    def test_tab_context_menu(self):
+        from types import SimpleNamespace
+        win = self.app.main_window
+        win.open_mod("alpha")
+        self.settle()
+        event = SimpleNamespace(x_root=win.root.winfo_rootx() + 40, y_root=win.root.winfo_rooty() + 40)
+        win.show_context_menu(self.mod_tab(win).id, event)
+        menu = win._context_menu
+        self.assertEqual([(i.label, i.state) for i in menu.items],
+                         [("Открыть в новом окне", "normal"), ("Дублировать", "normal"),
+                          ("Закрыть другие", "normal"), ("Закрыть", "normal")])
+        menu.invoke(3)
+        self.assertFalse([t for t in win.model_window.tabs if t.kind == MOD])
+
     # --- вкладки одного мода ---------------------------------------------------------------
     def test_open_two_tabs_of_the_same_mod(self):
         win = self.app.main_window

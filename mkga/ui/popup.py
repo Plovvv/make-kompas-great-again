@@ -153,6 +153,12 @@ class PopupMenu:
         PopupMenu._active = session
         session.open(int(x), int(y), above, upward, right)
 
+    def popup_under(self, widget: tk.Misc, *, upward: bool = False) -> None:
+        """Открыть меню у кнопки: под ней, а если не помещается (или `upward`), над ней."""
+        top, left, gap = widget.winfo_rooty(), widget.winfo_rootx(), self.theme.px(4)
+        self.popup(left, top + widget.winfo_height() + gap, above=top - gap, upward=upward,
+                   right=left + widget.winfo_width())
+
     def close(self) -> None:
         session = PopupMenu._active
         if session is not None and session.menu is self:
