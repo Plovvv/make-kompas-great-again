@@ -33,6 +33,7 @@ from . import jobs_ui
 from .acp_ui import AcpBridge, label_of
 from .attach_ui import AttachmentStrip
 from .clients_ui import ClientsDialog
+from .compose_ui import Chip, FlatButton, RoundButton, autohide
 from .connect_ui import ConnectDialog
 from .knowledge_ui import KnowledgeControl
 from .providers_ui import ProvidersDialog, ask_consent
@@ -41,8 +42,7 @@ from .render import TranscriptRenderer
 __all__ = ["AgentWindow", "run_app"]
 
 PLACEHOLDER = "Опишите задачу: «сделай втулку 20×6×20»"
-HINT = ("Enter: отправить · Shift+Enter: новая строка · Ctrl+V: картинка · "
-        "запись файлов только с вашего разрешения")
+HINT = "Enter — отправить, Shift+Enter — новая строка"
 DEFAULT_W = 1100
 DEFAULT_H = 760
 
@@ -184,7 +184,9 @@ class AgentWindow(WindowBase):
 
         self._build()
         self.notify_settings = NotifySettings.from_dict(self.ctx.settings.get("notify", {}))
-        self.notifier = Notifier(self.root, sound=self.notify_settings.sound)
+        # на старом хабе notify_identity нет: мод должен открываться и там
+        extra = {"identity": self.notify_identity()} if hasattr(self, "notify_identity") else {}
+        self.notifier = Notifier(self.root, sound=self.notify_settings.sound, **extra)
         self._turn_error = False
         self._turn_cancelled = False
         self.render = TranscriptRenderer(self.text, t)
@@ -223,6 +225,7 @@ class AgentWindow(WindowBase):
 
     def _build(self) -> None:
         t, p = self.theme, self.theme.palette
+        self._chat_styles()
         page = self.page
         page.columnconfigure(0, weight=1)
         page.rowconfigure(0, weight=1)
@@ -257,11 +260,12 @@ class AgentWindow(WindowBase):
         tree_box.grid(row=1, column=0, sticky="nsew")
         tree_box.columnconfigure(0, weight=1)
         tree_box.rowconfigure(0, weight=1)
-        self.tree = ttk.Treeview(tree_box, show="tree", selectmode="browse", height=5)
+        self.tree = ttk.Treeview(tree_box, show="tree", selectmode="browse", height=5, style="Chats.Treeview")
         self.tree.grid(row=0, column=0, sticky="nsew")
-        tree_scroll = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
+        tree_scroll = ttk.Scrollbar(tree_box, orient="vertical", style="Chat.Vertical.TScrollbar",
+                                    command=self.tree.yview)
         tree_scroll.grid(row=0, column=1, sticky="ns")
-        self.tree.configure(yscrollcommand=tree_scroll.set)
+        self.tree.configure(yscrollcommand=autohide(tree_scroll))
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
         self.tree.bind("<Button-3>", self._on_tree_menu)
 
@@ -316,6 +320,8 @@ class AgentWindow(WindowBase):
         self.usage_label = ttk.Label(self.status_row, textvariable=self._usage_var,
                                      style="Small.Muted.TLabel", anchor="e", justify="right")
         self.usage_label.grid(row=0, column=3, sticky="e", padx=(t.pad_small, 0))
+        self.usage_label.configure(cursor="hand2")
+        self.usage_label.bind("<Button-1>", self._show_usage_menu)
 
         # --- переписка и ввод: вертикальный Split, ввод можно сделать выше (T16)
         self.chat_split = Split(self.center, "vertical", key="agent.chat", settings=settings)
@@ -329,21 +335,22 @@ class AgentWindow(WindowBase):
         # минимум блока ввода = его содержимое: кнопки и выбор модели не должны обрезаться
         self.chat_split.add_pane(self._input_pane, min_px=None, weight=0)
 
-        self.transcript_card = ttk.Frame(self._transcript_pane, style="Card.TFrame")
+        # переписка без своей рамки: один фон с окном, полоса прокрутки только когда есть что прокручивать
+        self.transcript_card = ttk.Frame(self._transcript_pane)
         self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
         self.transcript_card.columnconfigure(0, weight=1)
         self.transcript_card.rowconfigure(0, weight=1)
         self.text = tk.Text(self.transcript_card, wrap="word", height=5, width=2, relief="flat",
-                            borderwidth=0, highlightthickness=0, background=p.surface,
+                            borderwidth=0, highlightthickness=0, background=p.bg,
                             foreground=p.text, insertbackground=p.text,
                             selectbackground=p.accent_soft, selectforeground=p.text,
                             padx=t.px(8), pady=t.px(8), state="disabled", cursor="arrow",
                             font=tkfont.nametofont("TkTextFont"))
         self.text.grid(row=0, column=0, sticky="nsew")
-        self.text_sb = ttk.Scrollbar(self.transcript_card, orient="vertical",
+        self.text_sb = ttk.Scrollbar(self.transcript_card, orient="vertical", style="Chat.Vertical.TScrollbar",
                                      command=self.text.yview)
         self.text_sb.grid(row=0, column=1, sticky="ns")
-        self.text.configure(yscrollcommand=self.text_sb.set)
+        self.text.configure(yscrollcommand=autohide(self.text_sb))
 
         self._build_start_card()
 
@@ -383,24 +390,26 @@ class AgentWindow(WindowBase):
         self.input.bind("<Control-KeyPress>", self.attachments.on_ctrl_key, add="+")
 
         # «+» слева под полем: вложения и выделенное (A38); «Знания», «Набросок», «Автоматизация» появятся с A34-A37
-        self.plus_btn = ttk.Button(self.input_card, text="＋", style="Card.TButton", width=2,
-                                   padding=t.px(4), command=self._show_plus_menu)
-        self.plus_btn.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+        # слева в нижней строке свой контейнер: «+» и место для других кнопок слева (например, разрешение на папку)
+        self.compose_left = ttk.Frame(self.input_card, style="CardInner.TFrame")
+        self.compose_left.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+        self.plus_btn = FlatButton(self.compose_left, t, text="+", command=self._show_plus_menu)
+        self.plus_btn.grid(row=0, column=0, sticky="w")
 
         # выбор модели рядом с «Отправить»; когда не помещается, уезжает отдельной строкой ниже (_place_selectors)
         self.model_frame = ttk.Frame(self.input_card, style="CardInner.TFrame")
-        self.model_frame.columnconfigure(0, weight=1)
+        self.model_frame.columnconfigure(0, weight=0)
+        self.model_frame.columnconfigure(1, weight=0)
+        self.model_frame.columnconfigure(2, weight=0)
         self._model_var = tk.StringVar()
-        self.model_box = ttk.Combobox(self.model_frame, textvariable=self._model_var,
-                                      style="Card.TCombobox", state="readonly", width=26)
-        self.model_box.grid(row=0, column=0, sticky="ew")
+        self.model_box = Chip(self.model_frame, t, textvariable=self._model_var, max_chars=30)
+        self.model_box.grid(row=0, column=0, sticky="e")
         self.model_box.bind("<<ComboboxSelected>>", self._on_model_selected)
 
         # Модель агента ACP: у Claude Code, Codex и Antigravity она отдельная (configOptions, категория model).
         self._acp_model_var = tk.StringVar()
-        self.acp_model_box = ttk.Combobox(self.model_frame, textvariable=self._acp_model_var,
-                                          style="Card.TCombobox", state="readonly", width=16)
-        self.acp_model_box.grid(row=0, column=1, sticky="e", padx=(t.px(4), 0))
+        self.acp_model_box = Chip(self.model_frame, t, textvariable=self._acp_model_var, max_chars=20)
+        self.acp_model_box.grid(row=0, column=1, sticky="e")
         self.acp_model_box.bind("<<ComboboxSelected>>", self._on_acp_model_selected)
         self.acp_model_note = ttk.Label(self.model_frame, text="модель выбирает агент",
                                         style="Card.Small.Muted.TLabel")
@@ -410,15 +419,15 @@ class AgentWindow(WindowBase):
 
         # «Усилие» агента ACP (категория thought_level): глубже думает дольше. Виден, если агент его предлагает.
         self._acp_effort_var = tk.StringVar()
-        self.acp_effort_box = ttk.Combobox(self.model_frame, textvariable=self._acp_effort_var,
-                                           style="Card.TCombobox", state="readonly", width=14)
-        self.acp_effort_box.grid(row=0, column=2, sticky="e", padx=(t.px(4), 0))
+        self.acp_effort_box = Chip(self.model_frame, t, textvariable=self._acp_effort_var, max_chars=18)
+        self.acp_effort_box.grid(row=0, column=2, sticky="e")
         self.acp_effort_box.bind("<<ComboboxSelected>>", self._on_acp_effort_selected)
         self.acp_effort_box.grid_remove()
 
-        self.send_btn = ttk.Button(self.input_card, text="Отправить",
-                                   style="Card.Primary.TButton", command=self._on_send,
-                                   state="disabled")
+        # круглая кнопка: стрелка «отправить», во время работы квадрат «стоп»; текст «Отправить»/«Стоп» остаётся
+        # для настройки и тестов (как у ttk.Button)
+        self.send_btn = RoundButton(self.input_card, t, command=self._on_send)
+        self.send_btn.configure(state="disabled")
         self.send_btn.grid(row=3, column=2, sticky="e", pady=(t.pad_small, 0))
         self.model_frame.grid(row=3, column=1, sticky="e", padx=t.pad_small, pady=(t.pad_small, 0))
 
@@ -472,14 +481,55 @@ class AgentWindow(WindowBase):
                                       style="Small.Muted.TLabel", padding=(t.pad, 2))
         self.status_label.grid(row=1, column=0, sticky="ew")
 
+    def _update_hint(self) -> None:
+        """Подсказка под полем: только в широком окне и пока в поле пусто (как печатать, человек уже знает)."""
+        try:
+            empty = not self.input.get("1.0", "end-1c").strip()
+            if self._wide and empty and not self._running:
+                self.hint.grid()
+            else:
+                self.hint.grid_remove()
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _show_usage_menu(self, event=None) -> None:
+        """Подробности расхода по нажатию на строку в шапке (раньше это была отдельная колонка справа)."""
+        menu = tk.Menu(self.root, tearoff=False)
+        for var in (self._ctx_var, self._dialog_var, self._cost_var, self._limits_var, self._steps_var):
+            text = var.get().strip()
+            for line in text.splitlines() or [text]:
+                if line.strip():
+                    menu.add_command(label=line.strip(), state="disabled")
+        if self._show_usage() and self._preset_has_account(self._provider):
+            menu.add_separator()
+            menu.add_command(label=f"{self._account_var.get()}: обновить", command=self._refresh_account)
+        x = event.x_root if event is not None else self.usage_label.winfo_rootx()
+        y = event.y_root if event is not None else self.usage_label.winfo_rooty() + self.usage_label.winfo_height()
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def _chat_styles(self) -> None:
+        """Стили списка диалогов и полосы прокрутки на фоне окна (а не белой карточки)."""
+        p = self.theme.palette
+        style = ttk.Style(self.root)
+        style.configure("Chats.Treeview", background=p.bg, fieldbackground=p.bg, foreground=p.text)
+        style.map("Chats.Treeview", background=[("selected", p.accent_soft)], foreground=[("selected", p.text)])
+        try:
+            style.layout("Chat.Vertical.TScrollbar", style.layout("Vertical.TScrollbar"))
+            style.configure("Chat.Vertical.TScrollbar", troughcolor=p.bg, background=p.bg, borderwidth=0)
+        except tk.TclError:
+            pass
+
     def _build_start_card(self) -> None:
         """Стартовый экран нового диалога (A38): значок мода, «Что построим?», подсказка и примеры-кнопки."""
         t, p = self.theme, self.theme.palette
         # в прокручиваемой области: при низком блоке переписки примеры не обрезаются (замечание 16.12.2026)
-        self.start_scroll = ScrollFrame(self._transcript_pane, style="Card.TFrame")
+        self.start_scroll = ScrollFrame(self._transcript_pane)
         self.start_scroll.inner.columnconfigure(0, weight=1)
         self.start_scroll.inner.rowconfigure(0, weight=1)
-        self.start_card = ttk.Frame(self.start_scroll.inner, style="Card.TFrame", padding=t.pad)
+        self.start_card = ttk.Frame(self.start_scroll.inner, padding=t.pad)
         self.start_card.grid(row=0, column=0, sticky="nsew")
         self.start_card.columnconfigure(0, weight=1)
         self.start_card.rowconfigure(0, weight=1)
@@ -487,29 +537,29 @@ class AgentWindow(WindowBase):
 
         choice = mod_icon.choose_for_context(self.ctx)
         photo = self.icon_photo(choice, 56)
-        icon = tk.Label(self.start_card, background=p.surface, borderwidth=0)
+        icon = tk.Label(self.start_card, background=p.bg, borderwidth=0)
         if photo is not None:
             icon.configure(image=photo)
         icon.grid(row=1, column=0, pady=(0, t.pad_small))
         self.start_icon = icon
 
-        tk.Label(self.start_card, text=START_TITLE, background=p.surface, foreground=p.text,
+        tk.Label(self.start_card, text=START_TITLE, background=p.bg, foreground=p.text,
                  font=t.font_title).grid(row=2, column=0, pady=(0, t.pad_small))
-        start_hint = ttk.Label(self.start_card, text=START_HINT, style="Card.Muted.TLabel",
+        start_hint = ttk.Label(self.start_card, text=START_HINT, style="Muted.TLabel",
                                wraplength=t.px(380), justify="center")
         start_hint.grid(row=3, column=0, pady=(0, t.pad))
         self.start_scroll.bind("<Configure>", lambda e: start_hint.configure(
             wraplength=max(t.px(200), min(t.px(380), e.width - 4 * t.pad))), add="+")
 
-        self.examples_frame = ttk.Frame(self.start_card, style="CardInner.TFrame")
+        self.examples_frame = ttk.Frame(self.start_card)
         self.examples_frame.grid(row=4, column=0)
         for index, example in enumerate(EXAMPLES):
-            ttk.Button(self.examples_frame, text=example, style="Card.TButton",
+            ttk.Button(self.examples_frame, text=example, style="TButton",
                        command=lambda text=example: self._use_example(text)).grid(
                 row=index, column=0, sticky="ew", padx=t.px(4), pady=t.px(2))
 
         self.start_connect_btn = ttk.Button(self.start_card, text="Подключить ИИ",
-                                            style="Card.Primary.TButton", command=self.open_connect)
+                                            style="Primary.TButton", command=self.open_connect)
         self.start_connect_btn.grid(row=5, column=0, pady=(0, t.pad))
 
     def _show_start_screen(self) -> None:
@@ -560,6 +610,7 @@ class AgentWindow(WindowBase):
         self.knowledge.add_to_menu(menu)
         menu.add_separator()
         menu.add_command(label="Сделать автоматизацию", command=self._automation_make)
+        from mkga import automations as automations_mod
         items = self._automations()
         refine = tk.Menu(menu, tearoff=0)
         merge = tk.Menu(menu, tearoff=0)
@@ -571,9 +622,22 @@ class AgentWindow(WindowBase):
                 if b.id != a.id:
                     sub.add_command(label=b.name, command=lambda a=a, b=b: self._automation_merge(a, b))
             merge.add_cascade(label=a.name, menu=sub)
+        back = tk.Menu(menu, tearoff=0)
+        has_back = False
+        for a in items:
+            old = automations_mod.list_versions(a)
+            if not old:
+                continue
+            sub = tk.Menu(back, tearoff=0)
+            for n in reversed(old):
+                sub.add_command(label=f"Версия {n}", command=lambda a=a, n=n: self._automation_restore(a, n))
+            back.add_cascade(label=a.name, menu=sub)
+            has_back = True
         menu.add_cascade(label="Доработать автоматизацию", menu=refine, state="normal" if items else "disabled")
         menu.add_cascade(label="Объединить автоматизации", menu=merge,
                          state="normal" if len(items) > 1 else "disabled")
+        menu.add_cascade(label="Вернуть прежнюю версию", menu=back,
+                         state="normal" if has_back else "disabled")
         try:
             x = self.plus_btn.winfo_rootx()
             y = self.plus_btn.winfo_rooty() + self.plus_btn.winfo_height()
@@ -608,6 +672,10 @@ class AgentWindow(WindowBase):
     def _automation_refine(self, auto) -> None:
         from mkga.ai import automation_prompts
         self._put_prompt(automation_prompts.refine_prompt(auto))
+
+    def _automation_restore(self, auto, number: int) -> None:
+        from mkga.ai import automation_prompts
+        self._put_prompt(automation_prompts.restore_prompt(auto, number))
 
     def _automation_merge(self, first, second) -> None:
         from mkga.ai import automation_prompts
@@ -711,19 +779,18 @@ class AgentWindow(WindowBase):
         wide = width >= t.px(900)
         self._wide = wide
 
-        show_info = bool(wide and width >= t.px(1250) and self._show_usage())
+        show_info = False        # «Расход» ушёл в шапку: подробности по нажатию на строку расхода (_show_usage_menu)
         self._sync_wide_panes(show_sidebar=wide, show_info=show_info)
 
         if wide:
             self.hamburger.grid_remove()
-            self.hint.grid()
         else:
             self.hamburger.grid(row=0, column=0, sticky="w")
-            self.hint.grid_remove()
+        self._update_hint()
 
         try:
-            self.acp_model_box.configure(width=16 if wide else 12)
-            self.acp_effort_box.configure(width=14 if wide else 10)
+            self.acp_model_box.configure(width=14 if wide else 7)
+            self.acp_effort_box.configure(width=12 if wide else 7)
         except tk.TclError:
             pass
         self._selector_state = None
@@ -733,9 +800,10 @@ class AgentWindow(WindowBase):
         self._update_usage()
 
     def _place_selectors(self, width: int = 0) -> None:
-        """Выбор модели стоит в строке кнопок; если ряд «+ · модель · Отправить» шире карточки, он ниже кнопок.
+        """Нижняя строка запроса всегда одна: «+», модель (и модель/глубина агента), круглая «Отправить».
 
-        В совсем узком окне три списка (агент, модель, глубина) встают в две строки.
+        Списки узкие по заказу и сжимаются вместе с окном (веса колонок), поэтому строка не прыгает вниз,
+        а в окне рядом с КОМПАС умещается целиком.
         """
         t = self.theme
         try:
@@ -744,31 +812,18 @@ class AgentWindow(WindowBase):
                 return
             self.hint.configure(wraplength=max(t.px(200), width - 2 * t.pad_small))
             extra = [w for w in (self.acp_model_box, self.acp_model_note, self.acp_effort_box) if w.grid_info()]
-            self.model_box.configure(width=18 if extra else (26 if self._wide else 24))
-            one_row = self.model_box.winfo_reqwidth() + sum(w.winfo_reqwidth() + t.px(4) for w in extra)
-            below = (self.plus_btn.winfo_reqwidth() + one_row + self.send_btn.winfo_reqwidth()
-                     + 4 * t.pad_small) > width
-            stacked = bool(extra) and one_row > width - 2 * t.pad_small
-            state = (below, stacked, tuple(str(w) for w in extra))
+            narrow = width < t.px(520)
+            state = (narrow, tuple(str(w) for w in extra))
             if state == self._selector_state:
                 return
             self._selector_state = state
-            if below:
-                self.model_frame.grid(row=4, column=0, columnspan=3, sticky="ew", padx=0)
-            else:
-                self.model_frame.grid(row=3, column=1, columnspan=1, sticky="e", padx=t.pad_small)
-            # растягивается список агента; в две строки — пустая колонка справа, чтобы списки не разъезжались
-            self.model_frame.columnconfigure(0, weight=0 if stacked else 1)
-            self.model_frame.columnconfigure(2, weight=1 if stacked else 0)
-            if stacked:
-                self.model_box.grid(row=0, column=0, columnspan=3, sticky="ew")
-                for column, widget in enumerate(extra):
-                    widget.grid(row=1, column=column, sticky="w", padx=(0, t.px(4)), pady=(t.px(4), 0))
-            else:
-                self.model_box.grid(row=0, column=0, columnspan=1, sticky="ew")
-                for widget in extra:
-                    column = 2 if widget is self.acp_effort_box else 1
-                    widget.grid(row=0, column=column, sticky="e", padx=(t.px(4), 0), pady=0)
+            self.model_box._max_chars = (12 if extra else 16) if narrow else 30
+            self.acp_model_box._max_chars = 10 if narrow else 20
+            for chip in (self.model_box, self.acp_model_box):
+                chip._sync()
+            for widget in extra:
+                column = 2 if widget is self.acp_effort_box else 1
+                widget.grid(row=0, column=column, sticky="e", pady=0)
             self._refit_input()
         except (tk.TclError, AttributeError):
             pass
@@ -949,8 +1004,20 @@ class AgentWindow(WindowBase):
         self._acp_model_name = selected
         self._update_title()
 
+    def _api_effort_key(self) -> str:
+        return "api:" + (self._provider.name if self._provider is not None else "")
+
+    def _api_effort_choices(self) -> list[tuple[str, str]]:
+        """Глубина размышлений API-провайдера: только если пресет и модель её принимают (иначе выбор не показываем)."""
+        if self._acp_spec is not None or self._provider is None:
+            return []
+        spec = providers.effort_spec(self._provider, self._model or self._provider.model)
+        if not spec:
+            return []
+        return [(level, providers.EFFORT_NAMES.get(level, level)) for level in spec["levels"]]
+
     def _refresh_acp_effort_box(self) -> None:
-        """Список «усилия» работающего агента: только если агент его дал (у Claude Code зависит от модели)."""
+        """Список «глубины» под полем: у агента ACP, если он её дал; у API-провайдера, если пресет её принимает."""
         box = getattr(self, "acp_effort_box", None)
         if box is None:
             return
@@ -960,7 +1027,11 @@ class AgentWindow(WindowBase):
                 if isinstance(candidate, dict) and candidate.get("category") == "thought_level":
                     option = candidate
                     break
-        choices = acp_ui.effort_values(option)
+            choices = acp_ui.effort_values(option)
+            agent_id = self._acp_spec.id
+        else:
+            choices = self._api_effort_choices()
+            agent_id = self._api_effort_key()
         if not choices:
             box.grid_remove()
             return
@@ -972,27 +1043,36 @@ class AgentWindow(WindowBase):
             self._acp_effort_names[label] = value
             labels.append(label)
         box.configure(values=labels)
-        saved = acp_ui.load_saved_effort(self.ctx, self._acp_spec.id)
+        saved = acp_ui.load_saved_effort(self.ctx, agent_id)
         values = {value for value, _name in choices}
-        current = saved if saved in values else str(option.get("currentValue") or "")
+        default = str(option.get("currentValue") or "") if option else ("medium" if "medium" in values else "")
+        current = saved if saved in values else default
         selected = next((label for label, value in self._acp_effort_names.items() if value == current),
                         labels[0])
         self._acp_effort_var.set(selected)
 
+    def _saved_api_effort(self) -> str:
+        """Выбранная глубина для API-провайдера ("" — не передавать)."""
+        values = {value for value, _name in self._api_effort_choices()}
+        saved = acp_ui.load_saved_effort(self.ctx, self._api_effort_key()) if values else ""
+        return saved if saved in values else ""
+
     def _on_acp_effort_selected(self, _event=None) -> None:
-        """Выбор «усилия» запоминается; агент получит его при следующем запуске (как и модель)."""
-        if self._acp_spec is None:
-            return
+        """Выбор глубины запоминается: агент получит её при следующем запуске (как и модель), API — со следующим вопросом."""
         label = self._acp_effort_var.get()
         value = self._acp_effort_names.get(label)
         if value is None:
             return
+        agent_id = self._acp_spec.id if self._acp_spec is not None else self._api_effort_key()
         try:
-            acp_ui.save_effort(self.ctx, self._acp_spec.id, value)
+            acp_ui.save_effort(self.ctx, agent_id, value)
         except Exception as exc:  # noqa: BLE001 - настройка не критична
             self.log(f"Глубина размышлений не сохранена: {exc}", tag="error")
             return
-        self.set_status(f"{self._acp_spec.title} · глубина «{label}»: применится при следующем запуске агента")
+        if self._acp_spec is None:
+            self.set_status(f"Глубина размышлений: {label}")
+        else:
+            self.set_status(f"{self._acp_spec.title} · глубина «{label}»: применится при следующем запуске агента")
 
     def _on_acp_model_selected(self, _event=None) -> None:
         """Выбор запоминается; агент получит его при следующем запуске (session/new)."""
@@ -1348,6 +1428,7 @@ class AgentWindow(WindowBase):
             pass
 
     def _update_send_state(self) -> None:
+        self._update_hint()
         try:
             if self._running:
                 self.send_btn.configure(text="Стоп", state="normal")
@@ -1403,6 +1484,10 @@ class AgentWindow(WindowBase):
         except Exception as exc:  # noqa: BLE001 - ошибка клиента показывается в переписке
             self.render.add_error(str(exc), getattr(exc, "kind", "other"))
             return
+        try:
+            client.effort = self._saved_api_effort()
+        except Exception:  # noqa: BLE001 - глубина не критична, подставной клиент может не принимать атрибут
+            pass
         caps = ai_attachments.model_caps(provider, self._model or provider.model)
         if (ai_config.needs_consent(provider) and not getattr(self, "_knowledge_warned", False)
                 and company.cloud_warning()):

@@ -95,11 +95,12 @@ class Automation:
     code: str = ""
     path: Path | None = None
     needs_kompas: bool = True
+    version: int = 1
 
     def manifest(self) -> dict:
         return {
             "schema": 1, "id": self.id, "name": self.name, "description": self.description,
-            "category": self.category, "needs_kompas": self.needs_kompas,
+            "category": self.category, "needs_kompas": self.needs_kompas, "version": self.version,
             "params": [p.to_json() for p in self.params],
         }
 
@@ -232,16 +233,66 @@ def _folder(root: Path, aid: str) -> Path:
     return root / aid
 
 
+VERSIONS = "versions"
+
+
+def _read_version(folder: Path) -> int:
+    try:
+        data = json.loads((folder / MANIFEST).read_text(encoding="utf-8-sig"))
+        return max(1, int(data.get("version") or 1))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 1
+
+
 def save(auto: Automation, store: BackupStore, *, root: Path | None = None, replace: bool = False) -> Path:
-    """Записать автоматизацию одной сессией отката. Занятый id: `replace` или ошибка."""
+    """Записать автоматизацию одной сессией отката. Занятый id: `replace` или ошибка.
+
+    Замена не стирает прежнюю версию: она уходит в `versions/<номер>/`, у новой номер на единицу больше
+    (`restore_version` возвращает любую прежнюю тем же способом).
+    """
     root = root or automations_dir()
     folder = _folder(root, auto.id)
+    exists = (folder / MANIFEST).is_file()
     if folder.exists() and not replace:
         raise AutomationError(f"автоматизация «{auto.id}» уже есть; назовите иначе или замените")
     with store.begin("automations", f"Сохранить автоматизацию «{auto.name}»") as s:
+        if exists:
+            old_version = _read_version(folder)
+            auto.version = old_version + 1
+            keep = folder / VERSIONS / str(old_version)
+            for name in (MANIFEST, SCRIPT):
+                if (folder / name).is_file():
+                    s.write_bytes(keep / name, (folder / name).read_bytes())
         s.write_text(folder / MANIFEST, json.dumps(auto.manifest(), ensure_ascii=False, indent=1) + "\n")
         s.write_text(folder / SCRIPT, auto.code)
     return folder
+
+
+def list_versions(auto: Automation) -> list[int]:
+    """Номера сохранённых прежних версий (по возрастанию); текущая в список не входит."""
+    if auto.path is None or not (auto.path / VERSIONS).is_dir():
+        return []
+    return sorted(int(d.name) for d in (auto.path / VERSIONS).iterdir()
+                  if d.name.isdigit() and (d / MANIFEST).is_file() and (d / SCRIPT).is_file())
+
+
+def load_version(auto: Automation, number: int) -> Automation:
+    """Прежняя версия как автоматизация (для показа и возврата); на диск не пишет."""
+    if number not in list_versions(auto):
+        raise AutomationError(f"у «{auto.name}» нет версии {number}")
+    old = load(auto.path / VERSIONS / str(number))
+    old.id, old.path = auto.id, auto.path
+    old.version = number
+    return old
+
+
+def restore_version(auto: Automation, number: int, store: BackupStore, *, root: Path | None = None) -> Automation:
+    """Вернуть прежнюю версию: её код становится новой версией (текущая тоже остаётся в `versions/`)."""
+    old = load_version(auto, number)
+    again = build(old.name, old.code, description=old.description, category=old.category,
+                  params=[p.to_json() for p in old.params], needs_kompas=old.needs_kompas, auto_id=auto.id)
+    save(again, store, root=root, replace=True)
+    return again
 
 
 def load(folder: Path) -> Automation:
@@ -256,6 +307,7 @@ def load(folder: Path) -> Automation:
         id=folder.name, name=data["name"], description=str(data.get("description") or ""),
         category=str(data.get("category") or "Прочее"), params=parse_params(data.get("params")),
         code=code, path=folder, needs_kompas=bool(data.get("needs_kompas", True)),
+        version=max(1, int(data.get("version") or 1)) if str(data.get("version") or 1).isdigit() else 1,
     )
 
 
@@ -290,6 +342,9 @@ def delete(auto: Automation, store: BackupStore) -> None:
         for name in (MANIFEST, SCRIPT):
             if (auto.path / name).exists():
                 s.delete(auto.path / name)
+        for number in list_versions(auto):
+            for name in (MANIFEST, SCRIPT):
+                s.delete(auto.path / VERSIONS / str(number) / name)
 
 
 # --- обмен: zip ----------------------------------------------------------------------------------
@@ -369,3 +424,115 @@ def make_context(auto: Automation, *, log: Callable[[str], None] = print, store:
     root = automations_dir()
     return ModContext(mod_dir=auto.path or root / auto.id, data_dir=root / ".data" / auto.id, log=log,
                       connect=connect, mod_id=f"automation-{auto.id}", backups=store)
+
+
+# --- объединение --------------------------------------------------------------------------------
+
+def merge_params(autos: list[Automation]) -> tuple[list[Param], list[dict[str, str]]]:
+    """Поля общей формы и соответствие «поле шага -> поле формы» для каждого шага.
+
+    Поле с тем же именем и тем же видом (тип и список выбора) у нескольких шагов становится одним полем формы:
+    значение вводится один раз. Одинаковое имя с другим видом получает приставку `s<номер шага>_`.
+    """
+    merged: list[Param] = []
+    maps: list[dict[str, str]] = []
+    by_name: dict[str, Param] = {}
+    for i, auto in enumerate(autos, 1):
+        mapping: dict[str, str] = {}
+        for p in auto.params:
+            same = by_name.get(p.name)
+            if same is None:
+                by_name[p.name] = p
+                merged.append(p)
+                mapping[p.name] = p.name
+            elif (same.type, same.choices) == (p.type, p.choices):
+                mapping[p.name] = p.name
+                if same.default is None and p.default is not None:      # общее поле берёт заданное значение
+                    upd = Param(same.name, same.label, same.type, p.default, same.choices, same.help)
+                    merged[merged.index(same)] = by_name[p.name] = upd
+            else:
+                alias = f"s{i}_{p.name}"
+                merged.append(Param(alias, f"{p.label} (шаг {i})", p.type, p.default, p.choices, p.help))
+                mapping[p.name] = alias
+        maps.append(mapping)
+    if len(merged) > MAX_PARAMS:
+        raise AutomationError(f"в объединённой форме {len(merged)} полей, допустимо не больше {MAX_PARAMS}")
+    return merged, maps
+
+
+def _step_function(index: int, code: str) -> ast.FunctionDef:
+    """Код шага как функция `_stepN()`, которая возвращает его `run` (имена шага не смешиваются с другими)."""
+    tree = ast.parse(code, SCRIPT)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Global):
+            raise AutomationError(f"шаг {index}: «global» в коде мешает объединению, перепишите шаг без него")
+    if any(isinstance(n, ast.ImportFrom) and n.module == "__future__" for n in tree.body):
+        tree.body = [n for n in tree.body if not (isinstance(n, ast.ImportFrom) and n.module == "__future__")]
+    func = ast.parse(f"def _step{index}():\n    pass\n").body[0]
+    func.body = [*tree.body, ast.Return(ast.Name("run", ast.Load()))]
+    return func
+
+
+def merge(autos: list[Automation], name: str, *, description: str = "", category: str = "",
+          auto_id: str | None = None) -> Automation:
+    """Одна автоматизация из нескольких: шаги идут по порядку списка, общие поля вводятся один раз.
+
+    Сбой любого шага откатывает записанное предыдущими шагами (`run_chain`). Код шагов копируется как есть,
+    проверка стража идёт для объединённого кода, как при обычном сохранении.
+    """
+    if len(autos) < 2:
+        raise AutomationError("для объединения нужно хотя бы две автоматизации")
+    if len({a.id for a in autos}) != len(autos):
+        raise AutomationError("одна и та же автоматизация указана дважды")
+    params, maps = merge_params(autos)
+    funcs = [_step_function(i, a.code) for i, a in enumerate(autos, 1)]
+    steps = ",\n        ".join(f"({a.name!r}, _step{i}(), {maps[i - 1]!r})" for i, a in enumerate(autos, 1))
+    tail = ast.parse(
+        "from mkga.automations import run_chain\n\n\n"
+        f"def run(ctx, params):\n    return run_chain(ctx, params, [\n        {steps},\n    ])\n")
+    module = ast.Module(body=[tail.body[0], *funcs, tail.body[1]], type_ignores=[])
+    code = ast.unparse(ast.fix_missing_locations(module)) + "\n"
+    desc = description or "Шаги по порядку: " + "; ".join(f"{i}. {a.name}" for i, a in enumerate(autos, 1))
+    return build(name, code, description=desc, category=category or autos[0].category,
+                 params=[p.to_json() for p in params], needs_kompas=any(a.needs_kompas for a in autos),
+                 auto_id=auto_id)
+
+
+def run_chain(ctx, params: dict, steps: list[tuple]) -> Any:
+    """Выполнить шаги объединённой автоматизации по порядку; при сбое откатить уже записанное.
+
+    `steps`: список `(название, run, {поле шага: поле формы})`. Откат берёт сессии, которые открыли шаги
+    от имени этого запуска, и откатывает их от новых к старым.
+    """
+    store = ctx.store()
+    mine = getattr(ctx, "mod_id", None)
+    before = {s.id for s in store.sessions()}
+    results: list[Any] = []
+    for number, (title, func, mapping) in enumerate(steps, 1):
+        ctx.log(f"Шаг {number} из {len(steps)}: {title}")
+        try:
+            results.append(func(ctx, {local: params[merged] for local, merged in mapping.items()}))
+        except Exception as e:  # noqa: BLE001 - любой сбой шага откатывает всю цепочку
+            report = _rollback_since(store, before, mine)
+            raise AutomationError(f"Шаг {number} «{title}» не выполнен: {type(e).__name__}: {e}. {report}") from e
+    shown = [str(r) for r in results if r not in (None, "")]
+    return "; ".join(shown) if shown else None
+
+
+def _rollback_since(store: BackupStore, before: set[str], mod_id: str | None) -> str:
+    done, conflicts = 0, []
+    for info in store.sessions():                      # от новых к старым
+        if info.id in before or info.status in ("undone", "rolled_back"):
+            continue
+        if mod_id is not None and info.mod_id != mod_id:
+            continue
+        try:
+            report = store.undo(info.id)
+        except Exception as e:  # noqa: BLE001
+            conflicts.append(f"{info.title}: {e}")
+            continue
+        done += 1 if report.ok else 0
+        conflicts += report.conflicts
+    if conflicts:
+        return f"Откат записанного неполный (файлы изменены после записи): {', '.join(conflicts[:3])}."
+    return f"Записанное прежними шагами откачено ({done})." if done else "Прежние шаги ничего не записали."

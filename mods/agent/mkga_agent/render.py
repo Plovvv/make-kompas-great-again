@@ -24,6 +24,8 @@ from pathlib import Path
 from mkga.ai import result_card as result_card_mod
 from mkga.ai.attachments import describe
 
+from .compose_ui import UserBubble
+
 __all__ = [
     "TranscriptRenderer",
     "message_parts",
@@ -325,6 +327,9 @@ class TranscriptRenderer:
         self._gap_tags: set[str] = set()
         self._fonts: list = []
         self._card_labels: list = []      # надписи карточек: перенос по ширине переписки
+        self._meta_lines: list[str] = []   # теги строк «время · действия»: видны при наведении на сообщение
+        self._meta_hover: str | None = None
+        self._bubbles: list = []          # пузыри сообщений человека: перерисовываются по ширине переписки
         self.attachment_loader = None     # file -> bytes копии вложения (A17); None: только подписи
         # A23: пути в ответе агента кликабельны; окно задаёт разрешённые папки и открытие в рабочем потоке.
         self.path_dirs = None             # список папок или callable -> список папок
@@ -335,6 +340,8 @@ class TranscriptRenderer:
         self.message_actions_callback = None  # callable(message: dict, action: str) -> None
         self._configure_tags()
         text.bind("<Button-1>", self._on_click, add="+")
+        text.bind("<Motion>", self._on_motion, add="+")
+        text.bind("<Leave>", lambda _e: self._hover_meta(None), add="+")
         text.bind("<Configure>", self._on_configure, add="+")
 
     # ------------------------------------------------------------------ теги
@@ -344,10 +351,10 @@ class TranscriptRenderer:
         # «assistant» создаём первым: у него самый низкий приоритет, шрифта он не задаёт
         text.tag_configure("assistant")
         text.tag_configure("bold", font=t.font_heading)
-        text.tag_configure("code", font=t.font_mono, background=p.bg)
-        text.tag_configure("codeblock", font=t.font_mono, background=p.bg)
-        text.tag_configure("table", font=t.font_mono, background=p.bg)
-        text.tag_configure("table_head", font=self._mono_bold(), background=p.bg)
+        text.tag_configure("code", font=t.font_mono, background=p.surface)
+        text.tag_configure("codeblock", font=t.font_mono, background=p.surface)
+        text.tag_configure("table", font=t.font_mono, background=p.surface)
+        text.tag_configure("table_head", font=self._mono_bold(), background=p.surface)
         text.tag_configure("list")
         text.tag_configure("h1", font=t.font_heading)
         text.tag_configure("h2", font=t.font_heading)
@@ -371,7 +378,13 @@ class TranscriptRenderer:
         text.tag_configure("plan_active", foreground=p.accent)
         text.tag_configure("plan_muted", foreground=p.muted)
         text.tag_configure("plan_done", font=self._overstrike_font(), foreground=p.muted)
-        text.tag_configure("meta", font=t.font_small, foreground=p.muted, spacing1=t.px(6))
+        text.tag_configure("meta", font=t.font_small, foreground=p.muted, spacing1=t.px(4))
+        text.tag_configure("bubble", spacing1=t.px(GAP_MESSAGE))
+        text.tag_configure("bubble_text", elide=True)
+        text.tag_configure("meta_hidden", foreground=p.bg)       # строка действий невидима, пока на сообщение не навели
+        text.mark_set("blk_start", "1.0")
+        text.mark_gravity("blk_start", "left")
+        text.tag_configure("meta_user", justify="right")
         text.tag_bind("plan_title", "<Enter>", lambda _e: text.configure(cursor="hand2"))
         text.tag_bind("plan_title", "<Leave>", lambda _e: text.configure(cursor=""))
         self._update_margins(self._content + 2 * t.px(8))
@@ -433,6 +446,9 @@ class TranscriptRenderer:
                                rmargin=right + pad)
             text.tag_configure("user_label", lmargin1=base + pad, lmargin2=base + pad,
                                rmargin=right)
+            text.tag_configure("bubble", lmargin1=base, lmargin2=base, rmargin=right)
+            text.tag_configure("meta", lmargin1=base, lmargin2=base, rmargin=right)
+            text.tag_configure("meta_user", lmargin1=base, lmargin2=base, rmargin=right)
         except tk.TclError:
             pass
         self._configure_margin_colors()
@@ -464,6 +480,28 @@ class TranscriptRenderer:
                 except tk.TclError:
                     pass
             self._card_labels = alive
+            column = self._column_width(width)
+            bubbles = []
+            for bubble in self._bubbles:
+                try:
+                    if bubble.winfo_exists():
+                        bubble.redraw(column)
+                        bubbles.append(bubble)
+                except tk.TclError:
+                    pass
+            self._bubbles = bubbles
+
+    def _column_width(self, width: int | None = None) -> int:
+        """Ширина колонки текста по центру переписки (как в `_update_margins`)."""
+        t = self.theme
+        if width is None:
+            try:
+                width = self.text.winfo_width()
+            except tk.TclError:
+                width = 0
+        if width <= 1:
+            width = self._content + 2 * t.px(8)
+        return max(t.px(120), min(self._content, max(1, width - 2 * t.px(8))))
 
     def _card_wrap(self) -> int:
         """Ширина переноса текста карточки: не шире переписки и не шире колонки текста."""
@@ -589,6 +627,10 @@ class TranscriptRenderer:
         self._plan_key = None
         self._plan_collapsed = None
         self._card_labels = []
+        self._bubbles = []
+        self._meta_lines = []
+        self._meta_hover = None
+        self.text.mark_set("blk_start", "1.0")
 
     def append_delta(self, delta: str) -> None:
         """Дописать кусок потокового ответа модели (как есть, без разметки)."""
@@ -695,11 +737,15 @@ class TranscriptRenderer:
         body = str(text or "").strip("\n")
         with _Writable(self.text):
             self._ensure_newline()
-            start = self.text.index(self._end())
-            self.text.insert(self._end(), "Вы\n", ("user_label",))
-            self._apply_gap(start, GAP_MESSAGE)
             if body.strip():
-                self._insert_blocks(body, ("user",), gap=GAP_BODY)
+                bubble = UserBubble(self.text, self.theme, body, column=self._column_width())
+                self._bubbles.append(bubble)
+                first = self.text.index(self._end())
+                self.text.window_create(first, window=bubble, padx=0, pady=self.theme.px(2))
+                # тот же текст скрыт в самой переписке: поиск и разбор текста переписки видят сообщение
+                self.text.insert(self._end(), body, ("bubble_text",))
+                self.text.insert(self._end(), "\n")
+                self.text.tag_add("bubble", first, self.text.index(self._end()))
             self._ensure_newline()
             for block in images or []:
                 self._insert_image(block)
@@ -720,21 +766,66 @@ class TranscriptRenderer:
         if not body:
             return
         actions = ("copy", "repeat") if role == "assistant" else ("copy", "repeat", "edit")
-        labels = {"copy": "Копировать", "repeat": "Повторить", "edit": "Изменить и отправить"}
+        labels = {"copy": "Копировать", "repeat": "Повторить", "edit": "Изменить"}
         time_text = message.get("time")
         if not time_text:
             time_text = self._stamp(message)
         at = self._at_bottom()
+        line = ("meta_user",) if role == "user" else ()
+        self._counter += 1
+        line_tag, block_tag = f"ml_{self._counter}", f"blk_{self._counter}"
         with _Writable(self.text):
             self._ensure_newline()
-            self.text.insert(self._end(), str(time_text), ("meta",))
-            self.text.insert(self._end(), " · ", ("meta",))
+            line_start = self.text.index(self._end())
+            self.text.insert(self._end(), str(time_text), ("meta", *line))
+            self.text.insert(self._end(), " · ", ("meta", *line))
             for index, action in enumerate(actions):
                 if index:
-                    self.text.insert(self._end(), " · ", ("meta",))
-                self.text.insert(self._end(), labels[action], ("meta", self._action_link(message, action)))
-            self.text.insert(self._end(), "\n", ("meta",))
+                    self.text.insert(self._end(), " · ", ("meta", *line))
+                self.text.insert(self._end(), labels[action], ("meta", *line, self._action_link(message, action)))
+            self.text.insert(self._end(), "\n", ("meta", *line))
+            end = self.text.index(self._end())
+            self.text.tag_add(line_tag, line_start, end)
+            self.text.tag_add(block_tag, self.text.index("blk_start"), end)
+            self.text.mark_set("blk_start", end)
+        # постоянно видна строка последнего сообщения, у остальных только при наведении
+        for earlier in self._meta_lines:
+            self._set_meta_visible(earlier, False)
+        self._meta_lines.append(line_tag)
+        self._set_meta_visible(line_tag, True)
+        self.text.tag_raise("meta_hidden")
         self._follow(at)
+
+    def _set_meta_visible(self, line_tag: str, visible: bool) -> None:
+        ranges = self.text.tag_ranges(line_tag)
+        if not ranges:
+            return
+        if visible:
+            self.text.tag_remove("meta_hidden", *ranges)
+        else:
+            self.text.tag_add("meta_hidden", *ranges)
+
+    def _hover_meta(self, line_tag: str | None) -> None:
+        """Показать строку действий сообщения под мышью, спрятать прежнюю (кроме строки последнего сообщения)."""
+        previous = self._meta_hover
+        if previous == line_tag:
+            return
+        last = self._meta_lines[-1] if self._meta_lines else None
+        if previous is not None and previous != last:
+            self._set_meta_visible(previous, False)
+        if line_tag is not None:
+            self._set_meta_visible(line_tag, True)
+        self._meta_hover = line_tag
+
+    def _on_motion(self, event) -> None:
+        if not self._meta_lines:
+            return
+        try:
+            names = self.text.tag_names(f"@{event.x},{event.y}")
+        except tk.TclError:
+            return
+        block = next((n for n in names if n.startswith("blk_")), None)
+        self._hover_meta(f"ml_{block[4:]}" if block else None)
 
     def _stamp(self, message) -> str:
         """Записать текущее время в сообщение и вернуть его (для показа и сохранения в истории)."""
@@ -749,14 +840,17 @@ class TranscriptRenderer:
         """Кликабельный тег действия над сообщением (Копировать / Повторить / Изменить и отправить)."""
         self._counter += 1
         tag = f"msg_action_{self._counter}"
+        palette = self.theme.palette
         try:
-            self.text.tag_configure(tag, foreground=self.theme.palette.accent)
+            self.text.tag_configure(tag, foreground=palette.muted)
         except tk.TclError:
             pass
         callback = self.message_actions_callback
         self.text.tag_bind(tag, "<Button-1>", lambda _e, m=message, a=action: callback(m, a))
-        self.text.tag_bind(tag, "<Enter>", lambda _e: self.text.configure(cursor="hand2"))
-        self.text.tag_bind(tag, "<Leave>", lambda _e: self.text.configure(cursor=""))
+        self.text.tag_bind(tag, "<Enter>", lambda _e: (self.text.configure(cursor="hand2"),
+                                                       self.text.tag_configure(tag, foreground=palette.accent)))
+        self.text.tag_bind(tag, "<Leave>", lambda _e: (self.text.configure(cursor=""),
+                                                       self.text.tag_configure(tag, foreground=palette.muted)))
         return tag
 
     def add_error(self, text: str, kind: str = "other") -> None:
