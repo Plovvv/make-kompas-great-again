@@ -109,6 +109,7 @@ CLAUDE_APPEND_PROMPT = (
     "recipe_create (assembly_preview и assembly_create для сборок). Стандартные изделия бери из каталога "
     "(catalog_search, part_create_from_standard). Готовую или открытую в КОМПАС деталь меняй через model_info, model_edit_preview и model_edit_apply "
     "(part_params и part_params_set для размеров закрытых файлов). "
+    "Деталь по месту в открытой сборке: kompas_selection, assembly_part_preview, assembly_part_add. "
     "Не создавай файлов в рабочей папке и не запускай команды: всё нужное есть в инструментах MKGA."
 )
 
