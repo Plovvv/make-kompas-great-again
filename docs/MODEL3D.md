@@ -177,7 +177,9 @@ with Part.new(kompas) as part:                      # новый скрытый 
 проверяется ещё и по габариту. Ребро жёсткости (`rib` рецепта) строится симметричным выдавливанием `middle`: у `IRib` нет толщины (проверено v25, 23.12.2026).
 Листовое тело (`sheet`): `ISheetMetalContainer` не возвращает ни один интерфейс, он берётся QueryInterface от `TopPart`
 (`com_iface.get(top, "ISheetMetalContainer", "SheetMetalBodies")`), `Add()`, `Sketch`, `Thickness`, `Radius`; объём равен
-площади на толщину (9600 мм³ для 80×60×2). Радиус 0 в живом тесте `test_sheet_body`. Сгибы, фланцы и развёртка не проверены.
+площади на толщину (9600 мм³ для 80×60×2). Радиус 0 в живом тесте `test_sheet_body`. Отгиб по ребру (`sheet_bend`): `SheetMetalBends.Add()`, `BendObject` = ребро листа, `Angle`, `Length` (прямая часть),
+`Radius`, `InternalRadius`, `Direction` (True: +Z листа на XOY); прирост объёма ширина × (t·L + угол·((r+t)²−r²)/2),
+пример 3153,98 мм³ (проба 23.12.2026). `SheetMetalSketchBends` (сгиб по эскизу) падает серверной ошибкой COM, развёртка не пробовалась.
 На v24 не проверено.
 
 ## Чего ещё нет (и не проверялось)

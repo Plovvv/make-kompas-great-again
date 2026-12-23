@@ -60,6 +60,7 @@ _NAME_PREFIXES = {
     "line": "Отрезок",
     "arc": "Дуга",
     "sheet": "Листовое тело",
+    "sheetbend": "Отгиб",
     "fillet": "Скругление",
     "chamfer": "Фаска",
     "polyline": "Ломаная",
@@ -1082,6 +1083,7 @@ class FakePart7:
         self.FeaturePatterns = FakeAdd("pattern", self, record=self.created, tree=True)
         self.Shells = FakeAdd("shell", self, record=self.created, tree=True)
         self.SheetMetalBodies = FakeAdd("sheet", self, record=self.created, tree=True)
+        self.SheetMetalBends = FakeAdd("sheetbend", self, record=self.created, tree=True)
         self.Lofts = FakeAdd("loft", self, record=self.created, tree=True)
 
     # --- имена и дерево построения ------------------------------------------------------------------
@@ -1125,6 +1127,8 @@ class FakePart7:
             return None if bbox is None else FakeBody(bbox)
         if (iface, member) == ("ISheetMetalContainer", "SheetMetalBodies"):
             return self.SheetMetalBodies
+        if (iface, member) == ("ISheetMetalContainer", "SheetMetalBends"):
+            return self.SheetMetalBends
         if (iface, member) == ("IAuxiliaryGeomContainer", "Planes3D"):
             return self.Planes3D
         if (iface, member) == ("IAuxiliaryGeomContainer", "Spirals3D"):
@@ -1237,6 +1241,21 @@ class FakePart7:
                 low, high = sorted(axes[2][1] * (v + _sketch_plane(sketch)[1]) for v in (0.0, float(item.Thickness)))
                 volume += sketch.area_mm2 * (high - low)
                 bbox = _union(bbox, self._extrusion_bbox(sketch, axes, low, high))
+            elif item.kind == "sheetbend" and bbox is not None:     # отгиб по ребру (формула проверена на v25)
+                sheet = next((i for i in self.model_items if i.kind == "sheet"), None)
+                edge = getattr(getattr(item, "BendObject", None), "edge", None)
+                if sheet is None or edge is None:
+                    continue
+                t, r, ln = float(sheet.Thickness), float(item.Radius), float(item.Length)
+                volume += edge.length * (t * ln + math.radians(float(item.Angle)) * ((r + t) ** 2 - r ** 2) / 2)
+                reach = r + t + ln
+                lo, hi = (list(bbox[:3]), list(bbox[3:]))
+                hi[0] = max(hi[0], max(edge.start[0], edge.end[0]) + r + t)
+                if item.Direction:
+                    hi[2] = max(hi[2], bbox[5] + reach)
+                else:
+                    lo[2] = min(lo[2], bbox[2] - reach)
+                bbox = (*lo, *hi)
             elif item.kind == "rotated":
                 profile = item.Profile
                 if not isinstance(profile, FakeSketch) or profile.bbox_2d() is None:

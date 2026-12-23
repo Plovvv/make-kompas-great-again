@@ -133,7 +133,33 @@ class FeatureOps:
             built = body.Update()
         _check_built(body, "листовое тело", built)
         self._additive += 1
+        self.sheet_thickness = float(thickness)
         return body
+
+    def sheet_flange(self, edge, angle: float, length: float, radius: float, *, up: bool = True):
+        """Отгиб листа по прямому ребру `edge` (mkga.core.edges.Edge): угол, прямая часть `length`, радиус.
+
+        Живой v25 (23.12.2026): `SheetMetalBends.Add()`, `BendObject` = ребро, `Direction` True это отгиб в сторону
+        +Z листа на XOY. Объём прироста: ширина × (толщина × length + угол × ((r+t)² − r²) / 2).
+        """
+        if edge.kind != "line":
+            _fail("отгиб строится по прямому ребру")
+        if not 0 < angle <= 180 or length <= 0 or radius < 0:
+            _fail("отгиб: угол от 0 до 180, длина больше нуля, радиус не меньше нуля")
+        before = self.volume_mm3
+        with com_errors("отгиб листа"):
+            bend = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalBends").Add()
+            bend.BendObject = edge.raw
+            bend.Angle = float(angle)
+            bend.Length = float(length)
+            bend.Radius = float(radius)
+            bend.InternalRadius = True
+            bend.Direction = bool(up)
+            built = bend.Update()
+        _check_built(bend, "отгиб листа", built)
+        if self.volume_mm3 <= before * (1 + 1e-9):
+            _fail("КОМПАС не построил отгиб (ребро не принадлежит листовому телу?)")
+        return bend
 
     # --- оболочка ---------------------------------------------------------------------------------------
     def shell(self, thickness: float, open_faces: Sequence):

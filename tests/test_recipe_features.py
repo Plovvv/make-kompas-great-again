@@ -492,6 +492,16 @@ class BuildTests(RecipeCase):
         self.assert_error([sk, {"op": "extrude", "sketch": "s", "depth": 5},
                            {"op": "sheet", "sketch": "s", "thickness": 2}], "первой")
 
+    def test_sheet_bend(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        bend = {"op": "sheet_bend", "edges": {"kind": "line", "at": {"x": 40}, "max": "z"}, "angle": 90, "length": 20,
+                "radius": 3}
+        flat = 80 * 60 * 2
+        self.build_ok([sk, sheet, bend], flat + 60 * (2 * 20 + PI / 2 * (25 - 9) / 2))
+        self.assert_error([sk, sheet, dict(bend, angle=200)], "angle")
+        self.assert_error([bend], "не из чего")
+
 
 if __name__ == "__main__":
     unittest.main()

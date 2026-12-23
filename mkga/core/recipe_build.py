@@ -180,6 +180,20 @@ def _op_sheet(part: Part, op: Mapping, sketches, _features) -> Any:
     return part.sheet_body(sketches[op["sketch"]], op["thickness"], op["radius"])
 
 
+def _op_sheet_bend(part: Part, op: Mapping, _sketches, _features) -> Any:
+    """Отгиб листа по ребру, выбранному селектором; радиус по умолчанию равен толщине листа."""
+    try:
+        found = select_edges(part.edges(), op["edges"])
+    except EdgeSelectError as exc:
+        raise RecipeError(fix_hint(str(exc), "edge_selection")) from exc
+    if len(found) != 1:
+        raise RecipeError(f"отгиб: селектор нашёл рёбер {len(found)}, нужно ровно одно (уточните max/min/at/parallel)")
+    radius = op["radius"] if op["radius"] is not None else getattr(part, "sheet_thickness", None)
+    if radius is None:
+        raise RecipeError("отгиб: нет листового тела (сначала операция sheet)")
+    return part.sheet_flange(found[0], op["angle"], op["length"], radius, up=op["direction"] == "up")
+
+
 def _op_rib(part: Part, op: Mapping, _sketches, _features) -> Any:
     """Ребро жёсткости: замкнутый контур на плоскости, выдавленный симметрично на толщину ребра.
 
@@ -257,6 +271,7 @@ def _op_loft(part: Part, op: Mapping, sketches, _features) -> Any:
 
 _FEATURE_OPERATIONS = {
     "sheet": _op_sheet,
+    "sheet_bend": _op_sheet_bend,
     "rib": _op_rib,
     "hole": _op_hole,
     "pattern_circular": _op_pattern_circular,

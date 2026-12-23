@@ -81,6 +81,7 @@ _OP_ORDER = {
     "chamfer": ("op", "edges", "distance", "distance2"),
     "spring": ("op", "diameter", "wire", "pitch", "turns", "hand"),
     "sheet": ("op", "id", "sketch", "thickness", "radius"),
+    "sheet_bend": ("op", "id", "edges", "angle", "length", "radius", "direction"),
     "rib": ("op", "id", "plane", "offset", "thickness", "points"),
     "hole": ("op", "id", "plane", "offset", "diameter", "at", "circle", "grid", "depth", "direction",
              "counterbore", "countersink", "thread"),
@@ -1087,7 +1088,7 @@ def _canonical_op(op: Any, index: int) -> dict[str, Any]:
                         ("counterbore", ("diameter", "depth")), ("countersink", ("diameter",))):
         if kind == "hole" and name in ordered:
             ordered[name] = _ordered(ordered[name], order, f"{where} ({kind}): {name}")
-    if kind in ("fillet", "chamfer"):
+    if kind in ("fillet", "chamfer", "sheet_bend"):
         ordered["edges"] = _ordered(ordered["edges"], SELECTOR_KEYS, f"{where} ({kind}): edges")
     return ordered
 
