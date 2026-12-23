@@ -12,6 +12,7 @@ import time
 import tkinter as tk
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 MOD_DIR = Path(__file__).resolve().parent.parent / "mods" / "agent"
@@ -43,6 +44,8 @@ def _config(base: Path) -> Config:
 class _FakeMenu:
     """Ловит пункты меню, чтобы проверить содержимое без настоящего всплывающего окна."""
 
+    theme = SimpleNamespace(px=int)
+
     def __init__(self, *args, **kwargs):
         self.labels: list[str] = []
         self.commands: list = []
@@ -58,10 +61,10 @@ class _FakeMenu:
         self.labels.append(str(kwargs.get("label") or ""))
         self.commands.append(None)
 
-    def tk_popup(self, *args):
-        pass
+    def submenu(self):
+        return self
 
-    def grab_release(self):
+    def popup(self, *args, **kwargs):
         pass
 
 
@@ -135,7 +138,7 @@ class AgentSelectionTests(unittest.TestCase):
     def test_plus_menu_has_append_selection(self) -> None:
         window = self.window
         menu = _FakeMenu()
-        with mock.patch.object(tk, "Menu", lambda *a, **k: menu):
+        with mock.patch("mkga_agent.ui.PopupMenu", lambda *a, **k: menu):
             window._show_plus_menu()
         self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде",
                                        "Новая папка знаний…", "Знания",
