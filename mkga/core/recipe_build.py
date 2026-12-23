@@ -34,7 +34,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from . import gear, inspect3d
+from . import gear, inspect3d, variables
 from .edges import EdgeSelectError, select_edges
 from .expr import RecipeError
 from .model3d import ModelError, Part
@@ -56,6 +56,8 @@ class BuildResult:
     volume_mm3: float
     bbox_mm: tuple[float, ...] | None
     tree: list[dict]
+    variables: tuple[str, ...] = ()        # параметры, ставшие внешними переменными детали (A33)
+    linked: tuple[str, ...] = ()           # что связано с переменными: «операция N: depth = L»
 
     def close(self) -> None:
         """Закрыть созданный документ без сохранения (повторный вызов безопасен)."""
@@ -78,7 +80,8 @@ def build(recipe: dict, kompas) -> BuildResult:
     data = evaluate(recipe)        # проверка и вычисление всех полей ДО КОМПАСа
     part = Part.new(kompas)
     try:
-        _execute(part, data)
+        made = _execute(part, data)
+        variables, linked = _expose_variables(part, recipe, data, made)
         volume = _measure_volume(part)
         bbox = _measure_bounds(part)
         _check_expect(data.get("expect"), volume, bbox,
@@ -87,7 +90,7 @@ def build(recipe: dict, kompas) -> BuildResult:
     except BaseException:
         _close_quietly(part)       # созданный нами документ не оставляем открытым ни при какой ошибке
         raise
-    return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree)
+    return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree, variables=variables, linked=linked)
 
 
 # --- операции рецепта ---------------------------------------------------------------------------------
@@ -104,6 +107,8 @@ def _execute(part: Part, data: Mapping) -> dict[str, list]:
                 made = _OPERATIONS[op["op"]](part, op, sketches)
             if op["op"] != "sketch" and "id" in op:
                 features[op["id"]] = made if isinstance(made, list) else [made]
+            if op["op"] in ("extrude", "cut_extrude"):
+                features.setdefault(_BY_INDEX, {})[index] = made
         except Exception as exc:            # отказ КОМПАСа или ошибка фигуры — всё с номером операции
             raise RecipeError(f"операция {index} ({op['op']}): {_text_of(exc)}") from exc
     if "props" in data:
@@ -112,6 +117,51 @@ def _execute(part: Part, data: Mapping) -> dict[str, list]:
         except Exception as exc:
             raise RecipeError(f"props: {_text_of(exc)}") from exc
     return features
+
+
+#: Ключ в словаре результатов `_execute`: выдавливания по номеру операции (для связи с переменными, A33).
+_BY_INDEX = "\0by_index"
+
+
+def _expose_variables(part: Part, recipe: Mapping, data: Mapping, made: Mapping) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Параметры из `variables` становятся внешними переменными детали; глубины выдавливаний связываются с ними.
+
+    Размер после связи проверяется: объём не должен измениться (иначе связь неверна, и мы это не скрываем).
+    """
+    names = tuple(data.get("variables", ()))
+    if not names:
+        return (), ()
+    values = data["params"]
+    created: dict[str, Any] = {}
+    for name in names:
+        try:
+            created[name] = variables.add_variable(part, name, values[name], "Параметр рецепта")
+        except Exception as exc:
+            raise RecipeError(f"переменная «{name}»: {_text_of(exc)}") from exc
+    linked: list[str] = []
+    before = _measure_volume(part)
+    for index, raw in enumerate(recipe["ops"], 1):
+        if raw.get("op") not in ("extrude", "cut_extrude") or raw.get("direction", "normal") != "normal" \
+                or "depth2" in raw:
+            continue
+        expression = variables.linkable_expression(raw.get("depth"), names, values)
+        feature = made.get(_BY_INDEX, {}).get(index)
+        if expression is None or feature is None:
+            continue
+        var = variables.depth_variable(feature)
+        if var is None:
+            continue                       # переменной глубины нет (сквозной вырез и т. п.): остаётся числом
+        try:
+            variables.link_expression(var, expression)
+        except Exception as exc:
+            raise RecipeError(f"операция {index} ({raw['op']}): связь depth с переменной: {_text_of(exc)}") from exc
+        linked.append(f"операция {index}: depth = {expression}")
+    if linked:
+        part.doc.RebuildDocument()
+        after = _measure_volume(part)
+        if abs(after - before) > 1e-6 * max(abs(before), 1.0):
+            raise RecipeError(f"после связи размеров с переменными объём изменился: {before:.4f} → {after:.4f} мм³")
+    return names, tuple(linked)
 
 
 def _op_sketch(part: Part, op: Mapping, sketches: dict[str, Any]) -> None:
