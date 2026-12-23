@@ -163,7 +163,19 @@
       },
       {
         "id": "angles",
-        "name": "Уголки"
+        "name": "Уголки: профиль L"
+      },
+      {
+        "id": "angles-bracket",
+        "name": "Уголки крепёжные (лист)"
+      },
+      {
+        "id": "angles-cast",
+        "name": "Уголки литые и кубы"
+      },
+      {
+        "id": "angles-inner",
+        "name": "Уголки внутренние"
       },
       {
         "id": "rollers",

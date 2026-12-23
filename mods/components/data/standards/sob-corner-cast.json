@@ -1,6 +1,6 @@
 {
   "category": "profiles",
-  "subcategory": "angles",
+  "subcategory": "angles-cast",
   "aliases": [],
   "kind_name": "Соединитель угловой",
   "full_name": "Угловой алюминиевый соединитель профиля",
@@ -10,7 +10,7 @@
   "id": "sob-corner-cast",
   "number": "СОБЕРИЗАВОД",
   "vendor": "СОБЕРИЗАВОД",
-  "tree_name": "Уголок литой · СОБЕРИЗАВОД",
+  "tree_name": "Уголок литой 20-60 · СОБЕРИЗАВОД",
   "material": {
     "name": "Алюминий литейный",
     "density": 2.7
