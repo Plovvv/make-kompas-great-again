@@ -105,6 +105,36 @@ class SketchWindowTests(unittest.TestCase):
         self.assertIn("Вид: тест.", got["text"])
         self.assertLess(png.decode(got["data"]).width, 300)
 
+    def test_small_snapshot_window_shows_all_tools_and_buttons(self):
+        """Живой v25 (23.12.2026): снимок 284x302 давал окно 174x301, кнопки были обрезаны."""
+        import sys
+        import tkinter as tk
+        sys.path.insert(0, "mods/agent")
+        from mkga_agent.sketch_ui import open_sketch
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("нет дисплея")
+        self.addCleanup(root.destroy)
+        win = open_sketch(root, base_png(284, 302), "")
+        win.update()
+        self.assertGreater(win.scale, 1.0)                       # маленькая картинка увеличена
+        self.assertGreaterEqual(win.winfo_width(), win.theme.px(660) - 2)
+        for widget in (win.ok_btn, win.undo_btn, *win.tool_buttons.values()):
+            self.assertTrue(widget.winfo_ismapped())
+            right = widget.winfo_rootx() + widget.winfo_width()
+            bottom = widget.winfo_rooty() + widget.winfo_height()
+            self.assertLessEqual(right, win.winfo_rootx() + win.winfo_width())
+            self.assertLessEqual(bottom, win.winfo_rooty() + win.winfo_height())
+
+        class Ev:
+            def __init__(self, x, y):
+                self.x, self.y = x, y
+        win.tool.set("line")
+        win._press(Ev(0, 0)); win._drag(Ev(win._photo.width() - 1, 0)); win._release(Ev(win._photo.width() - 1, 0))
+        x2 = win.sketch.shapes[0].points[1][0]
+        self.assertAlmostEqual(x2, 283, delta=1.5)               # экранные координаты пересчитаны в пиксели снимка
+
 
 if __name__ == "__main__":
     unittest.main()

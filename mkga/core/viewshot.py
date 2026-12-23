@@ -26,7 +26,7 @@ class ViewShot:
     orientation: str = ""                # название ориентации вида, если КОМПАС её отдал
 
 
-def snapshot_active(kompas, dpi: int = 110) -> ViewShot:
+def snapshot_active(kompas, dpi: int = 170) -> ViewShot:
     """PNG текущего вида активного 3D-документа. KompasError, если документа нет или КОМПАС отказал."""
     doc = kompas.active_document
     if doc is None:
