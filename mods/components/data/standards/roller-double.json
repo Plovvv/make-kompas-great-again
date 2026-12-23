@@ -1,0 +1,93 @@
+{
+  "id": "roller-double",
+  "category": "profiles",
+  "subcategory": "rollers",
+  "number": "(двойной, V-паз)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Ролик V-образный двойной",
+  "aliases": [],
+  "kind_name": "Ролик двойной",
+  "full_name": "Ролик V-образный двойной для профиля",
+  "section": "other",
+  "shape": "roller_double",
+  "variants": {
+    "label": "Материал",
+    "values": [
+      {
+        "name": "пластик",
+        "color": "#E3E3E0",
+        "specularity": 0.25,
+        "shininess": 0.3,
+        "material": {
+          "name": "Пластик (нейлон)",
+          "density": 1.14
+        }
+      },
+      {
+        "name": "усиленный пластик",
+        "color": "#2A2B2E",
+        "specularity": 0.25,
+        "shininess": 0.3,
+        "material": {
+          "name": "Пластик усиленный (POM)",
+          "density": 1.41
+        }
+      },
+      {
+        "name": "алюминий",
+        "color": "#C4C7CB",
+        "specularity": 0.6,
+        "shininess": 0.6,
+        "material": {
+          "name": "Алюминиевый сплав",
+          "density": 2.7
+        }
+      },
+      {
+        "name": "сталь",
+        "color": "#A9AEB3",
+        "specularity": 0.7,
+        "shininess": 0.6,
+        "material": {
+          "name": "Сталь",
+          "density": 7.85
+        }
+      }
+    ]
+  },
+  "material": {
+    "name": "Пластик (нейлон)",
+    "density": 1.14
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), раздел «Ролики для V-паза»: товары A102, A175, A176. Размеры по чертежам PDF.",
+  "verified": false,
+  "notes": "Одно тело вращения: два гребня с фасками, посадки под подшипники с двух сторон и перемычка; подшипники не моделируются. Материал выбирается вариантом; размеры по типоразмерам соответствуют товару A102 (алюминий), A175 (усиленный пластик), A176 (нержавеющая сталь).",
+  "sizes": {
+    "Ø24, посадка 15,6 (A102)": {
+      "D": 24,
+      "W": 10.3,
+      "c": 2.6,
+      "db": 15.6,
+      "dw": 13.6,
+      "t": 1.1
+    },
+    "Ø24, посадка 16 (A175)": {
+      "D": 24,
+      "W": 10.3,
+      "c": 2.6,
+      "db": 16,
+      "dw": 14,
+      "t": 1.1
+    },
+    "Ø24, посадка 16, фаска 2 (A176)": {
+      "D": 24,
+      "W": 10.2,
+      "c": 2,
+      "db": 16,
+      "dw": 14,
+      "t": 0.8
+    }
+  }
+}

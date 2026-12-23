@@ -19,7 +19,7 @@ from mkga_components.builder import BuildError, Request, create_part, plan  # no
 from mkga_components.catalog import load_catalog, render_template, validate  # noqa: E402
 
 DATA = MOD / "data"
-PROFILES = ("profile-15", "profile-20", "profile-20v", "profile-30", "profile-40", "profile-45", "profile-50")
+PROFILES = ("profile-15", "profile-20", "profile-20v", "profile-30", "profile-40", "profile-45", "profile-50", "profile-60")
 BASE = dict(p=20, nx=1, ny=1, rc=1.5, ow=7.4, od=0.6, sw=6.14, lip=2.0, cw=10.4, d1=3.8, bw=6.0, D=6.0, r1=1.0,
             r2=2.0, gw=1.0, gh=0.3, core_d=5.0, lobe_r=0.88, lobe_d=2.82, ch_off=2.4, ch_w=3.0, ch_h=3.0, ch_r=1.5)
 

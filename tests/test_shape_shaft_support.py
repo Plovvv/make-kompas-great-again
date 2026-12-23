@@ -67,23 +67,6 @@ def make_ctx(tmp: Path):
     return ctx, kompas
 
 
-# --- независимый объём: сумма призм и цилиндров ---------------------------------------------------------
-def independent_volume(shape_id: str, dims) -> float:
-    if shape_id == "shaft_support_sk":
-        base = dims["W"] * dims["G"] * dims["L"]
-        body = dims["P"] * (dims["F"] - dims["G"]) * dims["L"]
-        shaft = math.pi * (dims["D"] / 2.0) ** 2 * dims["L"]
-        mounts = 2.0 * math.pi * (dims["S"] / 2.0) ** 2 * dims["G"]
-        return base + body - shaft - mounts
-    if shape_id == "shaft_support_shf":
-        flange = dims["W"] * dims["F"] * dims["T"]
-        hub = math.pi * (dims["G"] / 2.0) ** 2 * (dims["L"] - dims["T"])
-        shaft = math.pi * (dims["D"] / 2.0) ** 2 * dims["L"]
-        mounts = 2.0 * math.pi * (dims["S"] / 2.0) ** 2 * dims["T"]
-        return flange + hub - shaft - mounts
-    raise KeyError(shape_id)
-
-
 class ShaftSupportCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -137,8 +120,8 @@ class ShaftSupportCatalogTests(unittest.TestCase):
     def test_shapes_declare_the_contract_properties(self):
         from mkga_components.shapes import SHAPES
         expected = {
-            "shaft_support_sk": ("D", "h", "W", "L", "F", "G", "P", "B", "S"),
-            "shaft_support_shf": ("D", "W", "L", "T", "F", "G", "B", "S"),
+            "shaft_support_sk": ("D", "h", "W", "L", "F", "G", "P", "B", "S", "M"),
+            "shaft_support_shf": ("D", "W", "L", "T", "F", "G", "B", "S", "M"),
         }
         for shape_id, required in expected.items():
             shape = SHAPES[shape_id]
@@ -154,19 +137,48 @@ class ShaftSupportCatalogTests(unittest.TestCase):
                     std.shape_obj.check(std.dims(size), None)
                     self.assertGreater(std.volume(size, None), 0.0)
 
-    def test_volume_matches_an_independent_sum_of_solids(self):
-        for std_id, size in (("shaft-support-sk", "SK8"), ("shaft-support-sk", "SK40"),
-                             ("shaft-support-shf", "SHF10"), ("shaft-support-shf", "SHF40")):
+    def test_volume_matches_the_recorded_operations(self):
+        """Формула сверяется с тем, что форма реально строит (CSG по записи операций, Монте-Карло)."""
+        from tests.csg_eval import record
+        for std_id in STANDARD_IDS:
             std = self.catalog.standards[std_id]
-            dims = std.dims(size)
-            got = std.shape_obj.volume(dims, None)
-            with self.subTest(standard=std_id, size=size):
-                self.assertGreater(got, 0.0)
-                self.assertAlmostEqual(got, independent_volume(std.shape, dims), places=9)
+            for size in (std.size_labels[0], std.size_labels[-1]):
+                dims = std.dims(size)
+                with self.subTest(standard=std_id, size=size):
+                    got = record(std.shape_obj, dims).volume(200_000)
+                    self.assertAlmostEqual(got / std.volume(size, None), 1.0, delta=0.015)
+
+    def test_clamp_slit_reaches_the_bore_and_the_screw_crosses_it(self):
+        from tests.csg_eval import record
+        sk = self.catalog.standards["shaft-support-sk"]
+        body = record(sk.shape_obj, sk.dims("SK12"))             # D 12, h 23, F 37,5, P 20, L 14
+        screw = (23.0 + 6.0 + 37.5) / 2.0
+        for z in (29.5, screw, 37.0):
+            self.assertFalse(body.inside(0.0, -2.0, z), z)       # прорезь сквозная от отверстия до верха
+        self.assertFalse(body.inside(9.0, -7.0, screw + 3.0))    # гнездо под головку (радиус 3,75)
+        self.assertTrue(body.inside(-9.0, -7.0, screw + 3.0))    # с другой стороны гнезда нет
+        self.assertFalse(body.inside(-5.0, -7.0, screw))         # отверстие под резьбу
+        self.assertFalse(body.inside(3.0, -7.0, screw))          # проходное отверстие
+        self.assertTrue(body.inside(3.0, -7.0, screw + 3.0))
+        shf = self.catalog.standards["shaft-support-shf"]
+        body = record(shf.shape_obj, shf.dims("SHF20"))          # D 20, G 34, F 37, B 48, L 20
+        self.assertFalse(body.inside(0.0, -10.0, 19.0))          # прорезь
+        self.assertTrue(body.inside(4.0, -10.0, 19.0))           # прилив зажима выше ступицы
+        self.assertFalse(body.inside(11.0, -10.0, 12.0))         # площадка под головку справа
+        self.assertTrue(body.inside(-11.0, -10.0, 12.0))         # слева ступица целая
+        self.assertFalse(body.inside(3.0, -10.0, 15.0))          # отверстие зажимного винта
+        self.assertTrue(body.inside(26.0, -4.0, 6.0))            # крыло ромбовидного фланца
+        self.assertFalse(body.inside(26.0, -4.0, 12.0))
+
+    def test_clamp_screw_must_be_a_known_size(self):
+        from mkga_components.shapes import ShapeError
+        std = self.catalog.standards["shaft-support-sk"]
+        with self.assertRaises(ShapeError):
+            std.shape_obj.check(dict(std.dims("SK12"), M=7.0), None)
 
     def test_check_rejects_impossible_sizes_with_russian_text(self):
         from mkga_components.shapes import SHAPES, ShapeError
-        sk = dict(D=8, h=20, E=21, W=42, L=14, F=32.8, G=6, P=18, B=32, S=5.5)
+        sk = dict(D=8, h=20, E=21, W=42, L=14, F=32.8, G=6, P=18, B=32, S=5.5, M=4)
         SHAPES["shaft_support_sk"].check(sk, None)
         bad_sk = [dict(sk, D=18),                      # отверстие шире корпуса
                   dict(sk, h=9),                       # отверстие заходит в основание
@@ -179,14 +191,15 @@ class ShaftSupportCatalogTests(unittest.TestCase):
             with self.subTest(shape="sk", dims=dims), self.assertRaises(ShapeError) as ctx:
                 SHAPES["shaft_support_sk"].check(dims, None)
             self.assertRegex(str(ctx.exception), "[А-Яа-я]")
-        shf = dict(D=10, W=43, L=10, T=5, F=24, G=20, B=32, S=5.5)
+        shf = dict(D=10, W=43, L=10, T=5, F=24, G=20, B=32, S=5.5, M=4)
         SHAPES["shaft_support_shf"].check(shf, None)
         bad_shf = [dict(shf, D=20),                    # отверстие не меньше ступицы
                    dict(shf, G=30),                    # ступица больше фланца
                    dict(shf, T=10),                    # фланец по всей длине
                    dict(shf, B=38),                    # отверстия за шириной фланца
                    dict(shf, B=24),                    # отверстия заходят в ступицу
-                   dict(shf, S=24),                    # отверстия выше фланца
+                   dict(shf, S=14),                    # отверстия выше площадки под головку
+                   dict(shf, F=20),                    # нет прилива над ступицей
                    {k: v for k, v in shf.items() if k != "T"}]
         for dims in bad_shf:
             with self.subTest(shape="shf", dims=dims), self.assertRaises(ShapeError) as ctx:

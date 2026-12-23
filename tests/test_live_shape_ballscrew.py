@@ -86,7 +86,7 @@ class LiveBallscrewTests(unittest.TestCase):
 
     def test_screw_supports_build_with_the_exact_volume(self):
         cases = (("tbi-bk-support-unit", "BK10"), ("tbi-bk-support-unit", "BK40"),
-                 ("thk-bf-support-unit", "BF12"), ("thk-bf-support-unit", "BF40"))
+                 ("tbi-bf-support-unit", "BF12"), ("tbi-bf-support-unit", "BF40"))
         results = []
         for std_id, size in cases:
             std = self.catalog.standards[std_id]
@@ -96,7 +96,8 @@ class LiveBallscrewTests(unittest.TestCase):
                 names = std.names(size, None)
                 self.assertEqual(r.path.name, f"{names.file_stem}.m3d")
                 self.assertEqual(r.title, names.title)
-                self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
+                # масса КОМПАС неточна на скрещивающихся отверстиях, допуск берётся у формы
+                self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * std.shape_obj.volume_tol)
         self.check_saved(results[0])
 
 

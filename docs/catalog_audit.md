@@ -23,9 +23,9 @@
 | `din-6923` | nut_hex_flange | DIN 6923 · Гайка |  | fasten.it/Norms/Norm/DIN_6923 | fc1968b | нет | оставить |  |
 | `din-439` | nut_hex | DIN 439 · Гайка |  | boltport.com/standards/din-439 | cd64ec4 | нет | оставить |  |
 | `din-934` | nut_hex | DIN 934 · Гайка |  | boltport.com/standards/din-934 | 0cd3130 | нет | оставить |  |
-| `din-1587` | nut_nyloc | DIN 1587 · Гайка |  | boltport.com/standards/din-1587 | 9f34dd0 | нет | оставить |  |
+| `din-1587` | nut_cap | DIN 1587 · Гайка |  | boltport.com/standards/din-1587 | 9f34dd0 | нет | форма исправлена | Купол и глухое отверстие вместо цилиндра (размеры купола условные). |
 | `din-985` | nut_nyloc | DIN 985 · Гайка |  | boltport.com/standards/din-985 | cd64ec4 | нет | оставить |  |
-| `din-986` | nut_nyloc | DIN 986 · Гайка |  | boltport.com/standards/din-986 | 9f34dd0 | нет | оставить |  |
+| `din-986` | nut_cap | DIN 986 · Гайка |  | boltport.com/standards/din-986 | 9f34dd0 | нет | форма исправлена | Купол и глухое отверстие вместо цилиндра (размеры купола условные). |
 | `din-557` | nut_square | DIN 557 · Гайка |  | boltport.com/standards/din-557 | 9f34dd0 | нет | оставить |  |
 | `din-315` | wing_nut | DIN 315 · Гайка |  | fasten.it/Norms/Norm/DIN_315 | fc1968b | нет | оставить |  |
 
@@ -187,8 +187,8 @@
 | id | форма | в дереве | производитель | источник | добавлено | verified | решение | замечание |
 |---|---|---|---|---|---|---|---|---|
 | `bearing-iso15` | bearing_ball | Подшипник шариковый ISO 15 |  | [ссылка](https://www.igus.co.uk/ball-bearings/wiki/ball-bearing-dimension-table) | fa1f404 | нет | переименовано |  |
-| `maedler-kfl` | bearing_kfl | Подшипник фланцевый KFL | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_473_EN.pdf) | 3617ed0 | нет | форма исправлена | круглые уши (PR 47) |
-| `maedler-kp` | bearing_kp | Подшипник на лапах KP | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_472_EN.pdf) | d2d06d5 | нет | форма исправлена | верх корпуса дугой вместо 24 хорд |
+| `maedler-kfl` | bearing_kfl | Подшипник фланцевый KFL | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_473_EN.pdf) | 3617ed0 | нет | форма исправлена | круглые уши (PR 47); видимая вставка: уплотнение, кольцо, стопорные отверстия (размеры условные, в КОМПАС не проверено) |
+| `maedler-kp` | bearing_kp | Подшипник на лапах KP | Mädler | [ссылка](https://smarthost.maedler.de/datenblaetter/K43_472_EN.pdf) | d2d06d5 | нет | форма исправлена | верх корпуса дугой вместо 24 хорд; видимая вставка: уплотнение, кольцо, стопорные отверстия (размеры условные, в КОМПАС не проверено) |
 | `elesa-gn2243-coupling-jaw` | coupling_oldham | Муфта кулачковая · GN 2243 | Elesa-Ganter | [ссылка](https://www.elesa-ganter.com/siteassets/PDF/RU/GN%202243.pdf) | fa1f404 | нет | переименовано |  |
 | `elesa-gn2264-coupling-rigid` | coupling_rigid | Муфта жёсткая · GN 2264 | Elesa-Ganter | [ссылка](https://www.elesa-ganter.com/siteassets/PDF/RU/GN%202264.pdf) | fa1f404 | нет | переименовано |  |
 | `ktr-rotex-gs-jaw` | coupling_jaw | Муфта кулачковая · ROTEX GS | KTR | [ссылка](https://www.morskatedrivetechnology.com/wp-content/uploads/sites/3/2024/08/ROTEX-GS_specs.pdf#page=2) | 1717feb | нет | переименовано |  |
@@ -204,11 +204,11 @@
 | `samick-lm-bushing` | linear_bushing | Линейный подшипник LM | SAMICK | [ссылка](https://aimsindustrial.com.au/cdn/shop/files/Samick-Closed-Linear-Bushing-LM-Asian-Standard-Catalogue-Cover-and-Pages-62-63.pdf) | fa1f404 | нет | переименовано |  |
 | `samick-lmf-flange` | linear_bushing_flange | Фланцевый LMF (линейный) | SAMICK | [ссылка](https://slsbearings.com/uploads/pdf/Samick_Linear%20Bushing.pdf) | fa1f404 | нет | переименовано |  |
 | `samick-sf-shaft` | shaft_round | Вал линейный SF · SAMICK | SAMICK | [ссылка](https://slsbearings.com/uploads/pdf/Samick_Linear%20Bushing.pdf) | fa1f404 | нет | переименовано |  |
-| `hiwin-din69051-ballscrew-nut` | ballscrew_nut | Гайка ШВП DIN 69051 · HIWIN | HIWIN | [ссылка](https://mmintercom.com/upload/catalog/product/3696/hiwin%20-%20ballscrews%20and%20accessories.pdf) | fa1f404 | нет | переименовано |  |
-| `hiwin-fsi-ballscrew-nut` | ballscrew_nut | Гайка ШВП FSI · HIWIN | HIWIN | [ссылка](https://mmintercom.com/upload/catalog/product/3696/hiwin%20-%20ballscrews%20and%20accessories.pdf) | fa1f404 | нет | переименовано |  |
+| `hiwin-din69051-ballscrew-nut` | ballscrew_nut | Гайка ШВП DIN 69051 · HIWIN | HIWIN | [ссылка](https://mmintercom.com/upload/catalog/product/3696/hiwin%20-%20ballscrews%20and%20accessories.pdf) | fa1f404 | нет | форма исправлена | добавлены крепёжные отверстия фланца по чертежу HIWIN |
+| `hiwin-fsi-ballscrew-nut` | ballscrew_nut | Гайка ШВП FSI · HIWIN | HIWIN | [ссылка](https://mmintercom.com/upload/catalog/product/3696/hiwin%20-%20ballscrews%20and%20accessories.pdf) | fa1f404 | нет | форма исправлена | добавлены крепёжные отверстия фланца по чертежу HIWIN |
 | `lead-nut-t8-flange` | lead_nut_flange | Гайка ходовая Tr8x8 фланцевая |  | [ссылка](https://handsontec.com/dataspecs/linear%20motion/T8-Copper-Nut.pdf) | fa1f404 | нет | переименовано |  |
-| `shaft-support-shf` | shaft_support_shf | Опора вала фланцевая SHF |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SHF_supports_technical_specification.pdf) | fa1f404 | нет | переименовано |  |
-| `shaft-support-sk` | shaft_support_sk | Опора вала на лапах SK |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SK_supports_technical_specification.pdf) | fa1f404 | нет | переименовано |  |
+| `shaft-support-shf` | shaft_support_shf | Опора вала фланцевая SHF |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SHF_supports_technical_specification.pdf) | fa1f404 | нет | форма исправлена | прорезь зажима, отверстия под зажимной винт и ромбовидный фланец по чертежу; размеры прорези и гнезда условные |
+| `shaft-support-sk` | shaft_support_sk | Опора вала на лапах SK |  | [ссылка](https://cdn.shopify.com/s/files/1/0509/9690/4105/files/SK_supports_technical_specification.pdf) | fa1f404 | нет | форма исправлена | прорезь зажима и отверстия под зажимной винт с гнездом по чертежу; размеры прорези и гнезда условные |
 | `tbi-bk-support-unit` | screw_support_bk | Опора ШВП BK (фикс.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011175_-_TBI_Support_Unit_BK_Series.pdf) | fa1f404 | нет | форма исправлена | перерисована по чертежу TBI |
 | `tbi-bf-support-unit` | screw_support_bf | Опора ШВП BF (плав.) | TBI | [ссылка](https://anaheimautomation.com/media/anaheim/files/manuals/linearcomponents/L011178_-_TBI_Support_Unit_BF_Series.pdf) | fa1f404 | нет | форма исправлена | перерисована по чертежу TBI, таблица TBI |
 

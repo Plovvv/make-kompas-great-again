@@ -5,8 +5,11 @@
 Упрощения (подробно в notes таблиц):
 - гайка ШВП это тело вращения: цилиндр D длиной L со сквозным отверстием d и фланцем D1 толщиной T на торце.
   Отверстие принято по номинальному диаметру винта (условно, в таблицах дан диаметр по дну резьбы dk). Винтовая
-  канавка не моделируется. Крепёжные отверстия фланца не строятся, потому что в черновиках нет числа отверстий.
-  У исполнения DIN 69051 две лыски на фланце шириной B срезаются прямоугольниками на XOZ.
+  канавка и отверстие смазки не моделируются. У исполнения DIN 69051 две лыски на фланце шириной B срезаются
+  прямоугольниками на XOZ.
+- Крепёжные отверстия (необязательные ключи): n отверстий диаметром D3 на окружности D2; a1 это угол первого от
+  оси X эскиза (лыски стоят по X): отверстия под углами ±a1 и 180° ± a1, при n = 6 ещё под 90° и 270°. У FSI
+  цековки D4 глубиной L4 на свободном торце фланца.
 """
 
 from __future__ import annotations
@@ -38,6 +41,39 @@ def _flats(dims: Mapping[str, float]) -> bool:
     return "B" in dims and dims["B"] < dims["D1"]
 
 
+def _holes(dims: Mapping[str, float]) -> list[Point]:
+    """Центры крепёжных отверстий в эскизе на XOZ; пусто, если в таблице их нет."""
+    if "D2" not in dims:
+        return []
+    a1, r = dims["a1"], dims["D2"] / 2.0
+    angles = [a1, 180.0 - a1, 180.0 + a1, 360.0 - a1] + ([90.0, 270.0] if dims["n"] == 6 else [])
+    return [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in angles]
+
+
+def _check_holes(dims: Mapping[str, float]) -> None:
+    _need(dims, ("D2", "D3", "n", "a1"), "крепёжные отверстия гайки ШВП")
+    _positive(dims, ("D2", "D3", "n", "a1"))
+    if dims["n"] not in (4, 6):
+        raise ShapeError("отверстий фланца должно быть 4 или 6")
+    if ("D4" in dims) != ("L4" in dims):
+        raise ShapeError("цековка задаётся двумя размерами: D4 и L4")
+    big = dims["D3"]
+    if "D4" in dims:
+        _positive(dims, ("D4", "L4"))
+        big = dims["D4"]
+        if big <= dims["D3"] or dims["L4"] >= dims["T"]:
+            raise ShapeError("цековка D4 должна быть шире отверстия D3 и мельче фланца")
+    if (dims["D2"] - dims["D3"]) / 2.0 <= dims["D"] / 2.0:
+        raise ShapeError("отверстия фланца задевают корпус гайки")
+    if (dims["D2"] + big) / 2.0 >= dims["D1"] / 2.0:
+        raise ShapeError("отверстия выходят за край фланца")
+    points = _holes(dims)
+    if _flats(dims) and max(abs(x) for x, _ in points) + big / 2.0 >= dims["B"] / 2.0:
+        raise ShapeError("отверстия выходят за лыски фланца")
+    if min(math.dist(p, q) for i, p in enumerate(points) for q in points[i + 1:]) <= big:
+        raise ShapeError("отверстия фланца накладываются друг на друга")
+
+
 def _ballscrew_check(dims: Mapping[str, float], length: float | None) -> None:
     _need(dims, BALLSCREW_KEYS, "гайка ШВП")
     _positive(dims, BALLSCREW_KEYS)
@@ -51,6 +87,8 @@ def _ballscrew_check(dims: Mapping[str, float], length: float | None) -> None:
         _positive(dims, ("B",))
         if dims["B"] < dims["D"]:
             raise ShapeError("ширина лысок B не может быть меньше диаметра корпуса D")
+    if any(key in dims for key in ("D2", "D3", "D4", "L4", "n", "a1")):
+        _check_holes(dims)
 
 
 def _ballscrew_volume(dims: Mapping[str, float], length: float | None) -> float:
@@ -59,7 +97,13 @@ def _ballscrew_volume(dims: Mapping[str, float], length: float | None) -> float:
     flange = math.pi * r_flange * r_flange
     if _flats(dims):
         flange -= 2.0 * _segment_area(r_flange, dims["B"] / 2.0)
-    return body + (flange - math.pi * r_in * r_in) * dims["T"]
+    volume = body + (flange - math.pi * r_in * r_in) * dims["T"]
+    count = len(_holes(dims))
+    if count:
+        volume -= count * math.pi / 4.0 * dims["D3"] ** 2 * dims["T"]
+        if "D4" in dims:
+            volume -= count * math.pi / 4.0 * (dims["D4"] ** 2 - dims["D3"] ** 2) * dims["L4"]
+    return volume
 
 
 def _ballscrew_build(part, dims: Mapping[str, float], length: float | None) -> None:
@@ -70,6 +114,17 @@ def _ballscrew_build(part, dims: Mapping[str, float], length: float | None) -> N
             flats.polyline([(half, -r_flange), (r_flange, -r_flange), (r_flange, r_flange), (half, r_flange)])
             flats.polyline([(-r_flange, -r_flange), (-half, -r_flange), (-half, r_flange), (-r_flange, r_flange)])
         part.cut_extrude(flats, dims["T"], direction="reverse")     # вниз на толщину фланца
+    points = _holes(dims)
+    if points:
+        with part.sketch("XOZ") as holes:
+            for x, y in points:
+                holes.circle(x, y, dims["D3"] / 2.0)
+        part.cut_extrude(holes, dims["T"], direction="reverse")
+        if "D4" in dims:
+            with part.sketch("XOZ") as bores:
+                for x, y in points:
+                    bores.circle(x, y, dims["D4"] / 2.0)
+            part.cut_extrude(bores, dims["L4"], direction="reverse")
 
 
 # --- чертежи -------------------------------------------------------------------------------------------------
@@ -100,6 +155,13 @@ def draw_ballscrew_nut(dims: Mapping[str, float], length: float | None = None):
         dy = math.sqrt((big_d1 / 2) ** 2 - half ** 2)
         prims += [Line(cx - half, cy - dy, cx - half, cy + dy), Line(cx + half, cy - dy, cx + half, cy + dy)]
         dim_h(prims, cx - half, cx + half, cy + big_d1 / 2, cy + big_d1 / 2 + gap, f"B {num(dims['B'])}", text)
+    points = _holes(dims)
+    if points:
+        prims.append(Circle(cx, cy, dims["D2"] / 2, THIN))
+        for x, y in points:
+            prims.append(Circle(cx + x, cy + y, dims["D3"] / 2))
+            if "D4" in dims:
+                prims.append(Circle(cx + x, cy + y, dims["D4"] / 2))
     _center_h(prims, cx - big_d1 / 2 - gap * 0.5, cx + big_d1 / 2 + gap * 0.5, cy)
     _center_v(prims, cx, cy - big_d1 / 2 - gap * 0.5, cy + big_d1 / 2 + gap * 0.5)
     end = (cx - big_d1 / 2 - gap * 0.6, cy - big_d1 / 2 - gap * 0.6,
@@ -117,5 +179,7 @@ DRAWERS: dict = {"ballscrew_nut": draw_ballscrew_nut}
 LEGENDS: dict[str, list[tuple[str, str, str]]] = {
     "ballscrew_nut": [("d", "диаметр винта (отверстие)", "d"), ("D", "наружный диаметр гайки", "D"),
                       ("D1", "диаметр фланца", "D1"), ("T", "толщина фланца", "T"),
-                      ("L", "полная длина гайки", "L"), ("B", "размер по лыскам", "B")],
+                      ("L", "полная длина гайки", "L"), ("B", "размер по лыскам", "B"),
+                      ("D2", "окружность отверстий", "D2"), ("D3", "диаметр отверстий", "D3"),
+                      ("D4", "диаметр цековки", "D4"), ("L4", "глубина цековки", "L4"), ("n", "число отверстий", "n")],
 }
