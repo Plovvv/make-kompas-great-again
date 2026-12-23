@@ -91,6 +91,12 @@ class LiveModel3dTests(unittest.TestCase):
         self.part.extrude(self.disc(10), 10, direction="both", depth2=4)
         self.part.verify_volume(math.pi * 10 ** 2 * 14, TOL)
 
+    def test_cut_both_with_different_depths(self):
+        # тело z от 0 до 20; вырез на 6 по нормали и на 2 против (там пусто) снимает 6, а не 2
+        self.part.extrude(self.disc(10), 20)
+        self.part.cut_extrude(self.disc(3), 6, direction="both", depth2=2)
+        self.part.verify_volume(math.pi * (10 ** 2 * 20 - 3 ** 2 * 6), TOL)
+
     def test_direction_middle_plane_depth_is_total_thickness(self):
         self.part.extrude(self.disc(10), 12, direction="middle")
         self.part.verify_volume(math.pi * 10 ** 2 * 12, TOL)
