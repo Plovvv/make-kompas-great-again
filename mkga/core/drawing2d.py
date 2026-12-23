@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -29,6 +30,8 @@ PROJECTIONS = {"front": 1, "top": 3, "left": 5, "iso": 7}
 DEFAULT_VIEWS = ("front", "top", "left", "iso")
 SHEET_FORMATS = {"A0": 0, "A1": 1, "A2": 2, "A3": 3, "A4": 4}     # ksDocumentFormatEnum
 PROJECTION_NAME = "#Спереди"
+# Какая проекция МОДЕЛИ берётся главным видом: ось взгляда («глубина») у «Спереди» Z, у «Сверху» Y, у «Слева» X.
+ORIENTATIONS = {"front": ("#Спереди", 2), "top": ("#Сверху", 1), "left": ("#Слева", 0)}
 AXES = ("x", "y", "z")
 _EPS = 1e-6
 
@@ -135,12 +138,27 @@ def dimension_view(item: _View, model: ModelData) -> dd.View:
                    tuple(sorted(levels)))
 
 
-def _add_views(kompas: Kompas, doc, source: Path, names: Sequence[str], model: ModelData) -> list[_View]:
+def main_orientation(dims: Sequence[float], requested: str = "auto") -> str:
+    """Какая проекция модели станет главным видом: front, top или left.
+
+    Лист (плоская деталь) должен смотреть на нас большой гранью, а толщина видна на виде сбоку: главным берётся
+    проекция, у которой ось взгляда идёт по самому тонкому размеру. У остальных деталей прежний «Спереди».
+    """
+    if requested != "auto":
+        return requested
+    if not dl.is_flat(dims):
+        return "front"
+    thin = min(range(3), key=lambda i: dims[i])
+    return next(name for name, (_projection, axis) in ORIENTATIONS.items() if axis == thin)
+
+
+def _add_views(kompas: Kompas, doc, source: Path, names: Sequence[str], model: ModelData,
+               orientation: str = "front") -> list[_View]:
     with com_errors("создание видов"):
         views = doc.ViewsAndLayersManager.Views
         before = int(views.Count)
         types = tuple(PROJECTIONS[n] for n in names)
-        ok = views.AddStandartViews(str(source), PROJECTION_NAME, types, 100.0, 100.0, 1.0, 20.0, 20.0)
+        ok = views.AddStandartViews(str(source), ORIENTATIONS[orientation][0], types, 100.0, 100.0, 1.0, 20.0, 20.0)
         if not ok or int(views.Count) - before != len(names):
             raise KompasError(f"КОМПАС не построил виды детали {source.name}")
         return [_describe(name, views.View(before + i), model.bbox) for i, name in enumerate(names)]
@@ -392,6 +410,25 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
     return _describe("section", view, model.bbox)
 
 
+def flat_views(dims, depth: int, section_source, requirements, scale, section: bool) -> tuple:
+    """Виды листовой детали: толщина сбоку (обычно) или снизу, смотря где масштаб на листе выходит крупнее
+    (широкая пластина на книжном A4 лучше со второй проекцией под главным видом)."""
+    if section_source in ("top", "left"):
+        return ("front", section_source)
+    best = None
+    for names in (("front", "left"), ("front", "top")):
+        if section_source and section_source not in names:
+            continue
+        try:
+            sheet, got = dl.auto_format(dims, names, scale=scale, section=section, depth=depth, requirements=requirements)
+        except dl.LayoutError:
+            continue
+        key = (list(dl.FORMATS).index(sheet), -got)                  # лист поменьше, затем масштаб покрупнее
+        if best is None or key < best[0]:
+            best = (key, names)
+    return best[1] if best else ("front", "left")
+
+
 GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных размерах автолист растёт не дальше A2
 
 
@@ -444,6 +481,28 @@ def _technical_requirements(doc, lines: Sequence[str], box: dl.Box, warnings: li
             warnings.append("технические требования не обновились")
 
 
+_ROUGHNESS = re.compile(r"^(Ra\s*)?\d+([.,]\d+)?$")
+
+
+def check_roughness(raw) -> str | None:
+    """`general_roughness`: «10», «Ra 10» или «Ra 6,3»; пусто, если не задана (агент её сам не выдумывает)."""
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str) or not _ROUGHNESS.match(raw.strip()):
+        raise dl.LayoutError("general_roughness: число Ra в мкм, например «10» или «Ra 6,3»")
+    text = raw.strip()
+    return text if text.startswith("Ra") else f"Ra {text}"
+
+
+def _general_roughness(doc, text: str, warnings: list) -> None:
+    """Неуказанная шероховатость в правом верхнем углу листа: doc.SpecRough, Text и Update (v25, проверено на копии)."""
+    with com_errors("шероховатость"):
+        spec = doc.SpecRough
+        spec.Text = text
+        if not spec.Update():
+            warnings.append("неуказанная шероховатость не обновилась")
+
+
 def check_requirements(raw) -> list[str]:
     if raw is None:
         return []
@@ -454,6 +513,15 @@ def check_requirements(raw) -> list[str]:
     if len(lines) > MAX_REQUIREMENTS or any(len(t) > 300 or "\n" in t for t in lines):
         raise dl.LayoutError(f"requirements: не больше {MAX_REQUIREMENTS} пунктов по одной строке до 300 знаков")
     return lines
+
+
+def check_main_view(raw) -> str:
+    """`main_view`: auto (по умолчанию), front, top или left: проекция МОДЕЛИ, которая станет главным видом."""
+    if raw in (None, "auto"):
+        return "auto"
+    if raw in ORIENTATIONS:
+        return raw
+    raise dl.LayoutError("main_view: auto, front, top или left")
 
 
 def check_section(raw) -> tuple[bool, str | None]:
@@ -484,6 +552,7 @@ def build(kompas: Kompas, source: Path, spec: dict):
         raise dl.LayoutError("views: без повторов, обязателен front, допустимы " + ", ".join(PROJECTIONS))
     names = tuple(n for n in DEFAULT_VIEWS if n in names)
     want_section, section_source = check_section(spec.get("section"))
+    roughness = check_roughness(spec.get("general_roughness"))
     requirements = dn.compose(dn.check_notes(spec.get("notes"))) + check_requirements(spec.get("requirements"))
     if len(requirements) > MAX_REQUIREMENTS:
         raise dl.LayoutError(f"технических требований не больше {MAX_REQUIREMENTS} (с пунктами из notes)")
@@ -493,18 +562,25 @@ def build(kompas: Kompas, source: Path, spec: dict):
     warnings: list[str] = []
     notes: list[str] = []
     dims3 = (model.bbox[3] - model.bbox[0], model.bbox[4] - model.bbox[1], model.bbox[5] - model.bbox[2])
-    if not explicit_views and "iso" in names and dl.is_flat(dims3):
-        names = tuple(n for n in names if n != "iso")
-        notes.append("деталь плоская (лист): изометрия не строится; добавьте её в views, если она нужна")
+    main = main_orientation(dims3, check_main_view(spec.get("main_view")))
+    if not explicit_views and dl.is_flat(dims3):
+        names = (flat_views(dims3, ORIENTATIONS[main][1], section_source, requirements, scale, want_section)
+                 if sheet_format == "auto" else ("front", "left"))
+        side = "сбоку" if "left" in names else "снизу"
+        notes.append(f"деталь плоская (лист): главный вид лицом листа и вид с толщиной {side}, изометрия не строится; "
+                     "нужные виды можно задать в views")
+    if main != "front":
+        notes.append(f"главным видом взята проекция модели «{ORIENTATIONS[main][0][1:]}»")
     auto_sheet = sheet_format == "auto"
     if auto_sheet:
-        sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, section=want_section, depth=2,
+        sheet_format, _fits = dl.auto_format(dims3, names, scale=scale, section=want_section,
+                                             depth=ORIENTATIONS[main][1],
                                              requirements=requirements)
         notes.append(f"лист подобран автоматически: {sheet_format}")
     doc = kompas.new_document(C.ksDocumentDrawing, False)
     try:
         _set_sheet(doc, sheet_format)
-        items = _add_views(kompas, doc, source, names, model)
+        items = _add_views(kompas, doc, source, names, model, main)
         if want_section:
             base, line = section_plan(items, model, section_source)
             items.append(_add_section(doc, source, base, line, model))
@@ -545,6 +621,8 @@ def build(kompas: Kompas, source: Path, spec: dict):
         _fill_stamp(doc, model, spec.get("stamp") or {}, plan.scale, source.stem, warnings)
         if requirements:
             _technical_requirements(doc, requirements, demand_box, warnings)
+        if roughness:
+            _general_roughness(doc, roughness, warnings)
         shown = list(names) + (["section"] if want_section else [])
         yield doc, Report(sheet_format, plan.scale, shown, count, warnings, notes)
     finally:

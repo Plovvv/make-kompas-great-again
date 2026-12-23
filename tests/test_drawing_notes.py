@@ -32,6 +32,25 @@ class NotesTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
                 dn.check_notes(bad)
 
+    def test_wide_flat_plate_gets_its_thickness_view_below(self):
+        self.assertEqual(d2.flat_views((320, 130, 8), 2, None, [], None, False), ("front", "top"))
+        self.assertEqual(d2.flat_views((300, 300, 8), 2, None, [], None, False), ("front", "left"))
+
+    def test_general_roughness_is_checked_and_optional(self):
+        self.assertIsNone(d2.check_roughness(None))
+        self.assertEqual(d2.check_roughness("10"), "Ra 10")
+        self.assertEqual(d2.check_roughness("Ra 6,3"), "Ra 6,3")
+        for bad in (10, "грубо", "Ra", "Ra 1; DROP"):
+            with self.subTest(bad=bad), self.assertRaises(dl.LayoutError):
+                d2.check_roughness(bad)
+
+    def test_general_roughness_goes_to_spec_rough(self):
+        spec = type("S", (), {"Text": "", "Update": lambda self: True})()
+        doc = type("D", (), {"SpecRough": spec})()
+        warnings = []
+        d2._general_roughness(doc, "Ra 10", warnings)
+        self.assertEqual((spec.Text, warnings), ("Ra 10", []))
+
     def test_placeholders_are_refused(self):
         for text in ("ТТ на листах...", "Заполнить позже", "Размеры уточнить…", "TODO"):
             with self.subTest(text=text), self.assertRaises(dl.LayoutError):
@@ -61,7 +80,7 @@ class AutoFormatTest(unittest.TestCase):
                 self.assertGreaterEqual(scale, dl.AUTO_MIN_SCALE - 1e-9)
 
     def test_given_scale_picks_smallest_sheet_that_fits_it(self):
-        sheet, scale = dl.auto_format((200, 100, 50), ("front", "top"), scale=1.0)
+        sheet, scale = dl.auto_format((200, 100, 50), ("front", "top"), scale=1.0, depth=1)
         self.assertEqual(scale, 1.0)
         smaller = list(dl.FORMATS)[:list(dl.FORMATS).index(sheet)]
         for other in smaller:
@@ -107,10 +126,10 @@ class BuildSelectionTest(unittest.TestCase):
                 pass
         return spy
 
-    def test_auto_format_gets_views_without_iso_for_a_plate_and_rows_of_notes(self):
+    def test_plate_gets_face_and_edge_views_and_notes_rows(self):
         spy = self.start({"notes": {"general_tolerances": True}, "requirements": ["Притупить острые кромки."]})
         args, kwargs = spy.call_args
-        self.assertEqual(args[1], ("front", "top", "left"))
+        self.assertEqual(args[1], ("front", "left"))
         self.assertEqual(len(kwargs["requirements"]), 2)
         self.assertEqual(kwargs["depth"], 2)
 
@@ -128,6 +147,23 @@ class BuildSelectionTest(unittest.TestCase):
     def test_placeholder_stops_before_kompas(self):
         with self.assertRaises(dl.LayoutError):
             self.start({"requirements": ["ТТ на листах..."]})
+
+
+class MainViewTest(unittest.TestCase):
+    def test_flat_part_looks_at_its_face(self):
+        self.assertEqual(d2.main_orientation((990, 650, 5)), "front")      # тонкая ось Z: «Спереди» уже лицом
+        self.assertEqual(d2.main_orientation((990, 5, 650)), "top")        # тонкая Y: лицо в проекции «Сверху»
+        self.assertEqual(d2.main_orientation((5, 990, 650)), "left")
+
+    def test_solid_part_keeps_front_and_request_wins(self):
+        self.assertEqual(d2.main_orientation((80, 40, 30)), "front")
+        self.assertEqual(d2.main_orientation((990, 5, 650), "front"), "front")
+        self.assertEqual(d2.check_main_view(None), "auto")
+        with self.assertRaises(dl.LayoutError):
+            d2.check_main_view("iso")
+
+    def test_orientation_names_exist(self):
+        self.assertEqual({v[0] for v in d2.ORIENTATIONS.values()}, {"#Спереди", "#Сверху", "#Слева"})
 
 
 class StampWarningTest(unittest.TestCase):

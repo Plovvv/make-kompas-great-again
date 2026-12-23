@@ -179,6 +179,9 @@ _SCHEMA = {
                    "description": "Лист; по умолчанию auto: самый маленький, где виды идут в масштабе не мельче 1:5"},
         "scale": {"type": "string", "maxLength": 20, "description": "Масштаб ГОСТ 2.302, например 1:2; без него "
                                                                    "самый крупный из помещающихся"},
+        "main_view": {"type": "string", "enum": ["auto", "front", "top", "left"],
+                      "description": "Какая проекция модели станет главным видом; auto: у листовой детали та, что смотрит "
+                                     "на большую грань, у остальных front"},
         "views": {"type": "array", "items": {"type": "string", "enum": ["front", "top", "left", "iso"]},
                   "description": "Виды; front обязателен, по умолчанию все четыре"},
         "section": {"description": "Разрез A-A: true или {\"view\": \"front\"|\"top\"|\"left\"}; плоскость горизонтальная, "
@@ -196,6 +199,8 @@ _SCHEMA = {
             "description": "Типовые технические требования; ставятся перед requirements. Включайте только то, что верно для детали"},
         "requirements": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 300},
                          "description": "Технические требования, по пункту на строку, без номеров"},
+        "general_roughness": {"type": "string", "maxLength": 20,
+                              "description": "Неуказанная шероховатость в углу листа: «10» или «Ra 6,3». Ставится только если задана"},
         "dimensions": {"type": "boolean", "description": "Ставить размеры (по умолчанию да)"},
         "stamp": {"type": "object", "properties": {
             "name": {"type": "string", "maxLength": 200}, "designation": {"type": "string", "maxLength": 200},

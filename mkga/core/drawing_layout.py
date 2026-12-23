@@ -266,6 +266,8 @@ def auto_format(dims: Sequence[float], names: Sequence[str], *, scale: float | N
         worst: float | None = None
         for axis in ((depth,) if depth is not None else range(3)):
             h, v = (dims[i] for i in range(3) if i != axis)
+            if axis == 0:
+                h, v = v, h              # «Слева»: по горизонтали Z модели, по вертикали Y
             d = dims[axis]
             sizes = {"front": (h, v)}
             if "top" in names:
