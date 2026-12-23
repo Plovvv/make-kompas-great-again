@@ -1,5 +1,5 @@
 # Наблюдатель окон процесса КОМПАС через UI Automation (M01, проба). Параметры: -Pids "1,2" -Scenario skip|replace -NewFile путь -Seconds 40
-param([string]$Pids, [string]$Scenario = "replace", [string]$NewFile = "", [int]$Seconds = 40)
+param([string]$Pids, [string]$Scenario = "replace", [string]$NewFile = "", [int]$Seconds = 40, [switch]$IncludeExisting, [string]$MustContain = "", [switch]$ForAll)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -34,9 +34,10 @@ function ClickButton($win, $pattern) {
     return $false
 }
 $base = @{}
-foreach ($w in (Tops)) { $base[($w.GetRuntimeId() -join ".")] = 1 }
+if (-not $IncludeExisting) { foreach ($w in (Tops)) { $base[($w.GetRuntimeId() -join ".")] = 1 } }
 Log "наблюдатель: процессы $Pids, сценарий $Scenario, исходных окон $($base.Count)"
 $seen = @{}
+$script:acted = $false
 $end = (Get-Date).AddSeconds($Seconds)
 while ((Get-Date) -lt $end) {
     foreach ($w in (Tops)) {
@@ -46,6 +47,19 @@ while ((Get-Date) -lt $end) {
         $seen[$id] = $w
         Log ("НОВОЕ ОКНО имя='{0}' класс='{1}'" -f $w.Current.Name, $w.Current.ClassName)
         Dump $w 0 7
+        if ($MustContain -ne "" -and -not $script:acted) {
+            $names = @(); $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($x in $all) { $names += $x.Current.Name }
+            if (($names -join "|") -notmatch [regex]::Escape($MustContain)) { Log "в окне нет '$MustContain': не трогаю"; continue }
+        }
+        if ($ForAll -and -not $script:acted) {
+            foreach ($cb in (FindAll $w ([System.Windows.Automation.ControlType]::CheckBox))) {
+                if ($cb.Current.Name -match "Для всех") {
+                    try { $tp = $cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne "On") { $tp.Toggle(); Log "включил 'Для всех'" } } catch { Log "Toggle не вышел: $_" }
+                }
+            }
+        }
+        $script:acted = $true
         if ($Scenario -eq "skip") {
             if (-not (ClickButton $w "Пропустить|Skip|Отмена|Cancel|Нет|No")) { Log "кнопки пропуска нет" }
         } else {
