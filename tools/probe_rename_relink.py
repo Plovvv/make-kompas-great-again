@@ -136,12 +136,23 @@ def build_sample(k, folder: Path, store):
     a = top.Parts.AddFromFile(str(box), True, False)
     a.Fixed = True
     b = top.Parts.AddFromFile(str(cyl), True, False)
-    pl = b.Placement
-    pl.SetOrigin(30.0, 5.0, 0.0)
-    b.UpdatePlacement(True)
+    from mkga.core import assembly
+    consts = {kind: assembly._mate_constant(k, name) for kind, (_g, _v, name) in assembly.MATES.items()
+              if kind in ("coaxial", "distance")}
+    m1 = top.MateConstraints.Add(consts["coaxial"])               # как в tools/probe_assembly_api.py (v25)
+    m1.BaseObject1 = b.DefaultObject(C.o3d_axisOZ)
+    m1.BaseObject2 = a.DefaultObject(C.o3d_axisOZ)
+    print("соосность Update:", m1.Update())
+    m2 = top.MateConstraints.Add(consts["distance"])
+    m2.BaseObject1 = b.DefaultObject(C.o3d_planeXOY)
+    m2.BaseObject2 = a.DefaultObject(C.o3d_planeXOY)
+    m2.ParamValue = 10.0
+    print("расстояние Update:", m2.Update())
     with contextlib.suppress(Exception):
-        mate = top.MateConstraints.Add(k.app7.mate_constant("mc_Coincidence") if hasattr(k.app7, "mate_constant") else 0)
-        print("сопряжение добавлено:", mate)
+        top.RebuildModel(True)
+    print("сопряжений в образце:", top.MateConstraints.Count)
+    if top.MateConstraints.Count != 2:
+        raise RuntimeError("сопряжения в образце не создались: вывод был бы неполным")
     with store.begin("probe-relink", "сборка") as s:
         k.save_as(s, doc, asm)
     k.close_document(doc)
@@ -225,7 +236,7 @@ def main(argv: list[str]) -> int:
         print("КОМПАС", ".".join(map(str, k.version)))
         before = k.app7.Documents.Count
         with tempfile.TemporaryDirectory(prefix="mkga-probe-relink-", ignore_cleanup_errors=True) as tmp:
-            for name, func in (("sources", probe_sources), ("api5", probe_api5)):
+            for name, func in (("api5", probe_api5), ("sources", probe_sources)):
                 if mode in (name, "all"):
                     folder = Path(tmp) / name
                     folder.mkdir()
