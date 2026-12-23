@@ -76,7 +76,7 @@ class AutoFormatTest(unittest.TestCase):
                 self.assertGreaterEqual(scale, dl.AUTO_MIN_SCALE - 1e-9)
 
     def test_given_scale_picks_smallest_sheet_that_fits_it(self):
-        sheet, scale = dl.auto_format((200, 100, 50), ("front", "top"), scale=1.0)
+        sheet, scale = dl.auto_format((200, 100, 50), ("front", "top"), scale=1.0, depth=1)
         self.assertEqual(scale, 1.0)
         smaller = list(dl.FORMATS)[:list(dl.FORMATS).index(sheet)]
         for other in smaller:

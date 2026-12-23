@@ -129,5 +129,12 @@ class DrawingLayoutTest(unittest.TestCase):
             dl.parse_scale("1:3")
 
 
+class AutoFormatLeftMainTest(unittest.TestCase):
+    def test_left_main_view_has_z_horizontal(self):
+        """Главный вид «Слева»: по горизонтали Z модели (панель 4x771x974 даёт A3 1:5, не A2)."""
+        sheet, scale = dl.auto_format((4, 771, 974), ("front", "left"), depth=0)
+        self.assertEqual((sheet, scale), ("A3", 0.2))
+
+
 if __name__ == "__main__":
     unittest.main()
