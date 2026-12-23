@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
@@ -179,3 +180,35 @@ def set_material_copy(kompas, session, src: Path, dst: Path, material: str, dens
         after = part.mass_g
         kompas.save_as(session, doc, dst)
     return {"old_material": old, "mass_before_g": before, "mass_after_g": after}
+
+
+def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], material: str, density: float):
+    """Материал на КОПИЯХ деталей во временной папке `work`: ([(информация, байты, отчёт, штамп файла)], пропущено).
+
+    Файлы пользователя не меняются; запись готовых байтов делает вызывающий через сессию отката.
+    Общее для инструмента MCP `assembly_material_apply` и мода «Свои материалы».
+    """
+    from .safe_io import BackupStore
+    done, skipped = [], []
+    try:
+        store = BackupStore(work / "backups")      # служебное хранилище во временной папке
+        session = store.begin("materials", "Предпросмотр материала")
+        for number, info in enumerate(chosen):
+            if info.mass_g is not None and info.material == material and \
+                    info.density_g_cm3 is not None and abs(info.density_g_cm3 - density) < 1e-9:
+                skipped.append(f"{info.path.name}: материал уже такой")
+                continue
+            if inspect3d.is_open(kompas, info.path):
+                skipped.append(f"{info.path.name}: открыта в КОМПАС, закройте её")
+                continue
+            source = work / f"{number}-in" / info.path.name
+            result = work / f"{number}-out" / info.path.name
+            source.parent.mkdir(parents=True)
+            result.parent.mkdir(parents=True)
+            shutil.copy2(info.path, source)
+            report = set_material_copy(kompas, session, source, result, material, density)
+            done.append((info, result.read_bytes(), report, info.path.stat()))
+        session.commit()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return done, skipped
