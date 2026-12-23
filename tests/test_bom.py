@@ -249,7 +249,7 @@ class ForeignPartsTests(unittest.TestCase):
                                  marking="ЛАБ.123456.654321.001", material="Д16", length=240)
         self.execution = save_part(self.k, folder, "ЛАБ.123456.654321.001-01.m3d", title="",
                                    marking="ЛАБ.123456.654321.001-01", material="Д16", length=520)
-        self.bracket = save_part(self.k, folder, "Кронштейн.m3d", title="Кронштейн", marking="ИТМО.001", length=50)
+        self.bracket = save_part(self.k, folder, "Кронштейн.m3d", title="Кронштейн", marking="ЛАБ.001", length=50)
         self.assembly = save_assembly(self.k, folder, "Модуль каркаса.a3d", "Модуль каркаса",
                                       [(self.washer, 4), (self.nut, 4), (self.profile, 2), (self.execution, 1),
                                        (self.bracket, 1)])
