@@ -1562,6 +1562,23 @@ class FakeComponent7:
         self._pending: FakePlacement3D | None = None
         self.placement_updates = 0
         self._parts: "FakeParts7 | None" = None   # коллекция, куда вставлен компонент (для Delete)
+        self._hidden = False                      # видимость (M07): IModelObject.Hidden
+        self.InheritVisible = False
+        self.Parent = None                        # тест может задать подсборку-владельца
+
+    @property
+    def Hidden(self) -> bool:
+        return self._hidden
+
+    @Hidden.setter
+    def Hidden(self, value: bool) -> None:
+        doc = getattr(self._parts.owner, "doc", None) if self._parts is not None else None
+        if doc is not None and bool(value) != self._hidden:
+            doc.Changed = True
+        self._hidden = bool(value)
+
+    def Update(self) -> bool:
+        return True
 
     def _delete(self) -> bool:
         """Удалить компонент из сборки (M03: отмена расстановки). Живой v25: только `IFeature7.Delete`, у IPart7
