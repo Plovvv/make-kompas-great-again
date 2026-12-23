@@ -1,0 +1,111 @@
+"""Живая проба развёртки листовой детали и сгиба по эскизу (A25), v25. Скрытые НОВЫЕ документы, ничего не сохраняет.
+
+    python tools/probe_unfold_live.py [list|unfold|sketchbend]     (нужен запущенный КОМПАС; одна именованная проба)
+list: имена типовой библиотеки со словами Unfold/Flat/Develop/Развёр и члены ISheetMetalContainer.
+unfold: отгиб 90 градусов, затем перебор способов получить развёртку, печать объёма и габарита.
+sketchbend: сгиб по эскизу на верхней грани (осторожно: прежняя проба на XOY давала серверную ошибку COM).
+"""
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from mkga.console import ensure_utf8_output  # noqa: E402
+from mkga.core import com_iface, inspect3d  # noqa: E402
+from mkga.core.kompas import connect  # noqa: E402
+from mkga.core.model3d import Part  # noqa: E402
+
+PATTERN = re.compile(r"unfold|unbend|flat|develop|sheetmetal|bendsketch|SketchBend", re.I)
+
+
+def list_names() -> None:
+    import pythoncom
+    from mkga.core.typelib import _type_name
+    tlb = pythoncom.LoadRegTypeLib("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 1, 0, 0)
+    for i in range(tlb.GetTypeInfoCount()):
+        ti = tlb.GetTypeInfo(i)
+        attr = ti.GetTypeAttr()
+        iname = tlb.GetDocumentation(i)[0]
+        hit_iface = PATTERN.search(iname)
+        for j in range(attr.cFuncs):
+            fd = ti.GetFuncDesc(j)
+            name = ti.GetNames(fd.memid)[0]
+            if hit_iface or PATTERN.search(name):
+                try:
+                    ret = _type_name(ti, fd.rettype[0] if isinstance(fd.rettype, tuple) else fd.rettype)
+                except Exception:  # noqa: BLE001
+                    ret = "?"
+                print(f"{iname}.{name} -> {ret}")
+
+
+def new_bent(kompas):
+    part = Part.new(kompas)
+    with part.sketch("XOY") as sk:
+        sk.rect(-40, -30, 80, 60)
+    part.sheet_body(sk, 2.0, 3.0)
+    edge = [e for e in part.edges() if e.kind == "line" and abs(e.start[0] - 40) < 1e-6 and abs(e.end[0] - 40) < 1e-6
+            and e.length > 59][0]
+    part.sheet_flange(edge, 90.0, 20.0, 3.0, up=True)
+    return part
+
+
+def report(part, label):
+    try:
+        print(f"  {label}: объём {part.volume_mm3:.3f}, габарит {inspect3d.read_bounds(part.top)}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  {label}: не прочитано: {exc}")
+
+
+def unfold(kompas):
+    part = new_bent(kompas)
+    try:
+        report(part, "с отгибом")
+        for member in ("SheetMetalUnfolds", "SheetMetalDevelopments", "SheetMetalFlatPatterns", "SheetMetalUnbends",
+                       "SheetMetalFlats"):
+            try:
+                coll = com_iface.get(part.top, "ISheetMetalContainer", member)
+                print(member, "Count =", coll.Count, [n for n in dir(coll) if not n.startswith("_")][:30])
+            except Exception as exc:  # noqa: BLE001
+                print(member, "нет:", str(exc)[:120])
+        for holder_name, holder in (("TopPart", part.top), ("doc", part.doc)):
+            for member in ("Unfold", "FlatPattern", "Develop", "SheetMetalUnfold"):
+                try:
+                    print(holder_name, member, "->", getattr(holder, member))
+                except Exception as exc:  # noqa: BLE001
+                    print(holder_name, member, "нет:", str(exc)[:100])
+    finally:
+        part.close()
+
+
+def sketch_bend(kompas):
+    part = Part.new(kompas)
+    try:
+        with part.sketch("XOY") as sk:
+            sk.rect(-40, -30, 80, 60)
+        part.sheet_body(sk, 2.0, 3.0)
+        report(part, "до")
+        top_faces = [f for f in part.faces() if getattr(f, "kind", "") == "plane"]
+        print("плоские грани:", [(getattr(f, "index", None), getattr(f, "normal", None)) for f in top_faces][:6])
+        print("для эскиза на грани нужен API; здесь только перечень членов:")
+        coll = com_iface.get(part.top, "ISheetMetalContainer", "SheetMetalSketchBends")
+        print("  SheetMetalSketchBends Count =", coll.Count)
+    except Exception as exc:  # noqa: BLE001
+        print("  не вышло:", str(exc)[:250])
+    finally:
+        part.close()
+
+
+def main() -> int:
+    ensure_utf8_output()
+    what = sys.argv[1] if len(sys.argv) > 1 else "list"
+    if what == "list":
+        list_names()
+        return 0
+    kompas = connect()
+    {"unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
