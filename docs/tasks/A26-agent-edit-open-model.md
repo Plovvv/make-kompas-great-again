@@ -2,7 +2,7 @@
 
 Статус: **сделано, проверено на живом v25** (22.12.2026: открытая и закрытая деталь, откат; окно подтверждения глазами не проверено, по разбору [MecAgent](../MECAGENT_COMPARISON.md)). **Нужен КОМПАС:** да. **Человек:** глаза.
 
-Сделано: инструменты `model_info`, `model_edit_preview`, `model_edit_apply` (`mkga/mcp/edit_tools.py`, `mkga/core/model_edit.py`), тесты `tests/test_model_edit.py`; фейковый КОМПАС получил `Changed`, независимую копию построения при открытии копии файла и правку окружностей существующего эскиза. На живом КОМПАС v25 не проверялось.
+Сделано: инструменты `model_info`, `model_edit_preview`, `model_edit_apply` (`mkga/mcp/edit_tools.py`, `mkga/core/model_edit.py`), тесты `tests/test_model_edit.py`; фейковый КОМПАС получил `Changed`, независимую копию построения при открытии копии файла и правку окружностей существующего эскиза. Проверено на живом КОМПАС v25 (`tests/test_live_model_edit.py`, 22.12.2026).
 
 ## Зачем
 

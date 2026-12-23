@@ -306,7 +306,7 @@ class HubTests(unittest.TestCase):
         self.assertEqual(km.status(appdata=appdata), {"24": 0})
 
     def test_old_menu_items_become_one_at_start_of_the_built_hub(self):
-        # Обновление на 0.3.5: прежние пункты (хаб + по пункту на мод) заменяются одним пунктом хаба при запуске.
+        # Обновление на 0.4.0: прежние пункты (хаб + по пункту на мод) заменяются одним пунктом хаба при запуске.
         from mkga import kompas_menu as km
         from tests.test_kompas_menu import SAMPLE, make_appdata, old_style_rows
         folder = self.base / "MKGA"
