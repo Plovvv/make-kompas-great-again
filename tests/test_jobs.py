@@ -270,3 +270,49 @@ class WorkerProcessTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NotifyWatchTest(Base):
+    def test_unnotified_and_rows(self):
+        from mkga.ai.notify_rules import message_for, should_notify
+        job = self.store.submit("Чертежи", [{"tool": "write", "arguments": {"name": "a"}}])
+        self.assertEqual(jobs.unnotified_final(self.store), [])
+        jobs.run_job(self.store, job.id, self.writer([]), self.backups.undo)
+        found = jobs.unnotified_final(self.store)
+        self.assertEqual([j.id for j in found], [job.id])
+        self.store.mark_notified(job.id)
+        self.assertEqual(jobs.unnotified_final(self.store), [])
+        self.assertEqual(jobs.summary_line(self.store.load(job.id)), "«Чертежи»: готово")
+        self.assertEqual(message_for("job", "x")[0], "Фоновое задание")
+        self.assertTrue(should_notify("job", None, window_active=False))
+        self.assertFalse(should_notify("job", None, window_active=True))
+
+
+try:
+    import tkinter as _tk
+    _DISPLAY = bool(os.environ.get("DISPLAY") or os.name == "nt")
+except ImportError:  # нет tkinter
+    _DISPLAY = False
+
+
+@unittest.skipUnless(_DISPLAY, "нужен дисплей")
+class JobsDialogTest(Base):
+    def test_dialog_lists_and_cancels(self):
+        import tkinter as tk
+        sys.path.insert(0, str(ROOT / "mods" / "agent"))
+        from mkga_agent.jobs_ui import JobsDialog, job_row
+        from mkga.ui.theme import apply_theme
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("нет дисплея")
+        self.addCleanup(root.destroy)
+        theme = apply_theme(root)
+        job = self.store.submit("Ждёт", [{"tool": "write", "arguments": {"name": "a"}}])
+        with mock.patch("tkinter.messagebox.askyesno", return_value=True):
+            dlg = JobsDialog(root, theme, store=self.store, backups=self.backups)
+            self.addCleanup(dlg.destroy)
+            self.assertEqual(job_row(self.store.load(job.id)), ("Ждёт", "ждёт", "0/1"))
+            self.assertEqual(dlg.selected().id, job.id)
+            dlg.cancel_selected()
+        self.assertEqual(self.store.load(job.id).status, jobs.CANCELLED)
