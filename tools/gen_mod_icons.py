@@ -112,8 +112,20 @@ def draw_automations(size: int = SIZE) -> raster.Image:
     return img
 
 
+def draw_materials(size: int = SIZE) -> raster.Image:
+    """«Свои материалы»: три слоя (образец материала) над строкой плотности."""
+    color = "#9333EA"
+    img = _base(size, color)
+    s = size
+    for i, width in enumerate((0.68, 0.56, 0.44)):
+        img.rrect(0.16 * s, (0.20 + 0.11 * i) * s, width * s, 0.075 * s, 0.03 * s, WHITE)
+    for i, width in enumerate((0.30, 0.52)):
+        img.rrect(0.16 * s, (0.60 + 0.11 * i) * s, width * s, 0.055 * s, 0.027 * s, WHITE)
+    return img
+
+
 ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom,
-         "automations": draw_automations}
+         "automations": draw_automations, "materials": draw_materials}
 
 
 def icon_path(mod_id: str) -> Path:
