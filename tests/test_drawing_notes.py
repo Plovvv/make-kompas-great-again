@@ -72,7 +72,7 @@ class NotesTest(unittest.TestCase):
         self.assertIn(("mark", "Radius", 4.0), calls)
         self.assertIn(("detail", "BaseObject", mark), calls)
         self.assertIn(("detail", "Scale", 4.0), calls)
-        self.assertIn(("detail", "X", 116.0 - 10.0 * 4.0), calls)         # центр вида на листе в центре места
+        self.assertIn(("detail", "X", 116.0), calls)         # центр круга выносного элемента в центре места
 
     def test_general_roughness_is_checked_and_optional(self):
         self.assertIsNone(d2.check_roughness(None))

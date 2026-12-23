@@ -335,7 +335,7 @@ def _add_detail(doc, base: _View, letter: str, center: tuple, radius: float, sca
         view.BaseObject = mark
         view.Scale = float(scale)
         cx, cy = spot.center
-        view.X, view.Y = cx - xc * scale, cy - yc * scale
+        view.X, view.Y = cx, cy              # точка вида выносного элемента это центр его круга (не начало координат основного вида)
         if not view.Update():
             raise KompasError("КОМПАС не построил выносной элемент")
         view.Name = letter
@@ -346,7 +346,8 @@ GROW_SHEETS = {"A4": "A3", "A3": "A2"}          # при тесных разме
 
 
 def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, planned, grow: bool, fixed=None):
-    """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), пока масштаб растёт.
+    """Раскладка на листе; при тесных размерах и автолисте переход на следующий лист (до A2), пока масштаб растёт, тесных
+    размеров становится меньше, а масштаб не крупнее 1:1.
     Возвращает (лист, раскладка, место ТТ, листы, на которые перешли по очереди)."""
     plan, box = dl.layout_with_requirements(sizes, sheet_format, scale, gap, requirements, fixed=fixed)
     grown: list[str] = []
@@ -356,8 +357,10 @@ def settle_sheet(sizes, sheet_format: str, scale, gap: float, requirements, plan
             other, other_box = dl.layout_with_requirements(sizes, bigger, scale, gap, requirements, fixed=fixed)
         except dl.LayoutError:
             break
-        if other.scale <= plan.scale + 1e-12:
+        if other.scale <= plan.scale + 1e-12 or other.scale > 1.0:
             break
+        if len(dd.crowded(planned, other.scale)) >= len(dd.crowded(planned, plan.scale)):
+            break                          # лист побольше не расцепляет цифры (шаг мелкий): зря не растим
         sheet_format, plan, box = bigger, other, other_box
         grown.append(bigger)
     return sheet_format, plan, box, grown
