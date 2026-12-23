@@ -84,7 +84,7 @@ def main() -> int:
             twin.unlink()
             cyl.rename(folder / "tmp-rename.m3d")
             (folder / "tmp-rename.m3d").rename(twin)         # на диске деталь только под новым именем
-            proc = watcher(pids, "replace", twin, seconds=75, for_all=True)
+            proc = watcher(pids, "replace", twin, seconds=75, must="", for_all=True)
             time.sleep(1.5)
             count0 = k.app7.Documents.Count
             os.startfile(str(asm))                            # как из Проводника

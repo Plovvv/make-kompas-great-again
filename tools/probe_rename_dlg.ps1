@@ -58,16 +58,20 @@ while ((Get-Date) -lt $end -and -not $handled) {
         Log "тексты окна: $all"
         if ($MustContain -ne "" -and $all -notmatch [regex]::Escape($MustContain)) { Log "в окне нет '$MustContain': не трогаю"; break }
         if ($ForAll) {
-            foreach ($cb in (Descendants $f.dlg ([System.Windows.Automation.ControlType]::CheckBox))) {
+            foreach ($cb in (Descendants $f.win ([System.Windows.Automation.ControlType]::CheckBox))) {
                 if ($cb.Current.Name -match "Для всех") { try { $tp = $cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne "On") { $tp.Toggle(); Log "включил 'Для всех'" } } catch { Log "Toggle не вышел: $_" } }
             }
         }
         $handled = $true
-        if ($Action -eq "skip") { [void](Click $f.dlg "Пропустить") }
-        elseif ($Action -eq "cancel") { [void](Click $f.dlg "Отменить") }
+        $scope = $walker.GetParent($f.dlg)
+        if ($scope -eq $null) { $scope = $f.win }
+        Log ("кнопки ищу в родителе ReadErrorDlg: класс='{0}'" -f $scope.Current.ClassName)
+        Dump $scope 0 3
+        if ($Action -eq "skip") { [void](Click $scope "Пропустить") }
+        elseif ($Action -eq "cancel") { [void](Click $scope "Отменить") }
         else {
             $before = @{}; foreach ($w in (Tops)) { $before[($w.GetRuntimeId() -join ".")] = 1 }
-            if (-not (Click $f.dlg "Заменить")) { Log "кнопки 'Заменить' нет"; break }
+            if (-not (Click $scope "Заменить")) { Log "кнопки 'Заменить' нет"; break }
             $until = (Get-Date).AddSeconds(15); $chooser = $false
             while ((Get-Date) -lt $until -and -not $chooser) {
                 Start-Sleep -Milliseconds 300
