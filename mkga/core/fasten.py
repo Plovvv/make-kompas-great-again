@@ -125,6 +125,27 @@ def seat_from(hole: Mapping[str, Any], plane: Mapping[str, Any]) -> Seat:
     return Seat(point, n, float(hole.get("radius", 0.0)))  # type: ignore[arg-type]
 
 
+def order_planes(a: Mapping[str, Any], b: Mapping[str, Any], swap: bool = False) -> tuple[int, float]:
+    """Две опорные грани пакета (описания `selection.describe`): (номер верхней, толщина пакета, мм).
+
+    Грани должны быть параллельны и смотреть наружу в разные стороны (пластина между ними). Верхней считается
+    грань с нормалью вдоль +Y сборки КОМПАС; если нормали не вдоль Y, то первая из выделенных. `swap` меняет
+    верх и низ местами."""
+    for d in (a, b):
+        if d.get("surface") != "plane":
+            raise FastenError("верхняя и нижняя грани должны быть плоскими")
+    na, nb = _unit(a["normal"]), _unit(b["normal"])
+    if _dot(na, nb) > -1.0 + 1e-6:
+        raise FastenError("верхняя и нижняя грани должны быть параллельны и смотреть в разные стороны "
+                          "(грани одной пластины или пакета)")
+    pa, pb = a["point"], b["point"]
+    dist = _dot(tuple(pa[i] - pb[i] for i in range(3)), na)
+    if dist < 1e-6:
+        raise FastenError("грани смотрят друг на друга или совпадают: между ними нет материала")
+    upper = (0 if na[1] > 0 else 1) if abs(na[1]) > 0.5 else 0
+    return (1 - upper if swap else upper), round(dist, 9)
+
+
 def seat_from_selection(items: Sequence[Mapping[str, Any]]) -> Seat:
     """Из выделенного человеком: одна цилиндрическая грань и одна плоская (в любом порядке)."""
     holes = [i for i in items if is_hole(i)]
