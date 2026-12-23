@@ -97,6 +97,7 @@ class ImageViewer(tk.Toplevel):
         p = t.palette
         self.scale = 1.0
         self._fit = True
+        self._wheel_job = None
         self._photo = None
         self._source = _photo(self, _raw(self.image))
         self.placeholder = ""
@@ -238,10 +239,30 @@ class ImageViewer(tk.Toplevel):
             self._update_scrollregion()
 
     def _on_wheel(self, event) -> None:
-        if getattr(event, "delta", 0) > 0:
-            self.zoom_in()
-        elif getattr(event, "delta", 0) < 0:
-            self.zoom_out()
+        """Колесо: масштаб меняется сразу, а картинка пересобирается один раз за серию щелчков.
+
+        Пересборка zoom/subsample большой картинки занимает 0,1-0,3 с; по одной на каждый щелчок колеса
+        ставила их в очередь, и окно замирало на секунды.
+        """
+        delta = getattr(event, "delta", 0)
+        if delta > 0:
+            self.scale = self._clamp(self.scale * ZOOM_STEP)
+        elif delta < 0:
+            self.scale = self._clamp(self.scale / ZOOM_STEP)
+        else:
+            return
+        self._fit = False
+        self._scale_var.set(f"{round(self.scale * 100)}%")
+        if self._wheel_job is None:
+            self._wheel_job = self.after(60, self._flush_wheel)
+
+    def _flush_wheel(self) -> None:
+        self._wheel_job = None
+        try:
+            if self.winfo_exists():
+                self._render()
+        except tk.TclError:
+            pass
 
     def _scaled_photo(self):
         """PhotoImage в текущем масштабе: zoom/subsample с рациональным приближением."""
