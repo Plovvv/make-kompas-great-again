@@ -14,6 +14,7 @@ __all__ = [
     "EVENT_QUESTION",
     "EVENT_FINISHED",
     "EVENT_ERROR",
+    "EVENT_JOB",
     "NotifySettings",
     "should_notify",
     "looks_like_question",
@@ -24,6 +25,7 @@ EVENT_PERMISSION = "permission"
 EVENT_QUESTION = "question"
 EVENT_FINISHED = "finished"
 EVENT_ERROR = "error"
+EVENT_JOB = "job"            # фоновое задание закончилось (A36)
 
 #: ключ настройки -> вид события
 _EVENT_SETTING = {
@@ -31,6 +33,7 @@ _EVENT_SETTING = {
     EVENT_QUESTION: "questions",
     EVENT_FINISHED: "finished",
     EVENT_ERROR: "errors",
+    EVENT_JOB: "finished",
 }
 
 #: концы фраз, после которых агент явно ждёт ответа человека (без знака вопроса)
@@ -299,6 +302,8 @@ def message_for(event_kind, detail="") -> tuple[str, str]:
         return "ИИ-агент", "задал вопрос"
     if event_kind == EVENT_FINISHED:
         return "ИИ-агент", "закончил"
+    if event_kind == EVENT_JOB:
+        return "Фоновое задание", detail or "закончено"
     if event_kind == EVENT_ERROR:
         return "Ошибка ИИ-агента", detail or "неизвестная ошибка"
     return "ИИ-агент", detail

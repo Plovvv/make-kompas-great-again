@@ -110,6 +110,8 @@ CLAUDE_APPEND_PROMPT = (
     "(catalog_search, part_create_from_standard). Готовую или открытую в КОМПАС деталь меняй через model_info, model_edit_preview и model_edit_apply, чертёж делай через drawing_preview и drawing_create "
     "(part_params и part_params_set для размеров закрытых файлов). "
     "Деталь по месту в открытой сборке: kompas_selection, assembly_part_preview, assembly_part_add. "
+    "Долгую работу из многих шагов (чертежи всех деталей сборки, пачка деталей) ставь заданием job_submit: оно идёт в "
+    "фоне, пока оно идёт, записывать нельзя, а состояние читай через job_status. "
     "Не создавай файлов в рабочей папке и не запускай команды: всё нужное есть в инструментах MKGA."
 )
 
