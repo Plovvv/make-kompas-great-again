@@ -201,6 +201,7 @@ class AgentWindow(WindowBase):
         self.register("acp_note", self.render_note)
         self.register("kompas_link", self._on_kompas_link)
         self.register("append_selection", self._on_append_selection)
+        self.register("open_sketch", self._on_open_sketch)
         self._refresh_models()
         self._refresh_list()
         self.new_conversation()
@@ -544,12 +545,13 @@ class AgentWindow(WindowBase):
     def _show_plus_menu(self) -> None:
         """Меню «+» у строки запроса (A38, A27): способы добавить контекст к заданию.
 
-        Точка расширения: сюда добавятся «Знания» (A35), «Набросок» (A37) и «Автоматизация» (A34), когда их
-        инструменты будут построены — сейчас пунктов для них нет.
+        Точка расширения: сюда добавятся «Знания» (A35) и «Автоматизация» (A34), когда их инструменты будут
+        построены; «Набросок на виде» (A37) уже здесь.
         """
         menu = tk.Menu(self.root, tearoff=0)
         menu.add_command(label="Прикрепить файл", command=self.attachments.choose)
         menu.add_command(label="Приложить выделенное", command=self._append_selection)
+        menu.add_command(label="Набросок на виде", command=self._start_sketch)
         try:
             x = self.plus_btn.winfo_rootx()
             y = self.plus_btn.winfo_rooty() + self.plus_btn.winfo_height()
@@ -591,6 +593,35 @@ class AgentWindow(WindowBase):
             self.input.focus_set()
         except tk.TclError:
             pass
+
+    def _start_sketch(self) -> None:
+        """«Набросок на виде» (A37): снимок текущего вида активного документа, затем окно наброска."""
+        def read(ctx) -> None:
+            try:
+                from mkga.core.viewshot import snapshot_active, view_text
+                shot = snapshot_active(ctx.kompas())
+            except Exception as exc:  # noqa: BLE001 - без КОМПАСа/не 3D: честное сообщение
+                self.post("acp_note", f"Снимок вида недоступен: {exc}")
+                return
+            self.post("open_sketch", (shot.png, view_text(shot)))
+
+        self.run_in_background(read, "Снимок вида")
+
+    def _on_open_sketch(self, payload) -> None:
+        """Событие из рабочего потока: открыть окно наброска поверх снимка (A37)."""
+        from .sketch_ui import open_sketch
+        data, view_text = payload
+        open_sketch(self.root, data, view_text, self._sketch_done, self.theme)
+
+    def _sketch_done(self, data: bytes, text: str) -> None:
+        """Набросок готов: картинка идёт вложением, описание в текст задания."""
+        try:
+            attachment = ai_attachments.from_bytes("набросок.png", data)
+        except ai_attachments.AttachmentError as exc:
+            self.set_status(str(exc))
+            return
+        self.attachments.add(attachment)
+        self._on_append_selection(text)
 
     def _beside_text(self) -> str:
         return "Рядом с КОМПАС" if os.name == "nt" else "Доступно только в Windows"

@@ -24,6 +24,7 @@ from mkga.core.api5 import Api5  # noqa: E402
 from mkga.core.kompas import connect  # noqa: E402
 from mkga.core.model3d import Part  # noqa: E402
 
+ALL = ()
 WORDS = ("view", "orient", "project", "camera", "zoom", "rotat")
 
 
@@ -40,6 +41,28 @@ def member_names(obj) -> list[str]:
     except Exception as e:  # noqa: BLE001
         names.append(f"<ошибка: {e}>")
     return sorted(set(names))
+
+
+def all_members(obj, limit: int = 90) -> list[str]:
+    """Все имена членов (для объектов, о которых мы ничего не знаем)."""
+    names: list[str] = []
+    try:
+        ti = obj._oleobj_.GetTypeInfo()
+        attr = ti.GetTypeAttr()
+        for i in range(min(attr.cFuncs, limit)):
+            names.append(ti.GetNames(ti.GetFuncDesc(i).memid)[0])
+    except Exception as e:  # noqa: BLE001
+        names.append(f"<ошибка: {e}>")
+    return sorted(set(names))
+
+
+def attempt(report: dict, key: str, fn) -> None:
+    """Выполнить пробу и записать результат или ошибку; одна неудача не останавливает остальные."""
+    try:
+        value = fn()
+        report[key] = value if isinstance(value, (dict, list, int, float, bool, type(None))) else str(value)
+    except Exception as e:  # noqa: BLE001
+        report[key] = f"<{type(e).__name__}: {e}>"
 
 
 def png_size(data: bytes):
@@ -95,6 +118,51 @@ def main(argv: list[str]) -> int:
                                             "name": str(getattr(value, "Name", None))}
                 except Exception as e:  # noqa: BLE001
                     report[f"vpm.{sub}"] = f"<{type(e).__name__}: {e}>"
+        app7 = kompas.app7
+        attempt(report, "window.members", lambda: all_members(app7.ActiveWindow))
+        attempt(report, "frames.members", lambda: all_members(doc.DocumentFrames))
+        attempt(report, "frame0.members", lambda: all_members(doc.DocumentFrames.Item(0)))
+        attempt(report, "frame0.window", lambda: all_members(doc.DocumentFrames.Item(0).Window))
+        attempt(report, "doc3d.members", lambda: all_members(doc))
+        if vpm is not None:
+            attempt(report, "vpm.all_members", lambda: all_members(vpm))
+            attempt(report, "vpm.proj0.all", lambda: all_members(vpm.ViewProjection(0)))
+            attempt(report, "vpm.proj_values", lambda: [
+                {k: str(getattr(vpm.ViewProjection(i), k, None)) for k in
+                 ("Name", "Current", "IsCurrent", "Active", "Type", "Standard", "Id")}
+                for i in range(int(vpm.Count))])
+            attempt(report, "vpm.BaseUserOrientation.all", lambda: all_members(vpm.BaseUserOrientation))
+            attempt(report, "vpm.BaseUserOrientation.name", lambda: vpm.BaseUserOrientation.Name)
+        # API5: коллекция проекций документа и ZoomPrevNextOrAll
+        def api5_collection():
+            kobj = api.query(kompas.api5, "KompasObject")
+            d3 = api.query(api.call(kobj, "ActiveDocument3D"), "ksDocument3D")
+            coll = api.call(d3, "GetViewProjectionCollection")
+            out = {"type": str(type(coll)), "members": all_members(coll) if hasattr(coll, "_oleobj_") else None}
+            for k in ("Count", "count", "GetCount"):
+                try:
+                    out[k] = str(getattr(coll, k))
+                except Exception as e:  # noqa: BLE001
+                    out[k] = f"<{type(e).__name__}>"
+            return out
+        attempt(report, "api5.GetViewProjectionCollection", api5_collection)
+        # установить стандартную ориентацию в СВОЕЙ детали и убедиться, что снимок меняется
+        if vpm is not None:
+            def rotate_check():
+                import hashlib
+                from mkga.core.viewshot import snapshot_active as snap
+                result = []
+                for i in range(min(int(vpm.Count), 4)):
+                    item = vpm.ViewProjection(i)
+                    for method in ("Set", "Apply", "Activate", "SetCurrent"):
+                        if hasattr(item, method):
+                            getattr(item, method)()
+                            break
+                    shot = snap(kompas)
+                    result.append({"i": i, "name": str(getattr(item, "Name", "?")),
+                                   "sha": hashlib.sha1(shot.png).hexdigest()[:10]})
+                return result
+            attempt(report, "rotate_check", rotate_check)
         from mkga.core.viewshot import snapshot_active, view_text
         try:
             shot = snapshot_active(kompas)
