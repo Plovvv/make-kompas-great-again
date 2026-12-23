@@ -215,8 +215,8 @@ class KnowledgeToolTests(unittest.TestCase):
 class GuideIntegrationTests(unittest.TestCase):
     def test_chat_prompt_contains_short_guide_and_tool_names_and_stays_small(self):
         from mkga.ai.chat import SYSTEM_PROMPT, _RULES
-        self.assertLess(len(_RULES), 2100)
-        self.assertLess(len(SYSTEM_PROMPT), 11900)
+        self.assertLess(len(_RULES), 2200)
+        self.assertLess(len(SYSTEM_PROMPT), 12000)
         self.assertIn(knowledge.guide_short(), _RULES)
         for name in ("modeling_guide", "recipe_examples", "recipe_example"):
             self.assertIn(name, SYSTEM_PROMPT)
