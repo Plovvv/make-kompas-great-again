@@ -40,25 +40,46 @@ def main() -> int:
     kompas = connect()
     with Part.new(kompas) as part:
         top = part.top
-        cont = None
-        for label, obj in (("TopPart", top), ("doc", part.doc)):
+        holders = [("TopPart", top), ("doc", part.doc)]
+        for name in ("Owner", "Part"):
             try:
-                cont = com_iface.get(obj, "ISheetMetalContainer", "SheetMetalBodies")
-                print("QueryInterface ISheetMetalContainer ок у", label, "->", cont)
-                holder = obj
+                holders.append((f"TopPart.{name}", getattr(top, name)))
+            except Exception as exc:  # noqa: BLE001
+                print("нет", name, exc)
+        holder = None
+        for label, obj in holders:
+            for member in ("SheetMetalBodies", "SheetMetalPlates"):
+                try:
+                    got = com_iface.get(obj, "ISheetMetalContainer", member)
+                    print("QI ISheetMetalContainer.", member, "ок у", label, "->", got)
+                    holder = holder or obj
+                except Exception as exc:  # noqa: BLE001
+                    print("QI", member, "у", label, "не вышел:", str(exc)[:150])
+        if holder is None:
+            print("контейнер не найден ни у одного носителя")
+            return 0
+        for member in ("SheetMetalBodies", "SheetMetalPlates", "SheetMetalShoulders", "SheetMetalLineBends",
+                       "SheetMetalBends", "SheetMetalSketchBends", "SheetMetalCuts", "SheetMetalFlangings"):
+            try:
+                coll = com_iface.get(holder, "ISheetMetalContainer", member)
+                print(member, "Count =", coll.Count)
+            except Exception as exc:  # noqa: BLE001
+                print(member, "не прочитан:", str(exc)[:150])
+        with part.sketch("XOY") as sk:
+            sk.rect(-40, -30, 80, 60)
+        for variant in ("Bodies", "Plates"):
+            try:
+                coll = com_iface.get(holder, "ISheetMetalContainer", "SheetMetal" + variant)
+                item = coll.Add()
+                item.Sketch = sk.raw
+                item.Thickness = 2.0
+                if variant == "Bodies":
+                    item.Radius = 3.0
+                print(variant, "Update:", item.Update(), "Valid:", item.Valid)
+                print("  объём мм3 (ожидается 9600):", part.volume_mm3)
                 break
             except Exception as exc:  # noqa: BLE001
-                print("QueryInterface у", label, "не вышел:", exc)
-        if cont is not None:
-            cont = com_iface.get(holder, "ISheetMetalContainer", "SheetMetalBodies")
-            with part.sketch("XOY") as sk:
-                sk.rect(-40, -30, 80, 60)
-            body = cont.Add()
-            body.Sketch = sk.raw
-            body.Thickness = 2.0
-            body.Radius = 3.0
-            print("Update:", body.Update(), "Valid:", body.Valid)
-            print("объём мм3 (ожидается 9600):", part.volume_mm3)
+                print(variant, "построение не вышло:", str(exc)[:200])
     return 0
 
 
