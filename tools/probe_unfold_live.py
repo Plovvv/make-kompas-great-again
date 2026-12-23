@@ -382,23 +382,44 @@ def drawing_step(kompas, out: Path) -> None:
         views = doc.ViewsAndLayersManager.Views
         ok = views.AddStandartViews(str(source), "#Спереди", (1,), 100.0, 100.0, 1.0, 20.0, 20.0)
         print("основной вид:", ok, "видов", views.Count)
-        manager = com_iface.get(views.View(0), "IViewProjectionManager", "AddUnfoldProjection") \
-            if False else None
-        for place in ((200.0, 150.0), [200.0, 150.0], 0, None):
-            try:
-                holder = views.View(0)
-                projections = com_iface.call(holder, "IViewProjectionManager", "AddUnfoldProjection", place)
-                print(f"AddUnfoldProjection({place}) ->", projections)
-                break
-            except Exception as exc:  # noqa: BLE001
-                print(f"AddUnfoldProjection({place}) ошибка:", str(exc)[:120])
-        print("видов теперь", views.Count)
-        for i in range(int(views.Count)):
-            v = views.View(i)
-            try:
-                print("  вид", i, getattr(v, "Name", "?"), "габарит", v.GetGabarit())
-            except Exception as exc:  # noqa: BLE001
-                print("  вид", i, "габарит не прочитан:", str(exc)[:80])
+        view = views.View(0)
+        print("видов:", views.Count)
+        import pythoncom
+        tlb = pythoncom.LoadRegTypeLib("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 1, 0, 0)
+        for i in range(tlb.GetTypeInfoCount()):
+            iname = tlb.GetDocumentation(i)[0]
+            if iname in ("IView", "IDrawingView", "IAssociationView", "IViewDesignation"):
+                ti = tlb.GetTypeInfo(i)
+                names = {ti.GetNames(ti.GetFuncDesc(j).memid)[0] for j in range(ti.GetTypeAttr().cFuncs)}
+                print(iname, sorted(n for n in names if re.search("gabarit|rect|size|width|height|bound|contour",
+                                                                    n, re.I)))
+        for mode in ("до развёртки", "Unfold=True+BendLinesVisible"):
+            if mode != "до развёртки":
+                try:
+                    com_iface.call(view, "IAssociationView", "Unfold", True)
+                except Exception:  # noqa: BLE001
+                    pass
+                for name, value in (("Unfold", True), ("BendLinesVisible", True)):
+                    try:
+                        com_iface.put(view, "IAssociationView", name, value)
+                    except Exception as exc:  # noqa: BLE001
+                        try:
+                            setattr(view, name, value)
+                        except Exception as exc2:  # noqa: BLE001
+                            print("  не записан", name, str(exc)[:60], str(exc2)[:60])
+                print("  Update:", view.Update())
+                try:
+                    print("  Rebuild:", com_iface.call(view, "IAssociationView", "Rebuild"))
+                except Exception as exc:  # noqa: BLE001
+                    print("  Rebuild ошибка:", str(exc)[:100])
+            for member in ("GetGabarit", "GetGabaritRect", "Gabarit", "GetViewGabarit"):
+                try:
+                    outs = com_iface.out_doubles(4)
+                    res = com_iface.call(view, "IView", member, *outs)
+                    print(f"  {mode}: {member} ->", res, [round(o.value, 3) for o in outs])
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    print(f"  {mode}: {member} нет:", str(exc)[:60])
         target = out / "unfold_drawing.cdw"
         kompas.save_as(session, doc, target)
     finally:
