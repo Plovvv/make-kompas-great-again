@@ -348,6 +348,69 @@ def unfold_params(kompas):
             part.close()
 
 
+def drawing_step(kompas, out: Path) -> None:
+    """Шаг 2: своя деталь с отгибом и параметрами развёртки -> файл, чертёж, вид развёртки, PNG, габарит вида.
+
+    Идёт даже при Unfold False. Файлы только в папке `out` (новая, своя). Place пробуем несколькими видами.
+    """
+    from mkga.core import api5
+    from mkga.core import constants as C
+    from mkga.core.safe_io import BackupStore
+    out.mkdir(parents=True, exist_ok=True)
+    store = BackupStore(out / "backups")
+    session = store.begin("probe", "проба развёртки")
+    source = out / "unfold_part.m3d"
+    part = new_bent(kompas)
+    try:
+        for label, action in (
+                ("UnfoldPlane", lambda: setattr(com_iface.get(part.top, "ISheetMetalContainer",
+                                                              "SheetMetalBendUnfoldParameters"),
+                                                "UnfoldPlane", part.top.DefaultObject(1))),
+                ("UpdateParam", lambda: com_iface.get(part.top, "ISheetMetalContainer",
+                                                      "SheetMetalBendUnfoldParameters").UpdateParam()),
+                ("Unfold=True", lambda: setattr(com_iface.get(part.top, "ISheetMetalContainer",
+                                                              "SheetMetalBendUnfoldParameters"), "Unfold", True))):
+            try:
+                print("  модель:", label, action())
+            except Exception as exc:  # noqa: BLE001
+                print("  модель:", label, "ошибка", str(exc)[:80])
+        part.save_as(session, source)
+    finally:
+        part.close()
+    doc = kompas.new_document(C.ksDocumentDrawing, False)
+    try:
+        views = doc.ViewsAndLayersManager.Views
+        ok = views.AddStandartViews(str(source), "#Спереди", (1,), 100.0, 100.0, 1.0, 20.0, 20.0)
+        print("основной вид:", ok, "видов", views.Count)
+        manager = com_iface.get(views.View(0), "IViewProjectionManager", "AddUnfoldProjection") \
+            if False else None
+        for place in ((200.0, 150.0), [200.0, 150.0], 0, None):
+            try:
+                holder = views.View(0)
+                projections = com_iface.call(holder, "IViewProjectionManager", "AddUnfoldProjection", place)
+                print(f"AddUnfoldProjection({place}) ->", projections)
+                break
+            except Exception as exc:  # noqa: BLE001
+                print(f"AddUnfoldProjection({place}) ошибка:", str(exc)[:120])
+        print("видов теперь", views.Count)
+        for i in range(int(views.Count)):
+            v = views.View(i)
+            try:
+                print("  вид", i, getattr(v, "Name", "?"), "габарит", v.GetGabarit())
+            except Exception as exc:  # noqa: BLE001
+                print("  вид", i, "габарит не прочитан:", str(exc)[:80])
+        target = out / "unfold_drawing.cdw"
+        kompas.save_as(session, doc, target)
+    finally:
+        kompas.close_document(doc)
+    try:
+        png = out / "unfold_drawing.png"
+        png.write_bytes(api5.render_drawing(kompas, out / "unfold_drawing.cdw"))
+        print("PNG:", png)
+    except Exception as exc:  # noqa: BLE001
+        print("PNG чертежа не вышел:", str(exc)[:150])
+
+
 def main() -> int:
     ensure_utf8_output()
     what = sys.argv[1] if len(sys.argv) > 1 else "list"
@@ -355,7 +418,8 @@ def main() -> int:
         list_names()
         return 0
     kompas = connect()
-    {"unfoldparams": unfold_params, "straighten6": straighten6, "straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
+    {"unfolddrawing": lambda k: drawing_step(k, Path(sys.argv[2]) if len(sys.argv) > 2 else Path("unfold-out")),
+     "unfoldparams": unfold_params, "straighten6": straighten6, "straighten5": straighten5, "straighten4": straighten4, "straighten3": straighten3, "straighten2": straighten2, "straighten": straighten, "unfold": unfold, "sketchbend": sketch_bend}[what](kompas)
     return 0
 
 
