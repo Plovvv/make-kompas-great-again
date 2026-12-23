@@ -60,6 +60,23 @@ class LiveMaterialsTests(unittest.TestCase):
         for info in restored.parts.values():
             self.assertEqual((info.material, info.density_g_cm3), before[info.path])
 
+    def test_apply_to_open_part_in_memory(self):
+        """Материал открытой детали ставится в памяти: масса = объём × плотность."""
+        import math
+        from mkga.core import materials as M
+        from mkga.core.model3d import Part
+        petg = next(m for m in M.SEED if m.name.startswith("PETG"))
+        with Part.new(self.k) as part:
+            with part.sketch("XOY") as sk:
+                sk.circle(0, 0, 10)
+            part.extrude(sk, 20)
+            volume = math.pi * 10 ** 2 * 20
+            report = M.apply_to_open_part(self.k, part.doc, petg)
+            self.assertGreater(report["mass_before_g"], 0)
+            expected = volume * petg.density / 1000.0
+            self.assertAlmostEqual(report["mass_after_g"] / expected, 1.0, delta=2e-3)
+            self.assertAlmostEqual(part.density, petg.density, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

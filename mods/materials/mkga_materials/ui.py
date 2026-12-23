@@ -286,6 +286,13 @@ class MaterialsWindow(ModWindow):
         if path:
             self.asm_var.set(path)
 
+    def _show_changes(self, changes) -> None:
+        """В этом окне нет карточки «Изменения»: список файлов показываем в журнале (в базовом окне дерево)."""
+        if getattr(self, "changes_tree", None) is not None:
+            return super()._show_changes(changes)
+        for c in changes:
+            self.log(f"Файл: {Path(c.path).name} ({c.kind})", tag="muted")
+
     # --- применение (рабочий поток) ---------------------------------------------------------------
     def _assembly_values(self, write: bool):
         return (self._current_material(), self.asm_var.get().strip(), self.filter_var.get().strip(), write)
