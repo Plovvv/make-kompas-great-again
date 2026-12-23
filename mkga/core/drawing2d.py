@@ -263,7 +263,7 @@ def _add_section(doc, source: Path, base: _View, line: tuple, model: ModelData) 
         view.BaseView = base.view
         view.BaseObject = cut
         view.Section = True
-        view.ProjectionLink = True
+        view.ProjectionLink = False        # со связью КОМПАС ставит разрез на место проекции, поверх других видов
         view.X, view.Y, view.Scale = 100.0, 100.0, 1.0
         view.Name = f"{SECTION_NAME}-{SECTION_NAME}"
         if not view.Update():
