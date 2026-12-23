@@ -40,21 +40,20 @@ def main() -> int:
     kompas = connect()
     with Part.new(kompas) as part:
         top = part.top
-        for how in ("SheetMetalContainer",):
+        cont = None
+        for label, obj in (("TopPart", top), ("doc", part.doc)):
             try:
-                print(how, "через атрибут:", getattr(top, how))
+                cont = com_iface.get(obj, "ISheetMetalContainer", "SheetMetalBodies")
+                print("QueryInterface ISheetMetalContainer ок у", label, "->", cont)
+                holder = obj
+                break
             except Exception as exc:  # noqa: BLE001
-                print(how, "атрибут не получен:", exc)
-        try:
-            cont = com_iface.get(top, "IPart7", "SheetMetalContainer")
-            print("контейнер через com_iface:", cont)
-        except Exception as exc:  # noqa: BLE001
-            print("com_iface не получил контейнер:", exc)
-            cont = None
+                print("QueryInterface у", label, "не вышел:", exc)
         if cont is not None:
+            cont = com_iface.get(holder, "ISheetMetalContainer", "SheetMetalBodies")
             with part.sketch("XOY") as sk:
                 sk.rect(-40, -30, 80, 60)
-            body = cont.SheetMetalBodies.Add()
+            body = cont.Add()
             body.Sketch = sk.raw
             body.Thickness = 2.0
             body.Radius = 3.0
