@@ -50,11 +50,11 @@ class SketchWindow(tk.Toplevel):
         self._crop_item: int | None = None
         self._photo = tk.PhotoImage(master=self, data=base64.b64encode(base_png).decode("ascii"))
         screen_w, screen_h = screen_size(self)
-        max_w, max_h = max(t.px(400), screen_w - t.px(120)), max(t.px(300), screen_h - t.px(190))
+        max_w, max_h = max(t.px(400), screen_w - t.px(120)), max(t.px(300), screen_h - t.px(380))
         # масштаб показа = zoom / sub: большие снимки уменьшаются, маленькие (284x302 при 110 dpi) растут
         want_w = min(max_w, t.px(560))
         if self.img_w < want_w and self.img_h < max_h:
-            self._zoom = max(1, min(int(max_w // self.img_w), int(max_h // self.img_h), math.ceil(want_w / self.img_w)))
+            self._zoom = max(1, min(int(max_w // self.img_w), int(max_h // self.img_h), math.ceil(want_w / self.img_w), 2))
             self._sub = 1
         else:
             self._zoom, self._sub = 1, max(1, math.ceil(max(self.img_w / max_w, self.img_h / max_h)))
@@ -70,9 +70,9 @@ class SketchWindow(tk.Toplevel):
         self.configure(background=p.bg)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self._build()
-        min_w, min_h = min(t.px(720), screen_w - t.px(40)), min(t.px(420), screen_h - t.px(80))
+        min_w, min_h = min(t.px(820), screen_w - t.px(40)), min(t.px(420), screen_h - t.px(230))
         width = max(min_w, min(self._photo.width() + t.px(32), screen_w - t.px(40)))
-        height = max(min_h, min(self._photo.height() + t.px(150), screen_h - t.px(80)))
+        height = max(min_h, min(self._photo.height() + t.px(150), screen_h - t.px(230)))
         self.minsize(min_w, min_h)
         self.geometry(geometry_over(owner, width, height))
         self.bind("<Control-z>", lambda _e: self.undo())
