@@ -26,7 +26,7 @@ READ_ONLY_TOOLS = frozenset({
     "kompas_status", "kompas_selection", "catalog_search", "catalog_describe", "part_inspect", "part_image",
     "recipe_validate",
     "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview", "assembly_part_preview", "assembly_fasten_preview", "part_params",
-    "model_info", "model_edit_preview", "vcs_status", "vcs_log",
+    "model_info", "model_edit_preview", "drawing_preview", "vcs_status", "vcs_log",
     "assembly_parts", "assembly_mass", "assembly_material_preview",
 })
 
@@ -34,7 +34,7 @@ READ_ONLY_TOOLS = frozenset({
 #: окном MKGA (`mkga/mcp/confirm.py`) и сессией отката.
 WRITING_TOOLS = frozenset({
     "part_create_from_standard", "recipe_create", "assembly_create", "assembly_part_add", "assembly_fasten", "part_params_set", "model_edit_apply", "assembly_material_apply",
-    "vcs_commit",
+    "drawing_create", "vcs_commit",
     "vcs_restore",
 })
 
