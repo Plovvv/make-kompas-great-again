@@ -56,8 +56,12 @@ class LiveAutomationCardTest(unittest.TestCase):
         job = automation_card.submit_background(self.auto, {"w": 40, "h": 30, "t": 5, "folder": str(self.out)},
                                                 store, start_worker=False)
         env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8", MKGA_JOBS_FAKE="")
+        # журнал исполнителя в файл (MKGA_LIVE_WORKER_LOG), чтобы разобрать плавающий сбой по нему
+        log_path = os.environ.get("MKGA_LIVE_WORKER_LOG")
+        self.worker_log = open(log_path, "ab") if log_path else subprocess.DEVNULL
+        self.addCleanup(lambda: self.worker_log.close() if log_path else None)
         self.worker = subprocess.Popen([sys.executable, "-m", "mkga", "jobs", "worker", "--idle", "5"],
-                                       cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                       cwd=ROOT, env=env, stdout=self.worker_log, stderr=subprocess.STDOUT)
         done = wait_for(lambda: (j := store.load(job.id)).is_final and j, 300)
         log = "\n".join(store.read_log(job.id))
         print(log)
