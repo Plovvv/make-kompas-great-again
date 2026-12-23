@@ -22,6 +22,7 @@ from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette
 from mkga.ui.window import ModWindow
 
+ALL_GROUPS = "Все группы"
 FIELDS = (("name", "Наименование (как в штампе)"), ("density", "Плотность, г/см³"), ("group", "Группа"),
           ("source", "Источник плотности"), ("note", "Заметка"), ("hatch", "Штриховка (номер стиля)"),
           ("color", "Цвет детали #RRGGBB"))
@@ -74,9 +75,9 @@ class MaterialsWindow(ModWindow):
         body.rowconfigure(0, weight=1)
         self.columns = Split(body, "horizontal", key="materials.columns", settings=getattr(self.ctx, "settings", None))
         self.columns.grid(row=0, column=0, sticky="nsew")
-        self.columns.add_pane(self._build_list(self.columns), min_px=t.px(300), weight=1)
+        self.columns.add_pane(self._build_list(self.columns), min_px=t.px(360), weight=1)
         right = Split(self.columns, "vertical", key="materials.right", settings=getattr(self.ctx, "settings", None))
-        right.add_pane(self._build_form(right), min_px=t.px(300), weight=4)
+        right.add_pane(self._build_form(right), min_px=t.px(300), weight=6)
         right.add_pane(self.build_log_card(right), min_px=t.px(90), weight=1)
         self.columns.add_pane(right, min_px=t.px(420), weight=2)
         self.right_split = right
@@ -101,10 +102,13 @@ class MaterialsWindow(ModWindow):
         bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
         bar.columnconfigure(0, weight=1)
         self.search_var = tk.StringVar()
-        self.group_var = tk.StringVar()
-        ttk.Entry(bar, textvariable=self.search_var, style="Card.TEntry").grid(row=0, column=0, sticky="ew")
+        self.group_var = tk.StringVar(value=ALL_GROUPS)
+        ttk.Label(bar, text="Поиск", style="Card.Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(bar, text="Группа", style="Card.Small.Muted.TLabel").grid(row=0, column=1, sticky="w",
+                                                                              padx=(t.pad_small, 0))
+        ttk.Entry(bar, textvariable=self.search_var, style="Card.TEntry").grid(row=1, column=0, sticky="ew")
         self.group_box = ttk.Combobox(bar, textvariable=self.group_var, state="readonly", width=14)
-        self.group_box.grid(row=0, column=1, padx=(t.pad_small, 0))
+        self.group_box.grid(row=1, column=1, padx=(t.pad_small, 0))
         self.tree = ttk.Treeview(card, columns=("name", "density", "group"), show="headings", selectmode="browse")
         for col, text, width in (("name", "МАТЕРИАЛ", 200), ("density", "г/см³", 70), ("group", "ГРУППА", 110)):
             self.tree.heading(col, text=text, anchor="w")
@@ -116,10 +120,12 @@ class MaterialsWindow(ModWindow):
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
         row = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
-        for i, (text, fn) in enumerate((("Стартовый набор", self._add_seed), ("Импорт…", self._import),
-                                         ("Экспорт…", self._export))):
+        row.columnconfigure((0, 1), weight=1, uniform="lib")
+        ttk.Button(row, text="Добавить стартовый набор", style="Card.TButton", command=self._add_seed).grid(
+            row=0, column=0, columnspan=2, sticky="ew")
+        for i, (text, fn) in enumerate((("Импорт…", self._import), ("Экспорт…", self._export))):
             ttk.Button(row, text=text, style="Card.TButton", command=fn).grid(
-                row=0, column=i, padx=(0 if i == 0 else t.pad_small, 0))
+                row=1, column=i, sticky="ew", padx=(0 if i == 0 else t.pad_small, 0), pady=(t.pad_small, 0))
         return card
 
     def _build_form(self, parent) -> ttk.Frame:
@@ -132,44 +138,46 @@ class MaterialsWindow(ModWindow):
         card = scroll.inner
         card.columnconfigure(1, weight=1)
         ttk.Label(card, text="Материал", style="Card.Heading.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        card.columnconfigure(0, weight=1)
         self.vars = {key: tk.StringVar() for key, _ in FIELDS}
-        for i, (key, label) in enumerate(FIELDS, start=1):
-            ttk.Label(card, text=label, style="Card.Muted.TLabel").grid(row=i, column=0, sticky="w",
-                                                                         pady=(t.px(4), 0), padx=(0, t.pad))
+        for i, (key, label) in enumerate(FIELDS):
+            ttk.Label(card, text=label, style="Card.Small.Muted.TLabel").grid(
+                row=1 + 2 * i, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
             if key == "group":
                 widget = ttk.Combobox(card, textvariable=self.vars[key], values=list(M.GROUPS))
             else:
                 widget = ttk.Entry(card, textvariable=self.vars[key], style="Card.TEntry")
-            widget.grid(row=i, column=1, sticky="ew", pady=(t.px(4), 0))
-        row = len(FIELDS) + 1
-        buttons = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        buttons.grid(row=row, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
-        for i, (text, fn) in enumerate((("Новый", self._new), ("Сохранить", self._save), ("★ Избранное", self._star),
+            widget.grid(row=2 + 2 * i, column=0, columnspan=2, sticky="ew")
+        row = 2 * len(FIELDS) + 1
+        buttons = ttk.Frame(outer, style="CardInner.TFrame", padding=0)       # вне прокрутки: всегда на виду
+        buttons.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
+        for i, (text, fn) in enumerate((("Новый", self._new), ("Сохранить", self._save), ("★", self._star),
                                          ("Удалить", self._delete))):
+            buttons.columnconfigure(i, weight=1, uniform="form")
             ttk.Button(buttons, text=text, style="Card.TButton", command=fn).grid(
-                row=0, column=i, padx=(0 if i == 0 else t.pad_small, 0))
+                row=0, column=i, sticky="ew", padx=(0 if i == 0 else t.pad_small, 0))
         ttk.Separator(card).grid(row=row + 1, column=0, columnspan=2, sticky="ew", pady=t.pad_small)
-        ttk.Label(card, text="Сборка .a3d (пусто: активная)", style="Card.Muted.TLabel").grid(
-            row=row + 2, column=0, sticky="w", padx=(0, t.pad))
+        ttk.Label(card, text="Сборка .a3d (пусто: активная)", style="Card.Small.Muted.TLabel").grid(
+            row=row + 2, column=0, columnspan=2, sticky="w")
         self.asm_var = tk.StringVar()
         self.filter_var = tk.StringVar()
         entry = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        entry.grid(row=row + 2, column=1, sticky="ew")
+        entry.grid(row=row + 3, column=0, columnspan=2, sticky="ew")
         entry.columnconfigure(0, weight=1)
         ttk.Entry(entry, textvariable=self.asm_var, style="Card.TEntry").grid(row=0, column=0, sticky="ew")
         ttk.Button(entry, text="Файл…", style="Card.TButton", command=self._choose_assembly).grid(
             row=0, column=1, padx=(t.pad_small, 0))
-        ttk.Label(card, text="Только детали по имени (регулярное выражение)", style="Card.Muted.TLabel").grid(
-            row=row + 3, column=0, sticky="w", padx=(0, t.pad), pady=(t.px(4), 0))
+        ttk.Label(card, text="Только детали по имени (регулярное выражение)", style="Card.Small.Muted.TLabel").grid(
+            row=row + 4, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
         ttk.Entry(card, textvariable=self.filter_var, style="Card.TEntry").grid(
-            row=row + 3, column=1, sticky="ew", pady=(t.px(4), 0))
+            row=row + 5, column=0, columnspan=2, sticky="ew")
         return outer
 
     # --- список и форма ---------------------------------------------------------------------------
     def _refresh(self) -> None:
-        self.group_box.configure(values=["", *self.library.groups()])
+        self.group_box.configure(values=[ALL_GROUPS, *self.library.groups()])
         self.tree.delete(*self.tree.get_children())
-        for m in self.library.search(self.search_var.get(), self.group_var.get()):
+        for m in self.library.search(self.search_var.get(), "" if self.group_var.get() == ALL_GROUPS else self.group_var.get()):
             self.tree.insert("", "end", iid=m.key, values=(("★ " if m.favorite else "") + m.name,
                                                            f"{m.density:g}".replace(".", ","), m.group))
 
