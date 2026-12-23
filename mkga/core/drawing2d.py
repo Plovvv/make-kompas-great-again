@@ -93,12 +93,30 @@ def _flat_bounds(top) -> tuple:
         params = com_iface.get(top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
     except Exception as exc:  # noqa: BLE001
         raise KompasError("unfold: у детали нет листового тела (развёртка только для листовых деталей)") from exc
+    best = None
     with com_errors("габарит развёртки"):
-        params.Unfold = True
-        try:
-            return tuple(read_bounds(top))
-        finally:
-            params.Unfold = False
+        faces = list(com_iface.get(top, "IFeature7", "ModelObjects", C.o3d_face) or ())
+        for face in faces:
+            if not getattr(face, "IsPlanar", False):
+                continue
+            try:
+                params.UnfoldPlane = face          # без неподвижной грани Unfold=True габарит не меняет (v25, 23.12.2026)
+                params.FixedFaces = [face]
+                params.Unfold = True
+                bounds = tuple(read_bounds(top))
+            except Exception:  # noqa: BLE001
+                continue
+            finally:
+                try:
+                    params.Unfold = False
+                except Exception:  # noqa: BLE001
+                    pass
+            size = max(abs(bounds[i + 3] - bounds[i]) for i in range(3))
+            if best is None or size > best[0] + 1e-6:
+                best = (size, bounds)
+    if best is None:
+        raise KompasError("unfold: КОМПАС не развернул деталь ни от одной плоской грани")
+    return best[1]
 
 
 def _project(view, point: Sequence[float]) -> tuple[float, float]:
