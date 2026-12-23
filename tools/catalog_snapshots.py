@@ -1,6 +1,6 @@
 """Снимки деталей каталога из запущенного КОМПАС для ревизии (C09): по среднему типоразмеру каждого файла.
 
-    python tools/catalog_snapshots.py КАТАЛОГ [--only id id ...]
+    python tools/catalog_snapshots.py КАТАЛОГ [--only id id=типоразмер ...]
 
 Детали и картинки пишутся только во временную папку и в КАТАЛОГ; документы открываются скрытыми, чужие не трогаются.
 Затем `python tools/catalog_audit.py --previews КАТАЛОГ` собирает листы-галереи.
@@ -45,25 +45,26 @@ def main(argv=None) -> int:
         work = Path(tmp)
         ctx = ModContext(mod_dir=MOD_DIR, data_dir=work / "data", connect=lambda: kompas, mod_id="components",
                          backups=BackupStore(work / "store"))
-        for std_id in sorted(args.only or catalog.standards):
+        for item in sorted(args.only or catalog.standards):
+            std_id, _, wanted = item.partition("=")           # «id» (средний типоразмер) или «id=типоразмер»
             std = catalog.standards[std_id]
+            name = item.replace("=", " ").replace("/", "-").replace('"', "")
             try:
-                size = middle(std.size_labels)
+                size = wanted or middle(std.size_labels)
                 length = None
                 if std.has_length:
                     lengths = std.lengths_for(size)
                     length = middle(lengths) if lengths else std.length_default
                     if std.length_free:
                         length = 60.0 if std.length_free[0] <= 60 <= std.length_free[1] else std.length_default
-                folder = work / std_id
-                folder.mkdir()
+                folder = Path(tempfile.mkdtemp(dir=work))
                 part = create_part(ctx, Request(std, size, length, folder, open_after=False))
                 with ctx.session(f"Снимок {std_id}") as session:
-                    api5.render_image(kompas, part.path, args.out / f"{std_id}.png", fmt="png", dpi=args.dpi, session=session)
+                    api5.render_image(kompas, part.path, args.out / f"{name}.png", fmt="png", dpi=args.dpi, session=session)
                 print(f"ok {std_id} {size}", flush=True)
             except Exception as exc:  # один неудачный файл не должен останавливать остальные
-                failed.append(std_id)
-                print(f"ОШИБКА {std_id}: {exc}", flush=True)
+                failed.append(item)
+                print(f"ОШИБКА {item}: {exc}", flush=True)
     print(f"готово, не получилось: {', '.join(failed) or 'нет'}")
     return 1 if failed else 0
 

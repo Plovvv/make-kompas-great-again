@@ -1,6 +1,7 @@
 """ЖИВАЯ проверка форм C04 «опора вала SK» и «опора вала SHF».
 
-Детали строятся в КОМПАС, объём сверяется с расчётом (допуск 1e-6: только призмы и цилиндры), файл сохраняется,
+Детали строятся в КОМПАС, объём сверяется с расчётом (допуск 1e-6, все типоразмеры; прорезь зажима,
+винт поперёк неё, у SHF ромбовидный фланец), файл сохраняется,
 открывается заново, читаются «Наименование», раздел спецификации (30, прочие изделия) и отсутствие резьбы.
 
     $env:MKGA_LIVE_KOMPAS = "1"; python -m unittest tests.test_live_shape_shaft_support -v
@@ -80,7 +81,7 @@ class LiveShaftSupportTests(unittest.TestCase):
             doc.Close(0)
 
     def test_sk_shaft_supports(self):
-        for size in ("SK8", "SK16", "SK40"):
+        for size in self.catalog.standards["shaft-support-sk"].size_labels:
             with self.subTest(size=size):
                 r = self.create("shaft-support-sk", size)
                 self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
@@ -91,7 +92,7 @@ class LiveShaftSupportTests(unittest.TestCase):
         self.check_saved(r)
 
     def test_shf_shaft_supports(self):
-        for size in ("SHF10", "SHF20", "SHF40"):
+        for size in self.catalog.standards["shaft-support-shf"].size_labels:
             with self.subTest(size=size):
                 r = self.create("shaft-support-shf", size)
                 self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)

@@ -1,6 +1,7 @@
 """Корпусной подшипник KP на двух лапах, ось вала OY."""
 import math
 
+from . import bearing_insert
 from .shapes import Shape, ShapeError, _need, _positive
 
 KEYS = ("d", "a", "b", "e", "g", "h", "s", "w", "Lk", "nk")
@@ -11,9 +12,9 @@ def projection(d):
     return d["Lk"] - d["nk"] - d["b"]/2
 
 
-def collar_radius(d):
-    """Условный наружный радиус кольца между посадкой и корпусом."""
-    return (d["d"]/2 + d["w"] - d["h"])/2
+def _insert(d):
+    """Вставка: радиус корпуса вокруг оси w - h, выступ кольца перед корпусом из Lk, nk и b."""
+    return bearing_insert.insert(d["d"], d["w"]-d["h"], projection(d), d["b"], d["Lk"])
 
 
 def check(d, length):
@@ -26,6 +27,7 @@ def check(d, length):
         raise ShapeError("Крепёжные отверстия выходят за подошву")
     if projection(d) <= 0 or d["nk"] >= d["b"]/2:
         raise ShapeError("Внутреннее кольцо должно выступать перед корпусом")
+    _insert(d)
 
 
 def outline(d):
@@ -39,12 +41,11 @@ def volume(d, length):
     r, b = d["w"]-d["h"], d["b"]
     area = d["a"]*d["g"] + 2*r*(d["h"]-d["g"]) + math.pi*r*r/2
     mounts = 2*math.pi*(d["s"]/2)**2*d["g"]
-    bore = math.pi*(d["d"]/2)**2
-    return (area-bore)*b - mounts + (math.pi*collar_radius(d)**2-bore)*projection(d)
+    return area*b - mounts + bearing_insert.volume_change(_insert(d))
 
 
 def build(part, d, length):
-    """Построить подошву и корпус, затем кольцо и отверстия."""
+    """Построить подошву и корпус, затем вставку, крепёжные и стопорные отверстия."""
     front = projection(d)
     r, h, g, a = d["w"]-d["h"], d["h"], d["g"], d["a"]/2
     with part.sketch("XOZ") as body:      # вторая координата эскиза на XOZ равна -z
@@ -54,16 +55,12 @@ def build(part, d, length):
     with part.sketch("XOY") as trim:
         trim.rect(-d["a"], -front, 2*d["a"], front+1)
     part.cut_extrude(trim, direction="both")
-    with part.sketch("XOZ") as collar:
-        collar.circle(0, -d["h"], collar_radius(d))
-    part.extrude(collar, d["Lk"], direction="reverse")
-    with part.sketch("XOZ") as bore:
-        bore.circle(0, -d["h"], d["d"]/2)
-    part.cut_extrude(bore, direction="both")
+    bearing_insert.build(part, _insert(d), h)
     with part.sketch("XOY") as holes:
         for x in (-d["e"]/2, d["e"]/2):
             holes.circle(x, -front-d["b"]/2, d["s"]/2)
     part.cut_extrude(holes, direction="both")
+    bearing_insert.screws(part, _insert(d), h, second_up=False)
 
 
 def draw(d, length=None):
@@ -73,7 +70,7 @@ def draw(d, length=None):
     gap = d["a"]*0.08
     size = gap/3
     prims = _poly(outline(d))
-    prims.extend([Circle(0,h,collar_radius(d)), Circle(0,h,d["d"]/2)])
+    prims.extend(Circle(0,h,radius) for radius in bearing_insert.draw_circles(_insert(d)))
     for x in (-d["e"]/2, d["e"]/2):
         for edge in (x-d["s"]/2, x+d["s"]/2):
             prims.append(Line(edge,0,edge,d["g"],HIDDEN))
@@ -84,7 +81,9 @@ def draw(d, length=None):
     return _finish(prims,[(-a-3*gap,-3*gap,a+3*gap,w+gap)])
 
 
-SHAPES = {"bearing_kp": Shape("bearing_kp", "Подшипник корпусной KP", KEYS, False, "", check, volume, build)}
+# допуск объёма: КОМПАС неточно считает массу на пересечениях цилиндров (стопорные отверстия в кольце), живьём не измерено
+SHAPES = {"bearing_kp": Shape("bearing_kp", "Подшипник корпусной KP", KEYS, False, "", check, volume, build,
+                              volume_tol=2e-3)}
 DRAWERS = {"bearing_kp": draw}
 LEGENDS = {"bearing_kp": list(zip(KEYS, ("диаметр вала","длина подошвы","ширина подошвы","шаг отверстий",
     "толщина подошвы","высота оси","крепёжное отверстие","общая высота","ширина кольца","до заднего торца кольца"), KEYS))}
