@@ -82,6 +82,23 @@ class SlotTests(unittest.TestCase):
                 fasten.slot_from(a, b)
 
 
+class OrderPlanesTests(unittest.TestCase):
+    def plane(self, y, ny):
+        return {"surface": "plane", "point": (0.0, y, 0.0), "normal": (0.0, ny, 0.0)}
+
+    def test_upper_face_is_the_one_looking_up_along_y(self):
+        top, bottom = self.plane(10.0, 1.0), self.plane(0.0, -1.0)
+        self.assertEqual(fasten.order_planes(top, bottom), (0, 10.0))
+        self.assertEqual(fasten.order_planes(bottom, top), (1, 10.0))
+        self.assertEqual(fasten.order_planes(top, bottom, swap=True), (1, 10.0))
+
+    def test_faces_that_do_not_bound_a_plate_are_refused(self):
+        with self.assertRaises(fasten.FastenError):
+            fasten.order_planes(self.plane(10.0, 1.0), self.plane(0.0, 1.0))       # смотрят в одну сторону
+        with self.assertRaises(fasten.FastenError):
+            fasten.order_planes(self.plane(0.0, 1.0), self.plane(10.0, -1.0))      # смотрят друг на друга
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -119,4 +136,3 @@ class CountersinkTests(unittest.TestCase):
         self.assertEqual(seat.point, (8.0, 5.0, 10.0))
         self.assertTrue(fasten.same_axis(cone, hole((8, 5, -40), (0, 0, -1))))
         self.assertFalse(fasten.same_axis(cone, hole((20, 5, 0))))
-
