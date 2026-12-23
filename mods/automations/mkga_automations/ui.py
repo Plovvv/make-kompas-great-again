@@ -34,7 +34,16 @@ class AutomationsWindow(ModWindow):
         self.add_action("Импорт", self._import, params=self._ask_import_path)
         self.add_action("Удалить", self._delete, params=self._ask_current)
         self._changes_hint.configure(text="Файлы меняет только скрипт и только через откат")
+        self.root.after(300, self._give_form_room)
         self.refresh()
+
+    def _give_form_room(self) -> None:
+        """Форме полей четыре пятых высоты, журналу остальное (человек потом двигает границу сам)."""
+        try:
+            if self.right_split.saved() is None and self.right_split.total() > 1:
+                self.right_split.set_positions([int(self.right_split.total() * 0.80)])
+        except tk.TclError:
+            pass
 
     # --- построение -------------------------------------------------------------------------
     def _build_body(self) -> None:
@@ -47,17 +56,27 @@ class AutomationsWindow(ModWindow):
         self.category_box = ttk.Combobox(box, textvariable=self.category, state="readonly", values=[ALL])
         self.category_box.pack(fill="x", pady=(0, t.pad_small))
         self.category_box.bind("<<ComboboxSelected>>", lambda _e: self._render())
-        self.tree = ttk.Treeview(box, columns=("name", "cat"), show="headings", selectmode="browse", height=7)
+        self.tree = ttk.Treeview(box, columns=("name", "cat"), show="headings", selectmode="browse", height=4)
         self.tree.heading("name", text="НАЗВАНИЕ", anchor="w")
         self.tree.heading("cat", text="КАТЕГОРИЯ", anchor="w")
-        self.tree.column("name", width=t.px(170))
-        self.tree.column("cat", width=t.px(90))
+        self.tree.column("name", width=t.px(190))
+        self.tree.column("cat", width=t.px(100))
         self.tree.pack(fill="x")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
-        self.info = ttk.Label(box, style="Card.Muted.TLabel", wraplength=t.px(260), justify="left")
+        self.info = ttk.Label(box, style="Card.Muted.TLabel", wraplength=t.px(300), justify="left")
         self.info.pack(fill="x", pady=t.pad_small)
-        self.form = ttk.Frame(box, style="CardInner.TFrame")
-        self.form.pack(fill="x")
+        # Форма полей живёт справа, на месте таблицы файлов (у скрипта файлы заранее не известны): в узкой левой
+        # колонке при 200% она не вмещалась и «Папка» обрезалась.
+        card = self.changes_tree.master
+        for child in card.winfo_children():
+            if isinstance(child, ttk.Frame):
+                for label in child.winfo_children():
+                    if str(label.cget("text")).startswith("Что будет"):
+                        label.configure(text="Поля ввода")
+            elif child is not None:
+                child.grid_remove()
+        self.form = ttk.Frame(card, style="CardInner.TFrame")
+        self.form.grid(row=1, column=0, columnspan=2, sticky="new")
 
     def refresh(self) -> None:
         self.items = A.list_all(on_error=self.log)
@@ -108,7 +127,7 @@ class AutomationsWindow(ModWindow):
                 var = tk.StringVar(value="" if p.default is None else str(p.default))
                 row = ttk.Frame(self.form, style="CardInner.TFrame")
                 row.pack(fill="x")
-                ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True)
+                ttk.Entry(row, textvariable=var, width=12).pack(side="left", fill="x", expand=True)
                 if p.type in ("folder", "file"):
                     ttk.Button(row, text="…", width=3, command=lambda v=var, k=p.type: self._pick(v, k)).pack(side="left")
             self.vars[p.name] = var
