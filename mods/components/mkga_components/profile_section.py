@@ -352,16 +352,46 @@ def _void_points(v, per_arc: int = 6) -> list[Point]:
     return path_points(v, per_arc)
 
 
+class _Poly:
+    """Многоугольник с габаритом и готовыми рёбрами: проверка точки не ходит по всем рёбрам, если точка вне габарита."""
+
+    __slots__ = ("edges", "x0", "y0", "x1", "y1")
+
+    def __init__(self, pts: Sequence[Point]) -> None:
+        self.edges = [(pts[i][0], pts[i][1], pts[(i + 1) % len(pts)][0], pts[(i + 1) % len(pts)][1])
+                      for i in range(len(pts))]
+        self.x0 = min(p[0] for p in pts)
+        self.x1 = max(p[0] for p in pts)
+        self.y0 = min(p[1] for p in pts)
+        self.y1 = max(p[1] for p in pts)
+
+    def overlaps(self, other: "_Poly") -> bool:
+        return not (self.x1 < other.x0 or other.x1 < self.x0 or self.y1 < other.y0 or other.y1 < self.y0)
+
+    def contains(self, pt: Point) -> bool:
+        x, y = pt
+        if x < self.x0 or x > self.x1 or y < self.y0 or y > self.y1:
+            return False
+        inside = False
+        for x1, y1, x2, y2 in self.edges:
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                inside = not inside
+        return inside
+
+
 def void_conflicts(sec: "Section") -> list[tuple[int, int | None]]:
     """Полости, нарушающие правило «целиком в материале»: [(номер, с чем)], с чем = None для наружного контура. Нумерация с 0."""
-    outer = path_points(sec.outer, 6)
+    outer_pts = path_points(sec.outer, 6)
+    outer = _Poly(outer_pts)
     pts = [_void_points(v) for v in sec.voids]
+    polys = [_Poly(vp) for vp in pts]
     found: list[tuple[int, int | None]] = []
     for i, vp in enumerate(pts):
-        if not all(_inside(p, outer) for p in vp) or any(_inside(p, vp) for p in outer):
+        if not all(outer.contains(p) for p in vp) or any(polys[i].contains(p) for p in outer_pts):
             found.append((i, None))
         for j, other in enumerate(pts):
-            if i < j and (any(_inside(p, other) for p in vp) or any(_inside(p, vp) for p in other)):
+            if i < j and polys[i].overlaps(polys[j]) and (
+                    any(polys[j].contains(p) for p in vp) or any(polys[i].contains(p) for p in other)):
                 found.append((i, j))
     return found
 
