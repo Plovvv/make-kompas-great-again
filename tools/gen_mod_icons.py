@@ -101,7 +101,19 @@ def draw_bom(size: int = SIZE) -> raster.Image:
     return img
 
 
-ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom}
+def draw_automations(size: int = SIZE) -> raster.Image:
+    """«Мои автоматизации»: кнопка «пуск» (треугольник) над строками сохранённого скрипта."""
+    color = "#0F766E"
+    img = _base(size, color)
+    s = size
+    img.fill_sdf(polygon_sdf(_pts(s, [(0.30, 0.18), (0.30, 0.50), (0.60, 0.34)])), WHITE)
+    for i, width in enumerate((0.68, 0.50, 0.60)):
+        img.rrect(0.16 * s, (0.58 + 0.11 * i) * s, width * s, 0.055 * s, 0.027 * s, WHITE)
+    return img
+
+
+ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom,
+         "automations": draw_automations}
 
 
 def icon_path(mod_id: str) -> Path:
