@@ -105,20 +105,25 @@ def _main() -> int:
             twin.unlink()
             cyl.rename(folder / "tmp-rename.m3d")
             (folder / "tmp-rename.m3d").rename(twin)         # на диске деталь только под новым именем
-            proc = watcher(pids, "replace", twin, seconds=75, must="", for_all=True)
-            time.sleep(1.5)
-            count0 = k.app7.Documents.Count
-            os.startfile(str(asm))                            # как из Проводника
+            sys.path.insert(0, str(ROOT / "mods" / "rename"))
+            from mkga_rename.dialog import DialogError, DialogOpener
+            opener = DialogOpener(k, timeout=240)             # тот же код, что в моде: наблюдатель + os.startfile
             doc = None
-            for _ in range(120):
-                time.sleep(0.5)
-                if k.app7.Documents.Count > count0:
-                    doc = k.app7.Documents.Item(k.app7.Documents.Count - 1)
-                    break
-            finish(proc, "UIA")
+            try:
+                doc = opener(asm, twin)
+            except DialogError as e:
+                print("ИТОГ ОШИБКА:", e)
+            except Exception as e:  # noqa: BLE001
+                print("ИТОГ ОШИБКА (исключение):", repr(e))
+            for line in opener.last_log:
+                print("UIA", line)
             print("процессы КОМПАС после:", sorted(kompas_pids()))
+            try:
+                print("документов в КОМПАС:", [str(document_path(k.app7.Documents.Item(i)))
+                                              for i in range(k.app7.Documents.Count)])
+            except Exception as e:  # noqa: BLE001
+                print("список документов не получен:", repr(e))
             if doc is None:
-                print("ИТОГ ОШИБКА: документ не открылся")
                 return 1
             top = doc.TopPart
             names = [Path(str(top.Parts.Part(i).FileName)).name for i in range(top.Parts.Count)]

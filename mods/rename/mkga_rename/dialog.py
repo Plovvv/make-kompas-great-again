@@ -45,6 +45,7 @@ class DialogOpener:
         self.start = start or getattr(os, "startfile", None)
         self.sleep = sleep
         self.timeout = timeout
+        self.last_log: list[str] = []
 
     def _find(self, assembly: Path):
         docs = self.kompas.app7.Documents
@@ -70,6 +71,7 @@ class DialogOpener:
                 raise DialogError(f"{assembly.name}: окно замены не отработало за {int(self.timeout)} с")
             out = watcher.communicate()[0]
             lines = [x for x in (out or "").splitlines() if x.strip()]
+            self.last_log = lines
             doc = None
             while doc is None and time.monotonic() < deadline:     # сборка открывается после выбора файла
                 doc = self._find(assembly)
