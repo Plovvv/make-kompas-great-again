@@ -27,7 +27,7 @@
 
 ## Вызовы и что о них известно
 
-| Формат | Вызов | Откуда | Проверить на v25 |
+| Формат | Вызов | Откуда | Что проверялось на v25 (итог в начале файла) |
 |---|---|---|---|
 | STEP, STL | API5 `ksDocument3D.SaveAsToAdditionFormat`, `AdditionFormatParam().format` | [справка SDK](https://help.ascon.ru/KOMPAS_SDK/23/ru-RU/ksdocument3d_saveastoadditionformat.html), примеры с форума АСКОН | коды формата (из библиотеки типов `format_STEP`, `format_STL`; запасные 3 и 6), нет ли окон, единицы и точность STL |
 | PDF | `Application.Converter(<папка КОМПАС>\Pdf2d.dll).Convert(cdw, pdf, 0, False)` | [форум АСКОН](https://forum.ascon.ru/index.php?topic=25301.100) | `ksSystemPath(5)` даёт нужную папку, нет окон, все листы |
