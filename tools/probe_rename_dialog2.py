@@ -21,14 +21,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
-PS = ROOT / "tools" / "probe_rename_dlg.ps1"
+PS = ROOT / "mods" / "rename" / "mkga_rename" / "dlg.ps1"
+OLD_PS = ROOT / "tools" / "probe_rename_dlg.ps1"
 
 
 def watcher(pids, action, new_file="", seconds=60, must="mkga-probe-", for_all=False):
-    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS), "-Pids", ",".join(map(str, sorted(pids))),
-           "-Action", action, "-NewFile", str(new_file), "-Seconds", str(seconds), "-MustContain", must]
-    if for_all:
-        cmd.append("-ForAll")
+    """`replace`: наблюдатель мода (dlg.ps1, подробный лог, запасные способы нажатия); `cancel`: старый для уборки."""
+    if action == "replace":
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS), "-NewFile", str(new_file),
+               "-Seconds", str(seconds)]
+    else:
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OLD_PS), "-Pids",
+               ",".join(map(str, sorted(pids))), "-Action", action, "-NewFile", str(new_file), "-Seconds", str(seconds),
+               "-MustContain", must]
+        if for_all:
+            cmd.append("-ForAll")
     return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace", creationflags=0x08000000)
 
