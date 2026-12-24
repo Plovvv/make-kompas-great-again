@@ -36,6 +36,9 @@ from mkga.ui.window import ModWindow
 
 ALL_GROUPS = "Все разделы"
 PRINT_FIELDS = (("infill", "Заполнение, %"), ("wall", "Толщина стенок, мм"), ("top_bottom", "Крышки и дно, мм"))
+# какая ось детали смотрит вверх -> как это называется для человека (плоскости как в дереве КОМПАС)
+SIDES = {"Z": "плоскостью XY (так деталь ляжет в слайсере из STL)", "Y": "плоскостью ZX (горизонтальная в КОМПАС)",
+         "X": "плоскостью ZY (боковая)"}
 SEED_VERSION = 2            # растёт, когда в готовый список добавлены материалы: они один раз дописываются людям
 
 
@@ -159,9 +162,10 @@ class MaterialsWindow(ModWindow):
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
         body.columnconfigure(0, weight=1)
-        body.rowconfigure(0, weight=1)
+        body.rowconfigure(1, weight=1)
+        self._build_target(body).grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))   # шаг 1: сверху
         self.columns = Split(body, "horizontal", key="materials.steps", settings=getattr(self.ctx, "settings", None))
-        self.columns.grid(row=0, column=0, sticky="nsew")
+        self.columns.grid(row=1, column=0, sticky="nsew")
         self.columns.add_pane(self._build_list(self.columns), min_px=t.px(340), weight=2)
         self.columns.add_pane(self._build_steps(self.columns), min_px=t.px(420), weight=3)
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
@@ -208,6 +212,26 @@ class MaterialsWindow(ModWindow):
         self.more_button.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
         return card
 
+    def _build_target(self, parent) -> ttk.Frame:
+        t = self.theme
+        card = t.card(parent)
+        card.columnconfigure(0, weight=1)
+        ttk.Label(card, text="1. Что открыто в КОМПАС", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        self.refresh_button = ttk.Button(card, text=self.label("Обновить", "refresh"), style="Card.Ghost.TButton",
+                                         command=self._refresh_clicked)
+        self.refresh_button.grid(row=0, column=1, sticky="e")
+        self.target_label = ttk.Label(card, style="Card.TLabel", justify="left")
+        self.target_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        self.target_hint = ttk.Label(card, style="Materials.Small.TLabel", justify="left")
+        self.target_hint.grid(row=2, column=0, columnspan=2, sticky="w")
+
+        def rewrap(event) -> None:
+            for label in (self.target_label, self.target_hint):
+                label.configure(wraplength=max(t.px(200), event.width - 2 * t.pad - t.px(12)))
+
+        card.bind("<Configure>", rewrap, add="+")
+        return card
+
     def _build_steps(self, parent) -> ttk.Frame:
         t = self.theme
         holder = ttk.Frame(parent)
@@ -220,20 +244,8 @@ class MaterialsWindow(ModWindow):
         column.columnconfigure(0, weight=1)
         wrap = t.px(520)
 
-        first = t.card(column)
-        first.grid(row=0, column=0, sticky="ew")
-        first.columnconfigure(0, weight=1)
-        ttk.Label(first, text="1. Что открыто в КОМПАС", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
-        self.refresh_button = ttk.Button(first, text=self.label("Обновить", "refresh"), style="Card.Ghost.TButton",
-                                         command=self._refresh_clicked)
-        self.refresh_button.grid(row=0, column=1, sticky="e")
-        self.target_label = ttk.Label(first, style="Card.TLabel", wraplength=wrap, justify="left")
-        self.target_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
-        self.target_hint = ttk.Label(first, style="Materials.Small.TLabel", wraplength=wrap, justify="left")
-        self.target_hint.grid(row=2, column=0, columnspan=2, sticky="w")
-
         third = t.card(column)
-        third.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
+        third.grid(row=0, column=0, sticky="ew")
         third.columnconfigure(0, weight=1)
         ttk.Label(third, text="3. Поставьте материал", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
         self.choice_label = ttk.Label(third, style="Card.TLabel", wraplength=wrap, justify="left")
@@ -258,24 +270,35 @@ class MaterialsWindow(ModWindow):
             row=3, column=0, sticky="w", pady=(t.pad_small, 0))
         self.print_box = ttk.Frame(third, style="CardInner.TFrame", padding=0)
         self.print_box.grid(row=4, column=0, sticky="ew", pady=(t.px(6), 0))
-        labels = (*PRINT_FIELDS, ("axis", "Ось, смотрящая вверх"))
-        for i, (key, label) in enumerate(labels):
+        for i, (key, label) in enumerate(PRINT_FIELDS):
             r, c = 2 * (i // 2), i % 2
             self.print_box.columnconfigure(c, weight=1, uniform="print")
             pad = (t.pad_small if c else 0, 0)
             ttk.Label(self.print_box, text=label, style="Card.Small.Muted.TLabel").grid(
                 row=r, column=c, sticky="w", padx=pad, pady=(t.px(4) if r else 0, 0))
-            if key == "axis":
-                widget = ttk.Combobox(self.print_box, textvariable=self.axis_var, values=list(P.AXES),
-                                      state="readonly", width=10)
-            else:
-                widget = ttk.Entry(self.print_box, textvariable=self.print_vars[key], style="Card.TEntry", width=10)
+            widget = ttk.Entry(self.print_box, textvariable=self.print_vars[key], style="Card.TEntry", width=10)
             widget.grid(row=r + 1, column=c, sticky="ew", padx=pad)
         self.print_note = ttk.Label(self.print_box, text="Возьмите те же числа, что в слайсере. Это оценка: точную "
                                     "массу даст слайсер.", style="Materials.Small.TLabel", wraplength=wrap,
                                     justify="left")
         self.print_note.grid(
             row=4, column=0, columnspan=2, sticky="w", pady=(t.px(4), 0))
+
+        self.side_button = ttk.Button(self.print_box, text="Подробнее…", style="Card.Ghost.TButton",
+                                      command=self._toggle_side)
+        self.side_button.grid(row=3, column=1, sticky="sw", padx=(t.pad_small, 0))
+        self.side_box = ttk.Frame(self.print_box, style="CardInner.TFrame", padding=0)
+        self.side_box.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(t.px(4), 0))
+        self.side_box.columnconfigure(0, weight=1)
+        ttk.Label(self.side_box, text="Какой стороной деталь стоит на столе принтера",
+                  style="Card.Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.side_var = tk.StringVar(value=SIDES.get(self.axis_var.get(), SIDES["Z"]))
+        side = ttk.Combobox(self.side_box, textvariable=self.side_var, values=list(SIDES.values()), state="readonly")
+        side.grid(row=1, column=0, sticky="ew")
+        side.bind("<<ComboboxSelected>>", lambda _e: self.axis_var.set(
+            next(axis for axis, text in SIDES.items() if text == self.side_var.get())))
+        if self.axis_var.get() == "Z":
+            self.side_box.grid_remove()
 
         self.forecast_label = ttk.Label(third, style="Card.Heading.TLabel", wraplength=wrap, justify="left")
         self.forecast_label.grid(row=5, column=0, sticky="w", pady=(t.pad, t.pad_small))
@@ -287,7 +310,7 @@ class MaterialsWindow(ModWindow):
         self.result_hint = ttk.Label(third, style="Materials.Small.TLabel", wraplength=wrap, justify="left")
         self.result_hint.grid(row=8, column=0, sticky="w")
 
-        texts = (self.target_label, self.target_hint, self.choice_label, self.print_note, self.forecast_label,
+        texts = (self.choice_label, self.print_note, self.forecast_label,
                  self.result_label, self.result_hint)
 
         def rewrap(event) -> None:
@@ -296,9 +319,15 @@ class MaterialsWindow(ModWindow):
 
         column.bind("<Configure>", rewrap, add="+")
         self.log_card = self.build_log_card(column)       # подробности: скрыты, открываются из «Ещё»
-        self.log_card.grid(row=2, column=0, sticky="ew", pady=(t.pad_small, 0))
+        self.log_card.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
         self.log_card.grid_remove()
         return holder
+
+    def _toggle_side(self) -> None:
+        if self.side_box.winfo_manager():
+            self.side_box.grid_remove()
+        else:
+            self.side_box.grid()
 
     # --- что открыто ----------------------------------------------------------------------------
     def refresh_target(self) -> None:

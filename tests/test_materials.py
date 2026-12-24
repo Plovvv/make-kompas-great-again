@@ -358,6 +358,9 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn("disabled", w.apply_button.state())
         self.assertIn("10,0 г", w.forecast_label.cget("text"))
         w.use_print_var.set(True)
+        self.assertEqual(w.side_box.winfo_manager(), "")        # сторона на столе спрятана под «Подробнее»
+        w._toggle_side()
+        self.assertEqual(w.side_box.winfo_manager(), "grid")
         self.assertIn("3,54 г", w.forecast_label.cget("text"))
         material = w.library.get("PETG (PolyLite PETG)")
         values = (material, w._print_settings(), target.path, target.title)
