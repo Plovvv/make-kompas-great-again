@@ -74,8 +74,8 @@ Segoe Fluent Icons, `mkga.ui.theme.ICONS`; без шрифта подписи о
     жёсткими долями.
 
 12. **Всплывающие меню.** `mkga/ui/popup.py` (`PopupMenu`: `add_command`, `add_cascade` с `submenu()`, `add_checkbutton`,
-    `add_separator`, `popup(x, y, above=..., upward=..., right=...)`) вместо системного `tk.Menu`. Пока так сделано
-    окно ИИ-агента; хаб и «GitCAD» ещё на `tk.Menu`.
+    `add_separator`, `popup(x, y, above=..., upward=..., right=...)`, `popup_under(кнопка)`) вместо системного `tk.Menu`.
+    Все меню хаба и модов сделаны так; новых `tk.Menu` не добавлять.
 
 - **Горячие клавиши** (`mkga/ui/keys.py`, подключаются в `apply_theme`): Ctrl+C/V/X/A по коду клавиши, поэтому работают
   на русской раскладке; Ctrl+Backspace/Ctrl+Delete удаляют слово. Новые поля ввода получают это сами (привязки на классах

@@ -158,7 +158,7 @@ def _draw_tooth(dims, mode: str) -> Drawing:
     # вид сбоку (разрез по оси): две стенки кольца
     for sign in (-1, 1):
         x_in, x_out = sign * d1 / 2, sign * d2 / 2
-        prims += _poly([(x_in, 0), (x_out, 0), (x_out, -h), (x_in, -h)])
+        prims += _wall([(x_in, 0), (x_out, 0), (x_out, -h), (x_in, -h)])
     prims += [Line(-d1 / 2, 0, d1 / 2, 0, THIN), Line(-d1 / 2, -h, d1 / 2, -h, THIN)]
     _center_v(prims, 0, gap * 0.5, -h - gap * 0.5)
     dim_h(prims, -d2 / 2, d2 / 2, 0, gap, f"d2 {num(d2)}", text)
@@ -212,4 +212,4 @@ LEGENDS: dict = {
 }
 
 # drawing импортируется после словарей: shapes и drawing подгружают модули форм друг из друга.
-from .drawing import (Circle, Line, THIN, dim_h, dim_v, num, _poly, _center_h, _center_v, _finish, Drawing)  # noqa: E402
+from .drawing import (_wall, Circle, Line, THIN, dim_h, dim_v, num, _poly, _center_h, _center_v, _finish, Drawing)  # noqa: E402

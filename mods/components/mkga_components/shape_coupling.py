@@ -357,14 +357,14 @@ def _oldham_build(part, dims: Mapping[str, float], length: float | None) -> None
 
 # --- чертежи --------------------------------------------------------------------------------------------
 def _jaw_draw(dims: Mapping[str, float], profile: list[Point], seat: float, seat_label: str):
-    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
+    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, _wall, _wall, dim_h, dim_v, num
 
     d1, d2, d3, big_l = dims["d1"], dims["d2"], dims["d3"], dims["l1"]
     gap = 0.18 * d1
     text = 0.03 * d1 + 0.3
     prims: list = []
     for sign in (-1, 1):
-        prims += _poly([(sign * x, y) for x, y in profile])
+        prims += _wall([(sign * x, y) for x, y in profile])
     prims += [Line(-d2 / 2, 0, d2 / 2, 0, THIN), Line(-d3 / 2, -big_l, d3 / 2, -big_l, THIN)]
     _center_v(prims, 0, gap * 0.5, -big_l - gap * 0.5)
     dim_h(prims, -d1 / 2, d1 / 2, 0, 2 * gap, f"d1 {num(d1)}", text)
@@ -386,14 +386,14 @@ def _jaw_draw(dims: Mapping[str, float], profile: list[Point], seat: float, seat
 
 def draw_coupling_rigid(dims: Mapping[str, float], length: float | None = None):
     """Жёсткая зажимная муфта: разрез по оси с прорезью и зажимными отверстиями, вид с торца (C-образ)."""
-    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
+    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, _wall, _wall, dim_h, dim_v, num
 
     d1, d2, big_l = dims["d1"], dims["d2"], dims["l1"]
     gap = 0.18 * d1
     text = 0.03 * d1 + 0.3
     prims: list = []
     for sign in (-1, 1):
-        prims += _poly([(sign * d2 / 2, 0), (sign * d1 / 2, 0), (sign * d1 / 2, -big_l), (sign * d2 / 2, -big_l)])
+        prims += _wall([(sign * d2 / 2, 0), (sign * d1 / 2, 0), (sign * d1 / 2, -big_l), (sign * d2 / 2, -big_l)])
     for k in (1, 2, 4, 5):
         y = -k * big_l / 6.0
         prims += [Line(d2 / 2, y, d1 / 2, y, THIN)]
@@ -432,7 +432,7 @@ def draw_seated_jaw(dims: Mapping[str, float], length: float | None = None):
 
 def draw_coupling_oldham(dims: Mapping[str, float], length: float | None = None):
     """Кулачково-дисковая муфта: разрез по оси со ступицами, диском и зазорами, вид с торца."""
-    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
+    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, _wall, _wall, dim_h, dim_v, num
 
     d1, d2, d3, big_l = dims["d1"], dims["d2"], dims["d3"], dims["l1"]
     o = _oldham_dims(dims)
@@ -442,7 +442,7 @@ def draw_coupling_oldham(dims: Mapping[str, float], length: float | None = None)
     profile = _oldham_profile(dims)
     prims: list = []
     for sign in (-1, 1):
-        prims += _poly([(sign * x, y) for x, y in profile])
+        prims += _wall([(sign * x, y) for x, y in profile])
     prims += [Line(-d2 / 2, 0, d2 / 2, 0, THIN), Line(-d3 / 2, -big_l, d3 / 2, -big_l, THIN)]
     _center_v(prims, 0, gap * 0.5, -big_l - gap * 0.5)
     dim_h(prims, -d1 / 2, d1 / 2, 0, 2 * gap, f"d1 {num(d1)}", text)

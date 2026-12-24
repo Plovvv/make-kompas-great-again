@@ -43,6 +43,7 @@ from ..home_model import HomeDetails
 from .home import HomePage
 from .hub_pages import HubPagesMixin, THEME_LABEL
 from .hub_update import HubUpdateMixin
+from .popup import PopupMenu
 from .tabs import TabStrip
 from .theme import Palette, apply_theme, enable_dpi_awareness, palette_by_name, screen_size
 
@@ -1572,7 +1573,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         tab = self.model_tab(tab_id)
         if tab is None:
             return
-        menu = tk.Menu(self.root, tearoff=False)
+        menu = PopupMenu(self.root, self.theme)
         menu.add_command(label="Открыть в новом окне",
                          command=lambda: self.tear_off(tab_id),
                          state="normal" if tab.kind != HOME else "disabled")
@@ -1583,10 +1584,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         menu.add_command(label="Закрыть", command=lambda: self.close_tab(tab_id),
                          state="disabled" if tab.kind == HOME else "normal")
         self._context_menu = menu
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        menu.popup(event.x_root, event.y_root)
 
 
 def run_browser(registry: str, mods_dir: str | Path, store: BackupStore | None = None,

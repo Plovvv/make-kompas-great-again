@@ -193,17 +193,16 @@ def draw_linear_bushing_flange(dims: Mapping[str, float], length: float | None =
 
 
 def draw_shaft_round(dims: Mapping[str, float], length: float | None = None):
-    """Линейный вал: вид сбоку (длинный вал с линией обрыва, размер L настоящий) и вид с торца."""
+    """Линейный вал: вид сбоку и вид с торца."""
     d = dims["d"]
     real_length = float(length or 1000.0)
-    shown = min(real_length, 12.0 * d)
+    shown = real_length                           # длинный вал укорачивает с разрывом `layout`
     r = d / 2.0
     gap = 0.9 * d
     text = 0.3 * d
     prims: list = list(_rect(0.0, -r, shown, r))
-    if shown < real_length:                       # линия обрыва, как у ходового винта
-        x = shown * 0.55
-        prims += [Line(x - 0.3 * d, r, x, -0.2 * d, THIN), Line(x, -0.2 * d, x + 0.3 * d, -r, THIN)]
+    c = 0.06 * d                                  # торцы отмечены тонкими линиями: вал, а не пластина
+    prims += [Line(c, -r, c, r, THIN), Line(shown - c, -r, shown - c, r, THIN)]
     _center_h(prims, -gap * 0.4, shown + gap * 0.4, 0.0)
     dim_h(prims, 0.0, shown, -r, -r - gap, f"L {num(real_length)}", text)
     dim_v(prims, -r, r, shown, shown + gap, f"d {num(d)}", text)

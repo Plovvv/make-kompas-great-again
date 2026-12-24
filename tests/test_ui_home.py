@@ -57,6 +57,18 @@ class HomePageTests(unittest.TestCase):
     def _tile(self, mod_id):
         return next(c for c in self.page._tile_cards if c.tile.mod_id == mod_id)
 
+    def test_tile_menu_opens_and_opens_mod(self):
+        from types import SimpleNamespace
+        self.page.refresh(self.tiles, "")
+        self.update()
+        event = SimpleNamespace(x_root=self.root.winfo_rootx() + 20, y_root=self.root.winfo_rooty() + 20)
+        self.assertEqual(self.page._show_tile_menu(event, self.tiles[1]), "break")
+        menu = self.page._context_menu
+        self.assertEqual([i.label for i in menu.items], ["Открыть", "Открепить"])
+        menu.invoke(0)
+        self.assertEqual(self.calls["mods"], ["beta"])
+        menu.close()
+
     def test_click_selects_and_double_click_opens(self):
         self.page.refresh(self.tiles, None)
         self.update()

@@ -62,7 +62,7 @@ def draw_tab_washer(dims, length=None) -> Drawing:
     # разрез кольца по оси
     for sign in (-1, 1):
         x_in, x_out = sign * d1 / 2.0, sign * d2 / 2.0
-        prims += _poly([(x_in, 0.0), (x_out, 0.0), (x_out, -s), (x_in, -s)])
+        prims += _wall([(x_in, 0.0), (x_out, 0.0), (x_out, -s), (x_in, -s)])
     prims += [Line(-d1 / 2.0, 0.0, d1 / 2.0, 0.0, THIN), Line(-d1 / 2.0, -s, d1 / 2.0, -s, THIN)]
     _center_v(prims, 0.0, gap * 0.5, -s - gap * 0.5)
     dim_h(prims, -d2 / 2.0, d2 / 2.0, 0.0, gap, f"d2 {num(d2)}", text)
@@ -101,4 +101,4 @@ LEGENDS: dict = {
 
 # drawing импортируется после словарей: shapes и drawing подгружают модули форм друг из друга, и такой порядок
 # не оставляет этот модуль без DRAWERS/LEGENDS в момент, когда drawing обходит EXTRA_MODULES.
-from .drawing import (Drawing, Circle, Line, THIN, dim_h, dim_v, num, _poly, _center_h, _center_v, _finish)  # noqa: E402
+from .drawing import (_wall, Drawing, Circle, Line, THIN, dim_h, dim_v, num, _poly, _center_h, _center_v, _finish)  # noqa: E402

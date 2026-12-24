@@ -12,6 +12,7 @@ ISO 261; головка с цилиндрической головкой ~1,5·d
 """
 import math
 
+from .shape_motion import beam_outline
 from .shapes import Shape, ShapeError, _need, _positive, _revolve_profile, internal_minor_diameter
 
 KEYS = ("D", "L", "d1", "d2", "hub")
@@ -163,43 +164,42 @@ def build(part, d, length):
 
 # --- чертёж --------------------------------------------------------------------------------------------
 def draw(d, length=None):
-    """Осевой разрез со ступенчатой посадкой, поперечными и зажимными прорезями и зажимными винтами."""
-    from .drawing import Circle, _poly, _finish, _center_v, dim_h, dim_v, num
+    """Вид снаружи (прорези, отверстия под зажимные винты, посадки штрихом) и вид с торца с зажимной прорезью."""
+    from .drawing import Circle, HIDDEN, Line, Poly, _center_h, _center_v, _finish, dim_h, dim_v, num
     D, L, a, b, h = (d[k] for k in KEYS)
     R = D / 2.0
     c = center_bore(d)
-    r_head, r_thread, ds, _pitch = screw_radii(d)
+    r_head, _r_thread, _ds, _pitch = screw_radii(d)
+    w = slit_width(d)
     gap = max(D, L) * 0.12
-    prims = []
-    for side in (-1, 1):
-        outer, start, end, middle = (side * diameter / 2 for diameter in (D, a, b, c))
-        outline = [(start, 0), (outer, 0)]
-        inner_step = [(middle, -h), (start, -h)]
-        for y, width, sign in slots(d):
-            if side == sign:
-                prims += _poly(outline + [(outer, y + width), (middle, y + width)] + inner_step)
-                inner_step = []
-                outline = [(middle, y), (outer, y)]
-        outline.extend([(outer, -L), (end, -L)])
-        if end != middle:
-            outline.extend([(end, h - L), (middle, h - L)])
-        prims += _poly(outline)
-    # зажимные прорези и винты на стороне +X
-    for bore, slit_y, y_mid in ((a, -h, -h / 2.0), (b, -L, -L + h / 2.0)):
-        bore_r = bore / 2.0
-        x_off = (bore_r + R) / 2.0
-        prims += _poly([(bore_r, slit_y), (bore_r, slit_y + h)], close=False)
-        prims.append(Circle(x_off, y_mid, r_head))
-        prims.append(Circle(x_off, y_mid, r_thread))
+    prims = [Poly(tuple(beam_outline(R, L, slots(d))), "#D6D8DB")]
+    for side in (-1, 1):                                    # посадки и средний канал
+        for bore, y0, y1 in ((a, 0, -h), (c, -h, h - L if b != c else -L), (b, h - L, -L)):
+            if b != c or bore != b:
+                prims.append(Line(side * bore / 2, y0, side * bore / 2, y1, HIDDEN))
+    for bore, y_mid in ((a, -h / 2.0), (b, -L + h / 2.0)):
+        prims.append(Circle((bore / 2.0 + R) / 2.0, y_mid, r_head))
     _center_v(prims, 0, gap, -L - gap)
-    dim_h(prims, -D / 2, D / 2, 0, gap, f"D {num(D)}", gap / 3)
-    dim_v(prims, -L, 0, -D / 2, -D / 2 - gap, f"L {num(L)}", gap / 3)
-    dim_v(prims, -L, h - L, D / 2, D / 2 + gap, f"ℓ {num(h)}", gap / 3)
-    return _finish(prims, [(-D / 2 - 3 * gap, -L - gap, D / 2 + 3 * gap, 2 * gap)])
+    dim_h(prims, -R, R, 0, gap, f"D {num(D)}", gap / 3)
+    dim_v(prims, -L, 0, -R, -R - gap, f"L {num(L)}", gap / 3)
+    dim_v(prims, -L, h - L, R, R + gap, f"ℓ {num(h)}", gap / 3)
+    side_view = (-R - 3 * gap, -L - gap, R + 2.5 * gap, 2 * gap)
+
+    cx, cy = side_view[2] + R + gap, -L / 2.0
+    half = w / 2.0
+    x_in, x_out = math.sqrt((a / 2) ** 2 - half ** 2), math.sqrt(R ** 2 - half ** 2)
+    open_at = math.asin(half / R)                           # контур торца разомкнут на прорези
+    rim = [(cx + R * math.cos(t), cy + R * math.sin(t))
+           for t in (open_at + (2 * math.pi - 2 * open_at) * i / 96 for i in range(97))]
+    prims += [Line(*p, *q) for p, q in zip(rim, rim[1:])]
+    prims.append(Circle(cx, cy, a / 2))
+    prims += [Line(cx + x_in, cy + side * half, cx + x_out, cy + side * half) for side in (-1, 1)]
+    _center_h(prims, cx - R - gap * 0.5, cx + R + gap * 0.5, cy)
+    _center_v(prims, cx, cy - R - gap * 0.5, cy + R + gap * 0.5)
+    end_view = (cx - R - gap, cy - R - gap, cx + R + gap, cy + R + gap)
+    return _finish(prims, [side_view, end_view], (("Вид сбоку", "слева"), ("С торца: зажимная прорезь", "справа")))
 
 
-# volume_tol 2e-3: формула точная, но КОМПАС v25 считает массу на пересечении отверстий винтов с наружным цилиндром
-# с ошибкой до 1e-3 (как у тела Штейнмеца, docs/MODEL3D.md); остальные операции сходятся до 1e-9 (живьём 10.12.2026).
 SHAPES = {"coupling_slit": Shape("coupling_slit", "Муфта щелевая", KEYS, False, "", check, volume, build, volume_tol=2e-3)}
 DRAWERS = {"coupling_slit": draw}
 LEGENDS = {"coupling_slit": list(zip(("D", "L", "d1", "d2", "ℓ"), ("диаметр корпуса", "длина", "первая посадка",

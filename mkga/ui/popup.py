@@ -12,7 +12,10 @@
 Мышь: щелчок мимо закрывает меню. Клавиши: стрелки, Home/End, Enter и пробел, вправо и влево для подменю,
 Esc (сначала подменю, потом всё меню). Уход фокуса в другую программу и перемещение окна тоже закрывают.
 
-Скругление: в Windows 11 углы, рамку и тень рисует система (DWM); в Windows 10 углы вырезаются прозрачным
+Флажок стоит справа, где у подменю стрелка, поэтому подписи всех пунктов начинаются от одного края.
+
+Скругление: в Windows 11 углы и тень рисует система (DWM), рамку меню рисует ещё и само (системная на тёмной
+карточке поверх такой же тёмной плитки почти не видна); в Windows 10 углы вырезаются прозрачным
 цветом; в остальных системах углы заливаются фоном окна. Только главный поток Tk.
 """
 
@@ -153,6 +156,12 @@ class PopupMenu:
         PopupMenu._active = session
         session.open(int(x), int(y), above, upward, right)
 
+    def popup_under(self, widget: tk.Misc, *, upward: bool = False) -> None:
+        """Открыть меню у кнопки: под ней, а если не помещается (или `upward`), над ней."""
+        top, left, gap = widget.winfo_rooty(), widget.winfo_rootx(), self.theme.px(4)
+        self.popup(left, top + widget.winfo_height() + gap, above=top - gap, upward=upward,
+                   right=left + widget.winfo_width())
+
     def close(self) -> None:
         session = PopupMenu._active
         if session is not None and session.menu is self:
@@ -192,10 +201,9 @@ class _Panel:
         self.arrow = px(16)                     # полоска прокрутки сверху и снизу
         self.radius = px(10)
         items = menu.items
-        self.check_w = px(22) if any(i.kind == "check" for i in items) else 0
-        self.chevron_w = px(22) if any(i.kind == "cascade" for i in items) else 0
+        self.mark_w = px(22) if any(i.kind in ("check", "cascade") for i in items) else 0     # флажок или стрелка
         text_w = max((self.font.measure(i.label) for i in items), default=0)
-        self.width = max(px(200), min(px(420), text_w + self.check_w + self.chevron_w
+        self.width = max(px(200), min(px(420), text_w + self.mark_w
                                       + 2 * (self.pad + self.inner)))
         self.full_height = 2 * self.pad + sum(self._height(i) for i in items)
         self.height = self.full_height
@@ -222,16 +230,16 @@ class _Panel:
         self.canvas.configure(width=self.width, height=self.height)
         self.win.update_idletasks()
         self._native = _round_natively(self.win, self.theme.palette.border_strong)
-        under = self.theme.palette.bg
+        under = self.theme.palette.surface if self._native else self.theme.palette.bg
+        radius = self.theme.px(8) if self._native else self.radius      # 8: радиус углов Windows 11
         if sys.platform == "win32" and not self._native:
             try:
                 self.win.attributes("-transparentcolor", KEY_COLOR)
                 under = KEY_COLOR
             except tk.TclError:
                 pass
-        self._card = None if self._native else self._box(self.width, self.height, self.radius, under,
-                                                          self.theme.palette.surface,
-                                                          self.theme.palette.border_strong)
+        self._card = self._box(self.width, self.height, radius, under, self.theme.palette.surface,
+                               self.theme.palette.border_strong)
         self._highlight = self._box(self.width - 2 * self.pad, self.row, self.theme.px(6),
                                     self.theme.palette.surface, self.theme.palette.accent_soft, None)
         self.draw()
@@ -263,8 +271,7 @@ class _Panel:
     def draw(self) -> None:
         c, p, px = self.canvas, self.theme.palette, self.theme.px
         c.delete("all")
-        if self._card is not None:
-            c.create_image(0, 0, image=self._card, anchor="nw")
+        c.create_image(0, 0, image=self._card, anchor="nw")
         self.rows = {}
         items = self.menu.items
         y, bottom = self.pad, self.height - self.pad
@@ -300,11 +307,11 @@ class _Panel:
         left = self.pad + self.inner
         middle = y + h / 2
         if item.checked:
-            c.create_line(left + px(2), middle, left + px(6), middle + px(4), left + px(13), middle - px(4),
+            mark = self.width - self.pad - self.inner - px(13)
+            c.create_line(mark, middle, mark + px(4), middle + px(4), mark + px(11), middle - px(4),
                           fill=p.accent if item.enabled else p.muted, width=max(2, px(2)),
                           capstyle="round", joinstyle="round")
-        left += self.check_w
-        space = self.width - left - self.pad - self.inner - self.chevron_w
+        space = self.width - left - self.pad - self.inner - self.mark_w
         c.create_text(left, middle, text=self._fit(item.label, space), anchor="w", fill=color, font=self.font)
         if item.kind == "cascade":
             self._chevron(self.width - self.pad - self.inner - px(4), middle, "right",

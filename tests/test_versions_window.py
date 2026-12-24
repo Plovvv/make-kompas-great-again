@@ -21,6 +21,12 @@ needs = unittest.skipUnless(display_available() and GIT is not None, "нужны
 
 
 @needs
+
+
+def labels_of(menu) -> list[str]:
+    return [item.label for item in menu.items if item.kind != "separator"]
+
+
 class VersionsWindowTests(ProjectCase):
     def setUp(self):
         super().setUp()
@@ -573,8 +579,7 @@ class RemoteWindowTests(ProjectCase):
         self.assertEqual(self.sync.branch(), "эскиз")
         self.assertEqual(win.branch_btn.cget("text"), "Ветка: эскиз  ▾")
         menu = win.branch_menu()
-        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)
-                  if menu.type(i) not in ("separator",)]
+        labels = labels_of(menu)
         self.assertIn("✓  эскиз", labels)
         self.assertIn("     main", labels)
         win.switch_branch("main")
@@ -595,7 +600,7 @@ class RemoteWindowTests(ProjectCase):
         self.idle()
         self.assertEqual(win.state, "norepo")
         menu = win.project_menu()
-        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) != "separator"]
+        labels = labels_of(menu)
         self.assertTrue(labels[0].startswith(self.project.name))             # недавний проект первым
         self.assertIn("Закрыть проект", labels)
         menu.invoke(0)                                                        # вернуться к прежнему проекту
@@ -618,10 +623,8 @@ class RemoteWindowTests(ProjectCase):
         self.assertIn("GitHub: petr", win.folder_var.get())                    # последний вход основной
         self.assertIn("ivan/proekt", win.server_var.get())
         menu = win.server_menu()
-        index = next(i for i in range(menu.index("end") + 1)
-                     if menu.type(i) == "cascade" and "Аккаунт на github.com" in menu.entrycget(i, "label"))
-        sub = win.root.nametowidget(menu.entrycget(index, "menu"))
-        labels = [sub.entrycget(i, "label") for i in range(sub.index("end") + 1) if sub.type(i) != "separator"]
+        sub = next(i.menu for i in menu.items if i.kind == "cascade" and "Аккаунт на github.com" in i.label)
+        labels = labels_of(sub)
         self.assertEqual(labels, ["     ivan", "✓  petr", "Войти другим аккаунтом…", "Выйти из petr"])
         sub.invoke(0)
         self.assertEqual(self.creds.load("github.com")[0].login, "ivan")
@@ -667,11 +670,8 @@ class RemoteWindowTests(ProjectCase):
         self.assertEqual(dialog.step, 1)                         # не пропускает вход из-за уже имеющегося
         dialog.close()
         menu = win.server_menu()
-        index = next(i for i in range(menu.index("end") + 1)
-                     if menu.type(i) == "cascade" and "Аккаунт на github.com" in menu.entrycget(i, "label"))
-        sub = win.root.nametowidget(menu.entrycget(index, "menu"))
-        logout = next(i for i in range(sub.index("end") + 1)
-                      if sub.type(i) != "separator" and sub.entrycget(i, "label") == "Выйти из ivan")
+        sub = next(i.menu for i in menu.items if i.kind == "cascade" and "Аккаунт на github.com" in i.label)
+        logout = next(n for n, i in enumerate(sub.items) if i.label == "Выйти из ivan")
         with mock.patch(f"{UI}.messagebox.askyesno", return_value=True):
             sub.invoke(logout)
         self.assertEqual(self.creds.accounts(), [])

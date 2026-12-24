@@ -57,7 +57,7 @@ def draw(dims, length=None):
               Circle(u, u, dc / 2), Circle(u, u, d / 2)]
     gap = R / 8
     dim_h(prims, 0, R, 0, -gap, f"R {num(R)}", gap / 3)
-    dim_h(prims, 0, u, u, R + gap, f"{num(u)}", gap / 3)
+    dim_h(prims, 0, u, u, R + gap, f"u {num(u)}", gap / 3)
     dim_v(prims, 0, t, 0, -gap, f"t {num(t)}", gap / 3)
     return _finish(prims, [(-2 * gap, -2 * gap, R + 2 * gap, R + 2 * gap)])
 

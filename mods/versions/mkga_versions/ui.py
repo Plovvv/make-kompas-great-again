@@ -42,6 +42,7 @@ from tkinter import filedialog, messagebox, ttk
 from mkga.core.kompas import KompasError
 from mkga.runner import ModContext
 from mkga.ui.base import WindowBase
+from mkga.ui.popup import PopupMenu
 from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette
 from mkga.vcs import refs, view
@@ -361,11 +362,8 @@ class VersionsWindow(WindowBase):
         self._buttons += [self.req_reload_btn, self.req_new_btn, self.req_open_btn, self.req_merge_btn]
         return page
 
-    def _menu(self) -> tk.Menu:
-        p = self.theme.palette
-        return tk.Menu(self.root, tearoff=False, background=p.surface, foreground=p.text,
-                       activebackground=p.accent_soft, activeforeground=p.text, disabledforeground=p.disabled_text,
-                       relief="flat", borderwidth=1)
+    def _menu(self) -> PopupMenu:
+        return PopupMenu(self.root, self.theme)
 
     # =========================== фоновые действия по очереди ==========================================
     def _run(self, fn, title: str) -> None:
@@ -531,7 +529,7 @@ class VersionsWindow(WindowBase):
         items = [str(folder)] + [str(p) for p in self.recent_projects() if p != folder]
         self.ctx.settings.set("recent", items[:RECENT_LIMIT])
 
-    def project_menu(self) -> tk.Menu:
+    def project_menu(self) -> PopupMenu:
         """Меню «Проект»: недавние, открыть папку, получить с сайта, закрыть проект."""
         menu = self._menu()
         recent = [p for p in self.recent_projects() if p != self.folder]
@@ -548,7 +546,7 @@ class VersionsWindow(WindowBase):
 
     def show_project_menu(self) -> None:
         if not self._busy:
-            self._post_menu(self.project_menu(), self.folder_btn)
+            self.project_menu().popup_under(self.folder_btn)
 
     def close_project(self) -> None:
         """Закрыть проект: окно возвращается к выбору (файлы и репозиторий не трогаются)."""
@@ -1188,7 +1186,7 @@ class VersionsWindow(WindowBase):
         for key, b in self._page_btns.items():
             b.configure(style="NavActive.TButton" if key == self.page_name else "Nav.TButton")
 
-    def server_menu(self) -> tk.Menu:
+    def server_menu(self) -> PopupMenu:
         """Меню «Сервер…» (отдельно от показа: его проверяют тесты)."""
         menu = self._menu()
         st = self.sync_state
@@ -1210,7 +1208,7 @@ class VersionsWindow(WindowBase):
                              command=lambda: self.ctx.settings.set("auto_check_server", bool(self._auto_var.get())))
         return menu
 
-    def _add_account_menu(self, menu: tk.Menu, st) -> None:
+    def _add_account_menu(self, menu: PopupMenu, st) -> None:
         """Быстрая смена аккаунта для сайта проекта: «✓ ivan», «petr», «Войти другим аккаунтом…»."""
         try:
             ref = parse_remote_url(st.remote_url) if st is not None and st.remote_url else None
@@ -1271,16 +1269,9 @@ class VersionsWindow(WindowBase):
                                        web_url=f"{ref.scheme}://{ref.host}")
 
     def show_server_menu(self) -> None:
-        self._post_menu(self.server_menu(), self.server_btn)
+        self.server_menu().popup_under(self.server_btn)
 
-    def _post_menu(self, menu: tk.Menu, button: ttk.Button) -> None:
-        x, y = button.winfo_rootx(), button.winfo_rooty() + button.winfo_height()
-        try:
-            menu.tk_popup(x, y)
-        finally:
-            menu.grab_release()
-
-    def branch_menu(self) -> tk.Menu | None:
+    def branch_menu(self) -> PopupMenu | None:
         """Меню ветки: переключить (свои и с сервера), новая, слить в текущую, удалить, удалить на сервере."""
         st = self.sync_state
         if st is None:
@@ -1316,7 +1307,7 @@ class VersionsWindow(WindowBase):
     def show_branch_menu(self) -> None:
         menu = self.branch_menu()
         if menu is not None:
-            self._post_menu(menu, self.branch_btn)
+            menu.popup_under(self.branch_btn)
 
     # =========================== сервер: действия ======================================================
     def _after_change(self, ctx: ModContext, result) -> None:

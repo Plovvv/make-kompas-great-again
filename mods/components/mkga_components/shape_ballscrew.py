@@ -130,14 +130,14 @@ def _ballscrew_build(part, dims: Mapping[str, float], length: float | None) -> N
 # --- чертежи -------------------------------------------------------------------------------------------------
 def draw_ballscrew_nut(dims: Mapping[str, float], length: float | None = None):
     """Гайка ШВП: разрез по оси (слева) и вид с торца со стороны фланца (справа)."""
-    from .drawing import Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
+    from .drawing import _wall, Circle, Line, THIN, _center_h, _center_v, _finish, _poly, dim_h, dim_v, num
 
     d, big_d, big_d1, thick, big_l = dims["d"], dims["D"], dims["D1"], dims["T"], dims["L"]
     gap = 0.18 * max(big_d1, big_l)
     text = 0.03 * max(big_d1, big_l) + 0.3
     prims: list = []
     for sign in (-1, 1):
-        prims += _poly([(sign * d / 2, 0), (sign * big_d1 / 2, 0), (sign * big_d1 / 2, -thick),
+        prims += _wall([(sign * d / 2, 0), (sign * big_d1 / 2, 0), (sign * big_d1 / 2, -thick),
                         (sign * big_d / 2, -thick), (sign * big_d / 2, -big_l), (sign * d / 2, -big_l)])
     prims += [Line(-d / 2, 0, d / 2, 0, THIN), Line(-d / 2, -big_l, d / 2, -big_l, THIN)]
     _center_v(prims, 0, gap * 0.5, -big_l - gap * 0.5)
