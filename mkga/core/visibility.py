@@ -8,9 +8,12 @@
 подсборку: видимость вложенных компонентов КОМПАС может брать из файла подсборки, и точный возврат для неё не
 гарантирован.
 
-НЕ проверено на живом КОМПАС (проба `tools/probe_visibility.py`, тест `tests/test_live_visibility.py`):
-`IPart7.Hidden` + `IPart7.Update()`, `IPart7.InheritVisible`, что отдаёт выделение компонента в дереве, цепочка
-`Parent`, чтение раздела спецификации компонента, влияние на `IKompasDocument.Changed` и скорость.
+Проверено на живом v25.0.5.0 (24.12.2026, `tools/probe_visibility.py`, `tests/test_live_visibility.py`):
+`IPart7.Hidden` + `IPart7.Update()` пишутся и читаются; `Reference` и `Parent` читаются; выделенный компонент
+приходит с `ModelObjectType` 104, грань и вложенный компонент сводятся к компоненту верхнего уровня;
+`IKompasDocument.Changed` становится True. Раздел спецификации через `IPropertyKeeper` компонента не читается (None),
+поэтому крепёж определяется по файлу детали. Скорость: 52 компонента быстрее 2 с, 200 компонентов 25-30 с.
+Не проверено: «Отменить» КОМПАС, `InheritVisible` со значением True.
 """
 
 from __future__ import annotations
