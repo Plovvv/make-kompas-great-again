@@ -248,7 +248,8 @@ class TabStripTests(unittest.TestCase):
         self.strip.add("home", "")
         self.settle()
         self.assertLessEqual(self.strip._tabs["home"].width, self.theme.px(44))
-        self.assertIn("⌂", self.texts())
+        images = [i for i in self.canvas().find_all() if self.canvas().type(i) == "image"]
+        self.assertTrue(images)      # значок домика картинкой (без темы знак «⌂»)
 
     def test_long_title_elided_on_canvas(self) -> None:
         long_title = "Очень длинное название вкладки, которое никак не помещается"

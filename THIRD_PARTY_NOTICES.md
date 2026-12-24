@@ -11,6 +11,8 @@
 | PyInstaller (загрузчик в составе exe) | упаковка в exe | GPL-2.0 с исключением для собранных приложений (исключение позволяет распространять exe под своей лицензией) |
 | pywin32 | связь с КОМПАС-3D через COM | PSF-подобная лицензия (Python Software Foundation License) |
 | tzdata | база часовых поясов | Apache-2.0 |
+| Шрифт Golos Text (Regular, SemiBold; `mkga/ui/assets/fonts`, файлы не изменены) | надписи окон | SIL Open Font License 1.1, «Copyright 2019 The Golos Text Project Authors», текст в `GolosText-OFL.txt` рядом со шрифтом |
+| Значки Lucide (контуры выбранных значков в `mkga/ui/lucide.py`, из них нарисованы и значки модов) | значки кнопок и модов | ISC License, «Copyright (c) 2026 Lucide Icons and Contributors»; часть значков происходит из Feather (MIT). Полный текст: `mkga/ui/assets/lucide-LICENSE.txt` |
 
 MKGA не содержит и не распространяет программное обеспечение, модели и базы данных АСКОН. «КОМПАС» и «КОМПАС-3D»:
 товарные знаки АСКОН; проект неофициальный и с АСКОН не связан.

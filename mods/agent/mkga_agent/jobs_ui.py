@@ -63,7 +63,11 @@ class JobsDialog(tk.Toplevel):
         self.open_btn = ttk.Button(buttons, text="Открыть в КОМПАС", command=self.open_file)
         for i, b in enumerate((self.cancel_btn, self.rollback_btn, self.folder_btn, self.open_btn)):
             b.grid(row=0, column=i, padx=(0, pad // 2))
-        self.log_text = tk.Text(body, height=8, wrap="word", state="disabled")
+        p = theme.palette
+        self.log_text = tk.Text(body, height=8, wrap="word", state="disabled", relief="flat", borderwidth=0,
+                                highlightthickness=1, highlightbackground=p.border, highlightcolor=p.border,
+                                background=p.surface, foreground=p.text, font=theme.font_small, padx=pad // 2,
+                                pady=pad // 2)
         self.log_text.grid(row=2, column=0, sticky="nsew")
         self.refresh()
         self._schedule()

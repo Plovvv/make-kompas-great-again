@@ -219,7 +219,10 @@ class AutomationsWindow(ModWindow):
     def _show_code(self, name: str, code: str, _note: str) -> None:
         top = tk.Toplevel(self.root)
         top.title(f"Код: {name}")
-        text = tk.Text(top, width=90, height=30, wrap="none")
+        p = self.theme.palette
+        text = tk.Text(top, width=90, height=30, wrap="none", relief="flat", borderwidth=0, highlightthickness=0,
+                       background=p.surface, foreground=p.text, insertbackground=p.text, font=self.theme.font_mono,
+                       padx=self.theme.pad, pady=self.theme.pad)
         text.insert("1.0", code)
         text.configure(state="disabled")
         text.pack(fill="both", expand=True)

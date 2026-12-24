@@ -78,12 +78,13 @@ class CatalogPageMixin:
         self._title = ttk.Label(head, text="Каталог", style="Title.TLabel")
         self._title.grid(row=0, column=0, sticky="w")
         self.search_var = tk.StringVar()
-        ttk.Label(head, text=self.label("Поиск", "search"), style="Muted.TLabel").grid(
+        ttk.Label(head, text="Поиск", style="Muted.TLabel").grid(
             row=0, column=2, sticky="e", padx=(0, t.pad_small))
         self.search_entry = ttk.Entry(head, textvariable=self.search_var, width=22)
         self.search_entry.grid(row=0, column=3, sticky="e", padx=(0, t.pad_small))
         self.search_entry.bind("<KeyRelease>", lambda _e: self._render_list())
-        self._file_btn = ttk.Button(head, text=self.label("Из файла…", "add"), command=self._install_from_file)
+        self._file_btn = ttk.Button(head, text="Из файла…", command=self._install_from_file)
+        self.decorate(self._file_btn, "add")
         self._file_btn.grid(row=0, column=4, padx=(0, t.pad_small))
         self._folder_btn = ttk.Button(head, text="Папка модов", style="Ghost.TButton", command=self._open_mods_dir)
         self._folder_btn.grid(row=0, column=5)
@@ -125,8 +126,9 @@ class CatalogPageMixin:
         self.empty_text = ttk.Label(self.empty, style="Card.Muted.TLabel", anchor="center", justify="center",
                                     wraplength=t.px(420))
         self.empty_text.grid(row=1, column=0)
-        self.empty_btn = ttk.Button(self.empty, text=self.label("Повторить", "refresh"), style="Card.TButton",
+        self.empty_btn = ttk.Button(self.empty, text="Повторить", style="Card.TButton",
                                     command=self.refresh_catalog)
+        self.decorate(self.empty_btn, "refresh")
         self.empty_btn.grid(row=2, column=0, pady=(t.pad, 0))
         self.empty.grid(row=0, column=0, columnspan=2, sticky="nsew")
 
@@ -169,8 +171,9 @@ class CatalogPageMixin:
         self.d_compat.grid(row=5, column=0, sticky="w", pady=(t.pad_small, 0))
         self.install_btn = ttk.Button(actions, text="Установить", style="Card.Primary.TButton",
                                       command=self._install_selected)
-        self.run_btn = ttk.Button(actions, text=self.label("Запустить", "play"), style="Card.TButton",
+        self.run_btn = ttk.Button(actions, text="Запустить", style="Card.TButton",
                                   command=self._run_selected)
+        self.decorate(self.run_btn, "play")
         self.remove_btn = ttk.Button(actions, text="Удалить", style="Card.Ghost.TButton", command=self._uninstall_selected)
         self.install_btn.pack(side="left")
         self.run_btn.pack(side="left", padx=(t.pad_small, 0))
@@ -558,11 +561,13 @@ class HistoryPageMixin:
         split.add_pane(details, min_px=t.px(330), weight=1)
         bar = ttk.Frame(page, padding=(0, t.pad, 0, 0))
         bar.grid(row=2, column=0, columnspan=2, sticky="ew")
-        self.undo_btn = ttk.Button(bar, text=self.label("Отменить выбранное", "undo"), style="Primary.TButton",
+        self.undo_btn = ttk.Button(bar, text="Отменить выбранное", style="Primary.TButton",
                                    command=self._undo_selected)
+        self.decorate(self.undo_btn, "undo")
         self.undo_btn.pack(side="left")
-        refresh = ttk.Button(bar, text=self.label("Обновить", "refresh"), style="Ghost.TButton",
+        refresh = ttk.Button(bar, text="Обновить", style="Ghost.TButton",
                              command=self.refresh_history)
+        self.decorate(refresh, "refresh")
         refresh.pack(side="left", padx=(t.pad_small, 0))
         return page
 

@@ -22,7 +22,7 @@ from ..core.safe_io import SafeIOError
 from ..manifest import ManifestError, load_manifest
 from ..runner import ModContext
 from . import app_identity, mod_icon, split
-from .theme import ICONS, LIGHT, Palette, Theme, apply_theme, enable_dpi_awareness, screen_size
+from .theme import LIGHT, Palette, Theme, apply_theme, enable_dpi_awareness, screen_size
 
 _PILL = {"ok": "PillOk.TLabel", "error": "PillError.TLabel", "muted": "PillMuted.TLabel"}
 
@@ -171,9 +171,16 @@ class WindowBase:
 
     # --- строительные блоки интерфейса ---------------------------------------------------------
     def label(self, text: str, icon: str | None = None) -> str:
-        """Подпись кнопки со значком (если в системе есть шрифт значков)."""
-        glyph = self.theme.icon(ICONS[icon]) if icon else ""
-        return f"{glyph}  {text}" if glyph else text
+        """Подпись кнопки. Значок теперь картинка: `decorate(button, icon)`; `icon` здесь для модов прошлых версий."""
+        return text
+
+    def decorate(self, button: ttk.Button, icon: str) -> ttk.Button:
+        """Значок слева от подписи кнопки (имя из theme.ICONS; без имени ничего не делает)."""
+        if not icon:
+            return button
+        style = str(button.cget("style") or "TButton")
+        button.configure(image=self.theme.button_image(icon, style), compound="left")
+        return button
 
     def build_kompas_pill(self, parent: tk.Misc, *, with_button: bool = True) -> tuple[ttk.Label, ttk.Button | None]:
         """Плашка статуса КОМПАСа и кнопка «Проверить».
@@ -188,18 +195,16 @@ class WindowBase:
         self._dot_kompas("muted")
         button = None
         if with_button:
-            button = ttk.Button(parent, text=self.label("Проверить", "refresh"), style="Ghost.TButton",
-                                command=self.check_kompas)
-            if self.theme.design is not None:
-                button.configure(text="Проверить", compound="left",
-                                 image=self.theme.ui_icon("refresh-cw", self.theme.palette.muted, gap=6))
+            button = ttk.Button(parent, text="Проверить", style="Ghost.TButton", command=self.check_kompas)
+            self.decorate(button, "refresh")
             self._buttons.append(button)
         return self._kompas_label, button
 
     def _dot_kompas(self, level: str) -> None:
-        """В новом оформлении у статуса КОМПАС цветная точка, иначе серый текст выглядит случайным."""
+        """У статуса КОМПАС цветная точка, иначе серый текст выглядит случайным."""
         t = self.theme
-        if t.design is None:
+        if self._kompas_var.get().startswith("●"):     # в тексте проверки точка уже есть
+            self._kompas_label.configure(image="")
             return
         color = {"ok": t.palette.ok, "error": t.palette.error}.get(level, t.palette.border_strong)
         self._kompas_label.configure(image=t.dot(color), compound="left")
@@ -217,7 +222,7 @@ class WindowBase:
                                 insertbackground=p.log_text, selectbackground=p.accent, highlightthickness=0,
                                 padx=t.px(10), pady=t.px(6))
         self.log_text.grid(row=1, column=0, sticky="nsew")
-        sb = ttk.Scrollbar(card, orient="vertical", command=self.log_text.yview)
+        sb = ttk.Scrollbar(card, orient="vertical", command=self.log_text.yview, style="Log.Vertical.TScrollbar")
         sb.grid(row=1, column=1, sticky="ns")
         self.log_text.configure(yscrollcommand=sb.set)
         self.log_text.tag_configure("error", foreground=p.log_error)

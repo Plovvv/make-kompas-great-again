@@ -22,7 +22,7 @@ from mkga.bundled import load_bundled, write_bundle
 write_bundle([ROOT/"mods"/m for m in ("components", "versions", "agent", "bom", "automations", "materials", "visibility", "export")],
              tmp/"bundled", changelog=(ROOT/"CHANGELOG.md").read_text(encoding="utf-8"), root=ROOT)
 manifest = mods/"versions"/"mkga-mod.json"                 # на главной виден мод с обновлением
-manifest.write_text(manifest.read_text(encoding="utf-8").replace('"version": "0.4.1"', '"version": "0.4.0"'), encoding="utf-8")
+manifest.write_text(manifest.read_text(encoding="utf-8").replace('"version": "0.4.2"', '"version": "0.4.0"'), encoding="utf-8")
 app = browser.BrowserApp(registry="demo", mods_dir=mods, home_state={"pinned": ["components"]}, theme_name=theme, tabs_path=tmp/"tabs.json", data_root=tmp/"data",
     fake_kompas=True, launcher=lambda *a, **k: None, loader=lambda _s: [], start_watchdog=False, bundled=load_bundled(tmp/"bundled")[0],
     store=BackupStore(tmp/"backups", trash=lambda p: p.unlink()))

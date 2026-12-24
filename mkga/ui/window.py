@@ -136,7 +136,7 @@ class ModWindow(WindowBase):
 
         fn(ctx), либо fn(ctx, values), если задан params. params() вызывается в ГЛАВНОМ потоке в момент
         нажатия: именно там безопасно читать значения полей (tk.StringVar.get() и т.п.).
-        icon: имя значка из mkga.ui.theme.ICONS ("view", "play", "undo", ...); без шрифта значков не показывается.
+        icon: имя значка из mkga.ui.theme.ICONS ("view", "play", "undo", ...); рисуется слева от подписи.
         """
         def on_click() -> None:
             if self._busy:
@@ -147,8 +147,10 @@ class ModWindow(WindowBase):
                 values = params()
                 self.run_in_background(lambda ctx: fn(ctx, values), text)
 
-        btn = ttk.Button(self._actions, text=self.label(text, icon),
-                         style="Primary.TButton" if primary else "TButton", command=on_click)
+        btn = ttk.Button(self._actions, text=text, style="Primary.TButton" if primary else "TButton",
+                         command=on_click)
+        if icon:
+            self.decorate(btn, icon)
         btn.pack(side="left", padx=(self.theme.pad_small, 0))
         self._buttons.append(btn)
         return btn

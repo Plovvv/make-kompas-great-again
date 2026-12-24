@@ -17,7 +17,7 @@ mkga/ui/raster.py. Все размеры задаются через theme.px().
 from __future__ import annotations
 
 import tkinter as tk
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Callable, Hashable
@@ -326,9 +326,6 @@ class TabStrip(ttk.Frame):
             self._px_fn = lambda n: max(1, round(n * scale))
         else:
             self._palette = theme.palette
-            look = getattr(theme, "look", None)
-            if look is not None and look.chrome:     # своя полоса вкладок (тёмная шапка направления)
-                self._palette = replace(theme.palette, **look.chrome)
             self._px_fn = theme.px
         self._strip_bg = self._background_override or self._palette.surface
         self._content_bg = self._content_override or self._palette.bg
@@ -544,14 +541,11 @@ class TabStrip(ttk.Frame):
 
         foreground = palette.text if selected or hovered else palette.muted
         theme = self._theme_obj
-        design = getattr(theme, "design", None)
-        if selected and design is not None:
-            foreground = theme.palette.text      # выбранная вкладка цвета содержимого, а не полосы
         center_y = (y0 + y1) // 2
         if tab.title == "":
             if tab.icon is not None:
                 self._canvas.create_image((x0 + x1) // 2, center_y, image=tab.icon, anchor="center")
-            elif design is not None:
+            elif theme is not None:
                 self._canvas.create_image((x0 + x1) // 2, center_y, image=theme.ui_icon("house", foreground, 17),
                                           anchor="center")
             else:

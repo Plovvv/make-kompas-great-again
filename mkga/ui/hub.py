@@ -168,8 +168,8 @@ class HubWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self._build_update_widgets(side)
         self._nav: dict[str, ttk.Button] = {}
         for i, (key, text, icon) in enumerate(_PAGES):
-            button = ttk.Button(side, text=self.label(text, icon), style="Nav.TButton",
-                                command=lambda k=key: self.show_page(k))
+            button = ttk.Button(side, text=text, style="Nav.TButton", command=lambda k=key: self.show_page(k))
+            self.decorate(button, icon)
             button.grid(row=3 + i, column=0, sticky="ew", pady=2)
             self._nav[key] = button
         pill, check = self.build_kompas_pill(side)

@@ -167,8 +167,10 @@ class _Tile(tk.Frame):
                               font=heading, anchor="w")
         self.title.pack(fill="x")
         self.hint = tk.Label(inner, text=hint, background=p.surface, foreground=p.muted,
-                             font=small, anchor="w")
+                             font=small, anchor="w", justify="left")
         self.hint.pack(fill="x")
+        # длинная подпись переносится по ширине плитки, а не обрезается
+        self.hint.bind("<Configure>", lambda e: self.hint.configure(wraplength=max(1, e.width - theme.px(4))))
         self.command = command
         for widget in (self, inner, self.title, self.hint):
             widget.bind("<Enter>", lambda _e: self._paint(True), add="+")

@@ -20,7 +20,7 @@ from mkga.mcp import client_install
 from mkga.mcp.client_config import ClientConfigError
 from mkga.ui import dock
 from mkga.ui.tooltip import help_icon
-from mkga.ui.theme import geometry_over
+from mkga.ui.theme import geometry_over, screen_size
 
 __all__ = ["ClientsDialog", "EXAMPLES", "STEPS"]
 
@@ -98,6 +98,11 @@ class ClientsDialog(tk.Toplevel):
         self.rows: dict[str, dict] = {}
         self._build()
         self.refresh()
+        # высота по содержимому (шрифт оформления чуть выше системного), но не больше экрана
+        self.update_idletasks()
+        need = min(self.winfo_reqheight(), screen_size(self)[1] - t.px(80))
+        if need > height:
+            self.geometry(geometry_over(owner, t.px(1040), need))
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
     # ------------------------------------------------------------------ построение

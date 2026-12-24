@@ -4,9 +4,8 @@
     python tools/gen_mod_icons.py --check    # только сверить: файлы совпадают с тем, что рисует скрипт
     python tools/gen_mod_icons.py --preview out.png   # лист для просмотра: 256, 64, 32 и 16 (увеличены) на светлом и тёмном
 
-Стиль как у значка MKGA (`mkga/ui/icon.py`): скруглённый квадрат цвета мода и белый знак. Знаки крупные и простые,
-чтобы читаться и в 16 пикселях; цвет фона с белым даёт контраст не меньше 4.5, поэтому значок одинаково виден на
-светлой и тёмной панели задач.
+Стиль «Графит»: скруглённый почти чёрный квадрат и белый линейный значок Lucide (mkga/ui/lucide.py). Тонкая
+светлая кромка отделяет значок от тёмной панели задач и тёмной темы хаба.
 """
 
 from __future__ import annotations
@@ -18,140 +17,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from mkga.ui import raster  # noqa: E402
-from mkga.ui.mod_icon import polygon_sdf, polyline_sdf  # noqa: E402
+from mkga.ui import raster, vector  # noqa: E402
 
 SIZE = 256
-WHITE = "#FFFFFF"
+TILE, EDGE, INK = "#222228", "#4A4A55", "#FFFFFF"
+GLYPHS = {"components": "bolt", "versions": "git-branch", "agent": "sparkles", "bom": "list-checks",
+          "automations": "workflow", "materials": "layers", "visibility": "eye", "export": "upload"}
 
 
-def _base(size: int, color: str) -> raster.Image:
+def draw(mod_id: str, size: int = SIZE) -> raster.Image:
     img = raster.Image(size, size)
-    img.rrect(0, 0, size, size, size * 0.22, color)
+    img.rrect(0, 0, size, size, size * 0.24, TILE, EDGE, max(1.0, size * 0.016))
+    glyph = size * 0.62
+    vector.draw_icon(img, GLYPHS[mod_id], (size - glyph) / 2, (size - glyph) / 2, glyph, INK, stroke=2.0)
     return img
 
 
-def _pts(size: int, points):
-    return [(x * size, y * size) for x, y in points]
-
-
-def draw_components(size: int = SIZE) -> raster.Image:
-    """«Каталог комплектующих»: болт с шестигранной головкой и резьбой (вид сбоку)."""
-    color = "#0F7B6C"
-    img = _base(size, color)
-    s = size
-    img.rrect(0.25 * s, 0.15 * s, 0.50 * s, 0.22 * s, 0.045 * s, WHITE)            # головка
-    shank = [(0.385, 0.35), (0.615, 0.35), (0.615, 0.78), (0.565, 0.85), (0.435, 0.85), (0.385, 0.78)]
-    img.fill_sdf(polygon_sdf(_pts(s, shank)), WHITE)                               # стержень с фаской
-    for x in (0.415, 0.585):                                                        # грани шестигранника
-        img.fill_sdf(polyline_sdf(_pts(s, [(x, 0.175), (x, 0.345)]), 0.035 * s), color)
-    for i in range(4):                                                              # витки резьбы
-        y = 0.48 + 0.085 * i
-        img.fill_sdf(polyline_sdf(_pts(s, [(0.36, y + 0.035), (0.64, y - 0.035)]), 0.026 * s), color)
-    return img
-
-
-def _bezier(p0, p1, p2, p3, steps: int = 24):
-    out = []
-    for i in range(steps + 1):
-        t = i / steps
-        a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2, t ** 3
-        out.append((a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]))
-    return out
-
-
-def draw_versions(size: int = SIZE) -> raster.Image:
-    """GitCAD (мод `versions`): ветка версий, три фиксации и ответвление."""
-    color = "#C2410C"
-    img = _base(size, color)
-    s = size
-    a, b, c = (0.34, 0.24), (0.34, 0.76), (0.67, 0.34)
-    stroke = 0.085 * s
-    img.fill_sdf(polyline_sdf(_pts(s, [a, b]), stroke), WHITE)
-    img.fill_sdf(polyline_sdf(_pts(s, _bezier(c, (0.67, 0.56), (0.40, 0.54), (0.34, 0.70))), stroke), WHITE)
-    for x, y in (a, b, c):
-        img.circle(x * s, y * s, 0.115 * s, WHITE)
-        img.circle(x * s, y * s, 0.055 * s, color)
-    return img
-
-
-def draw_agent(size: int = SIZE) -> raster.Image:
-    """«ИИ-агент»: облачко чата с тремя точками."""
-    color = "#6D28D9"
-    img = _base(size, color)
-    s = size
-    img.rrect(0.16 * s, 0.21 * s, 0.68 * s, 0.47 * s, 0.14 * s, WHITE)
-    img.fill_sdf(polygon_sdf(_pts(s, [(0.29, 0.6), (0.47, 0.6), (0.25, 0.83)])), WHITE)
-    for x in (0.33, 0.5, 0.67):
-        img.circle(x * s, 0.445 * s, 0.058 * s, color)
-    return img
-
-
-def draw_bom(size: int = SIZE) -> raster.Image:
-    """«Ведомость и раскрой»: хлыст, разрезанный на куски разной длины, над строками ведомости."""
-    color = "#1D4ED8"
-    img = _base(size, color)
-    s = size
-    x = 0.16
-    for width in (0.30, 0.20, 0.14):                                                # куски хлыста с пропилами
-        img.rrect(x * s, 0.22 * s, width * s, 0.14 * s, 0.03 * s, WHITE)
-        x += width + 0.035
-    for i, width in enumerate((0.68, 0.56, 0.62)):                                  # строки ведомости
-        img.rrect(0.16 * s, (0.50 + 0.11 * i) * s, width * s, 0.055 * s, 0.027 * s, WHITE)
-    return img
-
-
-def draw_automations(size: int = SIZE) -> raster.Image:
-    """«Мои автоматизации»: кнопка «пуск» (треугольник) над строками сохранённого скрипта."""
-    color = "#0F766E"
-    img = _base(size, color)
-    s = size
-    img.fill_sdf(polygon_sdf(_pts(s, [(0.30, 0.18), (0.30, 0.50), (0.60, 0.34)])), WHITE)
-    for i, width in enumerate((0.68, 0.50, 0.60)):
-        img.rrect(0.16 * s, (0.58 + 0.11 * i) * s, width * s, 0.055 * s, 0.027 * s, WHITE)
-    return img
-
-
-def draw_materials(size: int = SIZE) -> raster.Image:
-    """«Свои материалы»: три слоя (образец материала) над строкой плотности."""
-    color = "#9333EA"
-    img = _base(size, color)
-    s = size
-    for i, width in enumerate((0.68, 0.56, 0.44)):
-        img.rrect(0.16 * s, (0.20 + 0.11 * i) * s, width * s, 0.075 * s, 0.03 * s, WHITE)
-    for i, width in enumerate((0.30, 0.52)):
-        img.rrect(0.16 * s, (0.60 + 0.11 * i) * s, width * s, 0.055 * s, 0.027 * s, WHITE)
-    return img
-
-
-def draw_visibility(size: int = SIZE) -> raster.Image:
-    """«Показать только выбранное»: четыре компонента, виден один, остальные бледные."""
-    color = "#D9480F"
-    img = _base(size, color)
-    s = size
-    faded = "#EC9A78"
-    for x, y in ((0.18, 0.18), (0.54, 0.18), (0.18, 0.54)):
-        img.rrect(x * s, y * s, 0.28 * s, 0.28 * s, 0.05 * s, faded)
-    img.rrect(0.52 * s, 0.52 * s, 0.34 * s, 0.34 * s, 0.06 * s, WHITE)
-    return img
-
-
-def draw_export(size: int = SIZE) -> raster.Image:
-    """«Экспорт сборки»: стрелка вверх из открытого лотка."""
-    color = "#C2410C"
-    img = _base(size, color)
-    s = size
-    img.fill_sdf(polygon_sdf(_pts(s, [(0.50, 0.14), (0.72, 0.38), (0.28, 0.38)])), WHITE)
-    img.rrect(0.44 * s, 0.34 * s, 0.12 * s, 0.30 * s, 0.02 * s, WHITE)
-    for x in (0.18, 0.74):
-        img.rrect(x * s, 0.56 * s, 0.08 * s, 0.28 * s, 0.03 * s, WHITE)
-    img.rrect(0.18 * s, 0.76 * s, 0.64 * s, 0.08 * s, 0.03 * s, WHITE)
-    return img
-
-
-ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom,
-         "automations": draw_automations, "materials": draw_materials,
-         "visibility": draw_visibility, "export": draw_export}
+ICONS = {mod_id: (lambda size=SIZE, m=mod_id: draw(m, size)) for mod_id in GLYPHS}
 
 
 def icon_path(mod_id: str) -> Path:

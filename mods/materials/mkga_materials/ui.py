@@ -210,10 +210,8 @@ class MaterialsWindow(ModWindow):
             row=0, column=0, sticky="ew")
         self.more_button = ttk.Button(row, text="Ещё…", style="Card.TButton", command=self._more)
         self.more_button.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
-        if t.design is not None:
-            for button, icon, label in zip(row.grid_slaves(row=0)[::-1], ("plus", "ellipsis"),
-                                           ("Свой материал", "Ещё")):
-                button.configure(text=label, image=t.ui_icon(icon, t.palette.text, gap=6), compound="left")
+        for button, icon, label in zip(row.grid_slaves(row=0)[::-1], ("plus", "ellipsis"), ("Свой материал", "Ещё")):
+            button.configure(text=label, image=t.ui_icon(icon, t.palette.text, gap=6), compound="left")
         return card
 
     def _build_target(self, parent) -> ttk.Frame:
@@ -221,10 +219,9 @@ class MaterialsWindow(ModWindow):
         card = t.card(parent)
         card.columnconfigure(0, weight=1)
         t.step_heading(card, 1, "Что открыто в КОМПАС").grid(row=0, column=0, sticky="w")
-        self.refresh_button = ttk.Button(card, text=self.label("Обновить", "refresh"), style="Card.Ghost.TButton",
+        self.refresh_button = ttk.Button(card, text="Обновить", style="Card.Ghost.TButton",
                                          command=self._refresh_clicked)
-        if t.design is not None:
-            self.refresh_button.configure(image=t.ui_icon("refresh-cw", t.palette.muted, gap=6), compound="left")
+        self.refresh_button.configure(image=t.ui_icon("refresh-cw", t.palette.muted, gap=6), compound="left")
         self.refresh_button.grid(row=0, column=1, sticky="e")
         self.target_label = ttk.Label(card, style="Card.TLabel", justify="left")
         self.target_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
