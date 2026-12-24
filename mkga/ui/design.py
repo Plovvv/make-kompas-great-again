@@ -75,7 +75,7 @@ GRAPHITE = Design(
         ghost_hover="#ECECEF", card_border="#E5E5E9", field_border="#DCDCE1"),
     dark=Look(
         colors=dict(bg="#101012", surface="#18181B", border="#27272B", border_strong="#38383F", text="#EDEDEF",
-                    muted="#96969F", accent="#8EA3F5", accent_hover="#A5B6F8", accent_press="#7A91EA",
+                    muted="#ABABB4", accent="#8EA3F5", accent_hover="#A5B6F8", accent_press="#7A91EA",
                     accent_soft="#222638", on_accent="#101012", disabled_bg="#1F1F23", disabled_text="#5F5F68"),
         primary=_b("#EDEDEF", "#EDEDEF", "#FFFFFF", "#CFCFD4", "#141416"),
         secondary=_b("#1F1F23", "#323238", "#29292E", "#343439", "#EDEDEF"),
@@ -97,7 +97,7 @@ AIR = Design(
         ghost_hover="#EAE8F3", card_border="#EFEDF6", field_border="#E2DFEE"),
     dark=Look(
         colors=dict(bg="#121119", surface="#1C1B26", border="#2A2837", border_strong="#3B3849", text="#EDECF4",
-                    muted="#9C99B0", accent="#A18FFF", accent_hover="#B3A4FF", accent_press="#8D7AF0",
+                    muted="#B0ADC3", accent="#A18FFF", accent_hover="#B3A4FF", accent_press="#8D7AF0",
                     accent_soft="#2B2648", on_accent="#15122A", disabled_bg="#23222E", disabled_text="#66637A"),
         primary=_b("#8D78F5", "#8D78F5", "#9F8DFF", "#7A64E6", "#120F24"),
         secondary=_b("#282636", "#282636", "#322F43", "#3A374D", "#EDECF4"),
@@ -122,7 +122,7 @@ COBALT = Design(
         ghost_hover="#E0E5EE", card_border="#D9DFE8", field_border="#C3CCDA", chrome=_NAVY, star="#C9820A"),
     dark=Look(
         colors=dict(bg="#0E1421", surface="#161E30", border="#26304A", border_strong="#36425F", text="#E9EDF6",
-                    muted="#8F9BB6", accent="#6FA0F5", accent_hover="#8AB3F8", accent_press="#5B8CE0",
+                    muted="#A9B4CC", accent="#6FA0F5", accent_hover="#8AB3F8", accent_press="#5B8CE0",
                     accent_soft="#1E2D4C", on_accent="#0B1020", disabled_bg="#1B2336", disabled_text="#5B6681"),
         primary=_b("#2F6BD8", "#2F6BD8", "#3F7BE8", "#2458B8", "#FFFFFF"),
         secondary=_b("#1C2539", "#33405E", "#242F48", "#2D3956", "#E9EDF6"),

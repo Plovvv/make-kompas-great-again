@@ -151,6 +151,17 @@ class Theme:
             photo = self._icons[key] = tk.PhotoImage(master=self.root, data=im.to_base64_png())
         return photo
 
+    def dot(self, color: str) -> tk.PhotoImage:
+        """Кружок состояния с отступом под подпись."""
+        key = ("dot", color)
+        photo = self._icons.get(key)
+        if photo is None:
+            side = self.px(8)
+            im = raster.Image(side + self.px(7), side)
+            im.circle(side / 2, side / 2, side / 2, color)
+            photo = self._icons[key] = tk.PhotoImage(master=self.root, data=im.to_base64_png())
+        return photo
+
     def mod_tile(self, mod_id: str, size: int) -> tk.PhotoImage:
         """Значок мода в духе направления (кэшируется: главная перерисовывает карточки при изменении ширины)."""
         key = ("tile", mod_id, size)
@@ -749,7 +760,7 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
             style.map(prefix + base, background=[(state, around) for state in pinned_states])
 
     theme = Theme(px=px, pad=px(12 if compact else 16), pad_small=px(6 if compact else 8), palette=p, font_title=title, font_heading=heading,
-                  font_small=small, font_mono=fixed, icon_font=icon_family, images=images, compact=compact,
+                  font_small=small, font_mono=fixed, icon_font=None if design else icon_family, images=images, compact=compact,
                   design=design, look=look, root=root)
     root._mkga_theme = theme  # type: ignore[attr-defined]  # держим картинки живыми
     style_titlebar(root, replace(p, **{k: look.chrome[k] for k in ("bg", "text", "border")})

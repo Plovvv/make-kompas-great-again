@@ -185,6 +185,7 @@ class WindowBase:
             parent = ttk.Frame(parent)          # никогда не размещается: плашка и кнопка не видны
         self._kompas_var = tk.StringVar(value="КОМПАС не проверялся")
         self._kompas_label = ttk.Label(parent, textvariable=self._kompas_var, style=_PILL["muted"])
+        self._dot_kompas("muted")
         button = None
         if with_button:
             button = ttk.Button(parent, text=self.label("Проверить", "refresh"), style="Ghost.TButton",
@@ -194,6 +195,14 @@ class WindowBase:
                                  image=self.theme.ui_icon("refresh-cw", self.theme.palette.muted, gap=6))
             self._buttons.append(button)
         return self._kompas_label, button
+
+    def _dot_kompas(self, level: str) -> None:
+        """В новом оформлении у статуса КОМПАС цветная точка, иначе серый текст выглядит случайным."""
+        t = self.theme
+        if t.design is None:
+            return
+        color = {"ok": t.palette.ok, "error": t.palette.error}.get(level, t.palette.border_strong)
+        self._kompas_label.configure(image=t.dot(color), compound="left")
 
     def build_log_card(self, parent: tk.Misc, *, height: int = 6) -> ttk.Frame:
         """Тёмная карточка «Журнал» (консоль)."""
@@ -481,6 +490,7 @@ class WindowBase:
             if self._kompas_var is not None:
                 self._kompas_var.set(text)
                 self._kompas_label.configure(style=_PILL[level])
+                self._dot_kompas(level)
             self.on_kompas(version)
         elif kind == "ask":
             _, message, question, event, box = item

@@ -554,7 +554,6 @@ class HomePage(ttk.Frame):
             for button in main:
                 if str(button.cget("text")) != "Открыть":
                     button.configure(style="Card.Soft.TButton")
-                    self._decorate(button, "download", t.look.soft.text)
             for button in (star, more):
                 button.configure(style="Card.Icon.TButton")
             # подпись остаётся в кнопке (по ней кнопки ищут), но видно только значок
