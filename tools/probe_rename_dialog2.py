@@ -55,7 +55,21 @@ def kompas_pids():
     return d.kompas_pids()
 
 
+def sweep() -> None:
+    """Закрыть свои окна пробы через UI Automation (выбор файла «Отмена», окно замены «Отменить») и сообщить, что осталось."""
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS), "-CleanupOnly"]
+    finish(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                            errors="replace", creationflags=0x08000000), "УБОРКА")
+
+
 def main() -> int:
+    try:
+        return _main()
+    finally:
+        sweep()
+
+
+def _main() -> int:
     from mkga.console import ensure_utf8_output
     ensure_utf8_output()
     import probe_rename_relink as relink
