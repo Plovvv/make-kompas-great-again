@@ -24,7 +24,7 @@ from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette, screen_size
 
-from . import drawing, place, sets, stack_view
+from . import drawing, pictures, place, sets, stack_view
 from .builder import NONSTANDARD_MARK, BuildError, Request, apply_overrides, create_part, editable_keys, plan
 from .catalog import Catalog, Standard, fmt_number, load_catalog, safe_filename, size_display
 from .shapes import ShapeError, thread_after_cut
@@ -1771,9 +1771,11 @@ class ComponentsWindow(WindowBase):
             self.canvas.create_text(w / 2, h / 2, text="Для этой формы чертежа пока нет", fill=self.theme.palette.muted,
                                     font=self.theme.font_small)
             return
-        drawing.render_tk(self.canvas, d, self.theme.palette, self.theme.font_small, w, h,
-                          dpi_scale=max(1.0, self.theme.px(10) / 10))
-        self.views_hint.configure(text="   ·   ".join(f"{name}: {where}" for name, where in d.caption))
+        where = drawing.render_tk(self.canvas, d, self.theme.palette, self.theme.font_small, w, h,
+                                  dpi_scale=max(1.0, self.theme.px(10) / 10),
+                                  picture=pictures.picture_for(self.catalog.standards, std))
+        names = list(d.caption) + ([("Общий вид", where)] if where else [])
+        self.views_hint.configure(text="   ·   ".join(f"{name}: {side}" for name, side in names))
 
     # --- действия -------------------------------------------------------------------------------------------------
     def _browse(self) -> None:

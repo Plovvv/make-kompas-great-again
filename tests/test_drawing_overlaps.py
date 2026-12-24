@@ -13,7 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "mods" / "components"))
 
-from mkga_components import drawing, layout  # noqa: E402
+from mkga_components import drawing, layout, pictures  # noqa: E402
 from mkga_components.catalog import load_catalog  # noqa: E402
 
 DATA = REPO / "mods" / "components" / "data"
@@ -40,7 +40,11 @@ class OverlapTests(unittest.TestCase):
         bad: list[str] = []
         for std, size, length in extreme_cases():
             picture = drawing.draw(std.shape, std.dims(size), length)
-            for width, height, unit in CANVASES:
+            areas = list(CANVASES)
+            if (pictures.FOLDER / f"{std.id}.png").is_file():     # рядом с общим видом чертежу достаётся меньше места
+                areas += [(*area, unit) for width, height, unit in CANVASES
+                          for _side, area, _spot in pictures.places(width, height, unit)]
+            for width, height, unit in areas:
                 placed = layout.layout(picture, width, height, unit=unit)
                 found = layout.overlaps(placed, width, height)
                 if found:

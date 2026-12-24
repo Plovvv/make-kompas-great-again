@@ -71,4 +71,6 @@ from .drawing import Drawing, Line, Circle, Poly, OUTLINE, THIN, CENTER, HIDDEN,
 Запуск своих тестов: `python -m unittest tests.test_shape_<имя> -v` из корня репозитория. НЕ запускать
 `tests.test_components` и весь набор целиком (там тесты окон, они открывают окна на рабочем столе).
 
-Если по проекциям деталь не узнаётся, добавьте общий вид (`general_view.prism`) отдельным видом, дальние тела первыми.
+Общий вид (изометрия) рисуется не здесь: `python tools/render_iso.py <id>` строит картинку из `build` формы и кладёт в
+`data/iso/`. Форму простого крепежа впишите в `PLAIN` того же файла. Тест `tests/test_general_views.py` напомнит, если
+картинки нет или она устарела.

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import math
 
-from . import general_view as gv
 from .shapes import Shape, ShapeError, _need, _positive
 
 NAMES = ("E", "p")
@@ -118,30 +117,8 @@ def build(part, dims, length):
     part.extrude(knob, d["hk"], direction="reverse")
 
 
-def _general(d, shift):
-    """Общий вид: накладки, поверх них засов, на нём штифт, винт с головкой и штифт засова."""
-    r, c, sr = d["W"] / 2.0, d["H"] / 2.0 - d["W"] / 2.0, d["ws"] / 2.0
-    t, tb = d["t"], d["t"] + d["ts"]
-
-    def arc(cx, cy, rad, a0, a1):
-        return [(cx + rad * math.cos(math.radians(a0 + (a1 - a0) * i / 24)),
-                 cy + rad * math.sin(math.radians(a0 + (a1 - a0) * i / 24))) for i in range(25)]
-
-    prims: list = []
-    for xc in (0.0, d["p"]):
-        holes = [gv.circle(xc, z, d["dh"] / 2.0) for z in (-d["hs"] / 2.0, d["hs"] / 2.0)]
-        prims += gv.prism(arc(xc, c, r, 0, 180) + arc(xc, -c, r, 180, 360), 0.0, t, shift=shift, holes=holes)
-    prims += gv.prism(arc(d["E"], 0.0, sr, -90, 90) + arc(0.0, 0.0, sr, 90, 270), t, tb, shift=shift)
-    for x, parts in ((0.0, ((d["Dl"], tb, d["zl"]),)),
-                     (d["p"], ((d["ds"], tb, d["zk"] - d["hk"]), (d["Dk"], d["zk"] - d["hk"], d["zk"]))),
-                     (d["E"], ((d["dp"], tb, d["zp"] - d["hn"]), (d["Dn"], d["zp"] - d["hn"], d["zp"])))):
-        for dia, z0, z1 in parts:
-            prims += gv.prism(gv.circle(x, 0.0, dia / 2.0), z0, z1, shift=shift)
-    return prims
-
-
 def draw(dims, length=None):
-    """Вид на лицевую сторону (накладки, засов, головки) и общий вид."""
+    """Вид на лицевую сторону: накладки, засов, головки."""
     from .drawing import Circle, Line, OUTLINE, _finish, _poly, dim_h, dim_v, num
     d = _full(dims)
     r, c = d["W"] / 2.0, d["H"] / 2.0 - d["W"] / 2.0
@@ -166,12 +143,7 @@ def draw(dims, length=None):
     dim_h(prims, -r, d["E"] + sr, -d["H"] / 2.0, -d["H"] / 2.0 - gap, f"{num(d['E'] + sr + r)}", size)
     dim_v(prims, -d["H"] / 2.0, d["H"] / 2.0, d["E"] + sr, d["E"] + sr + gap, f"H {num(d['H'])}", size)
     dim_h(prims, 0.0, d["p"], d["H"] / 2.0, d["H"] / 2.0 + gap, f"p {num(d['p'])}", size)
-    front = (-r - gap, -d["H"] / 2.0 - 2 * gap, d["E"] + sr + 2 * gap, d["H"] / 2.0 + 2 * gap)
-    x0, y0, x1, y1 = gv.bounds(_general(d, (0.0, 0.0)))
-    move = ((front[0] + front[2]) / 2.0 - (x0 + x1) / 2.0, front[1] - gap - y1)
-    prims += _general(d, move)
-    look = (x0 + move[0] - gap, y0 + move[1] - gap, x1 + move[0] + gap, y1 + move[1] + gap)
-    return _finish(prims, [front, look], (("Вид спереди", "сверху"), ("Общий вид", "снизу")))
+    return _finish(prims, [(-r - gap, -d["H"] / 2.0 - 2 * gap, d["E"] + sr + 2 * gap, d["H"] + 3.5 * gap)])
 
 
 SHAPES = {"latch_bolt": Shape("latch_bolt", "Защёлка-засов с двумя накладками", NAMES, False, "", check, volume, build)}

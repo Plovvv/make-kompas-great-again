@@ -1089,8 +1089,13 @@ def _arrow_points(pr: Arrow, unit: float) -> list[tuple[float, float]]:
             (pr.x + pr.dx * a - nx * half, pr.y + pr.dy * a - ny * half)]
 
 
-def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, dpi_scale: float = 1.0) -> None:
-    """Нарисовать чертёж на Canvas с учётом палитры темы; расстановку под размер холста делает `layout`."""
+def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, dpi_scale: float = 1.0,
+              picture=None) -> str:
+    """Нарисовать чертёж на Canvas с учётом палитры темы; расстановку под размер холста делает `layout`.
+
+    picture: `pictures.Picture` с общим видом детали; ему отводится место справа или снизу. Возвращается,
+    где он нарисован («справа», «снизу» или пусто, если места нет или картинки нет).
+    """
     from tkinter import font as tkfont
 
     MASK, Label, layout = _layout.MASK, _layout.Label, _layout.layout
@@ -1098,7 +1103,21 @@ def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, 
     canvas.delete("all")
     metrics = tkfont.Font(root=canvas, font=font)
     line_height = metrics.metrics("linespace")
-    placed = layout(drawing, width, height, lambda text: (metrics.measure(text), line_height), dpi_scale)
+    def measure(text):
+        return metrics.measure(text), line_height
+
+    placed, where = None, ""
+    if picture is not None:
+        for side, area, spot in _pictures.places(width, height, dpi_scale):
+            attempt = layout(drawing, *area, measure, dpi_scale)
+            if placed is None or attempt.scale > placed.scale:
+                placed, where, box = attempt, side, spot
+    if placed is None:
+        placed = layout(drawing, width, height, measure, dpi_scale)
+    else:
+        left, top, right, bottom = box
+        image = picture.photo(canvas, right - left, bottom - top)
+        canvas.create_image((left + right) / 2, (top + bottom) / 2, image=image, anchor="center", tags=("general-view",))
     style = {OUTLINE: (palette.text, 2.0 * dpi_scale, None), THIN: (palette.muted, 1.0 * dpi_scale, None),
              CENTER: (palette.muted, 1.0 * dpi_scale, (10, 3, 2, 3)), HIDDEN: (palette.muted, 1.0 * dpi_scale, (5, 4)),
              DIM: (palette.accent, 1.0 * dpi_scale, None)}
@@ -1122,10 +1141,12 @@ def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, 
         elif isinstance(pr, Label):
             canvas.create_text(pr.x, pr.y, text=pr.text, anchor="center", angle=pr.angle, fill=palette.accent,
                                font=font, tags=("dim-text",))
+    return where
 
 
 # расстановка берётся вместе с этим модулем: при повторной загрузке мода классы примитивов должны быть одни и те же
 from . import layout as _layout  # noqa: E402
+from . import pictures as _pictures  # noqa: E402
 
 # --- чертежи форм из отдельных модулей (C04): их регистрирует shapes._load_extra; импорт shapes здесь, чтобы чертежи были
 # и тогда, когда первым импортирован drawing ------------------------------------------------------------------------
