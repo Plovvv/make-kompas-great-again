@@ -1,4 +1,4 @@
-"""Живая проверка мода «Свои материалы» (M10) на запущенном КОМПАС. Пройдена на v25 (25.x) 24.12.2026, 7 из 7.
+"""Живая проверка мода «Свои материалы» (M10) на запущенном КОМПАС. Пройдена на v25 24.12.2026 (кроме самого нового теста до его прогона).
 
     MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_materials -v
 
@@ -174,6 +174,50 @@ class LiveMaterialsTests(unittest.TestCase):
             doc.Close(0)          # свой временный документ: закрыть без сохранения
         for info in bulk.walk(self.k, self.result.path).parts.values():
             self.assertEqual(info.material, "PETG")
+
+    def test_window_with_open_modified_assembly(self):
+        """Окно: отказ сохранить ничего не меняет; согласие сохраняет, пишет детали и переоткрывает сборку."""
+        import sys
+        from mkga.core import assembly_bulk as bulk
+        from mkga.runner import ModContext
+        root = Path(__file__).resolve().parent.parent / "mods" / "materials"
+        sys.path.insert(0, str(root))
+        from mkga_materials.ui import MaterialsWindow
+        ctx = ModContext(mod_dir=root, data_dir=self.tmp / "data", mod_id="materials")
+        ctx.data_dir.mkdir()
+        ctx.backups = self.store          # историю пользователя не трогаем
+        win = MaterialsWindow(ctx)
+        self.addCleanup(win.close)
+        win.ctx.kompas = lambda: self.k
+        material = win.library.get("PETG (PolyLite PETG)")
+        files = [i.path for i in bulk.walk(self.k, self.result.path).parts.values()]
+        doc = self.k.open_document(self.result.path)
+        try:
+            doc.TopPart.Name = "изменено тестом"
+            doc.TopPart.Update()
+            print("Changed после правки:", bool(doc.Changed))
+            self.assertTrue(doc.Changed)
+            stamps = {p: p.read_bytes() for p in (*files, self.result.path)}
+            values = (material, None, str(self.result.path), "")
+            win.ask = lambda *_a: False
+            win._apply_assembly(win.ctx, values)
+            for p, data in stamps.items():
+                self.assertEqual(p.read_bytes(), data, p.name)
+            self.assertTrue(doc.Changed)
+            asked = []
+            win.ask = lambda *a: asked.append(a[0]) or True
+            win._apply_assembly(win.ctx, values)
+            print(asked)
+            opened = bulk.open_assemblies_using(self.k, files)
+            self.assertEqual([o.changed for o in opened], [False], "сборка открыта снова и без изменений")
+            reopened = opened[0].doc
+            mass = float(reopened.TopPart.Mass)
+            print("масса открытой сборки:", mass)
+            for info in bulk.walk(self.k, self.result.path).parts.values():
+                self.assertEqual(info.material, material.name)
+        finally:
+            for item in bulk.open_assemblies_using(self.k, files):
+                item.doc.Close(0)          # свои временные документы
 
 
 if __name__ == "__main__":

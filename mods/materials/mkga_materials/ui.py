@@ -498,6 +498,9 @@ class MaterialsWindow(ModWindow):
                     self._fail(ctx, "Нет деталей с таким названием." if part_of_name else
                                "В сборке не нашлось деталей.")
                 return
+            files = [info.path for info in chosen if not info.error]
+            opened = bulk.open_assemblies_using(kompas, files)
+            unsaved = [item for item in opened if item.changed]
             density = material.density if printing is None else (
                 lambda part: P.estimate_part(part, material.density, printing).effective_density)
             done, skipped = bulk.build_material_copies(kompas, work, chosen, material.name, density)
@@ -515,27 +518,47 @@ class MaterialsWindow(ModWindow):
             after = sum((r["mass_after_g"] or 0) * i.quantity for i, _d, r, _s in done)
             question = (f"Материал «{material.name}» получат деталей: {len(done)}. Их общая масса: "
                         f"{mass_text(before)} → {mass_text(after)}.\nФайлы деталей будут перезаписаны; вернуть "
-                        "можно в хабе MKGA, раздел «История изменений».\n\nЕсли сборка открыта в КОМПАС, после записи "
-                        "НЕ сохраняйте её: закройте без сохранения и откройте снова, иначе старый материал "
-                        "запишется обратно.")
+                        "можно в хабе MKGA, раздел «История изменений».")
+            if opened:
+                question += "\nОткрытая сборка на несколько секунд закроется и откроется уже с новым материалом."
+            if unsaved:
+                names = ", ".join(f"«{item.path.name}»" for item in unsaved)
+                question += (f"\nВ открытой сборке {names} есть несохранённые изменения: перед записью она сохранится. "
+                             "Если отказаться, ничего не сохранится и не изменится.")
             if problems:
                 question += f"\nНе получится изменить: {len(problems)} ({'; '.join(problems[:3])})."
             if not self.ask(question, "Записать?"):
-                self.post("result", "ok", "Отменено, файлы не менялись.", "")
+                self.post("result", "ok", "Отменено: ничего не сохранялось и не менялось.", "")
                 return
             for info, _d, _r, stamp in done:
                 now = info.path.stat()
                 if (now.st_mtime_ns, now.st_size) != (stamp.st_mtime_ns, stamp.st_size):
                     self._fail(ctx, f"Файл {info.path.name} изменился, пока шла подготовка: нажмите ещё раз.")
                     return
-            with ctx.session(f"Материал «{material.name}» для {len(done)} деталей") as session:
-                for info, data, _r, _s in done:
-                    session.write_bytes(info.path, data)
+            opened = bulk.open_assemblies_using(kompas, files)      # пока спрашивали, могли открыть ещё или изменить
+            unsaved = [item for item in opened if item.changed]
+            if unsaved:
+                if "перед записью она сохранится" not in question:
+                    self._fail(ctx, "Пока шёл вопрос, в открытой сборке появились изменения: нажмите кнопку ещё раз.")
+                    return
+                with ctx.session("Сохранение сборки перед сменой материала") as session:
+                    for item in unsaved:
+                        bulk.save_open_assembly(session, item, files)
+                if any((i.path.stat().st_mtime_ns, i.path.stat().st_size) != (st.st_mtime_ns, st.st_size)
+                       for i, _d, _r, st in done):                  # сохранение сборки переписало и детали
+                    done, _skipped = bulk.build_material_copies(kompas, work.with_name(work.name + "-2"),
+                                                                [i for i, *_ in done], material.name, density)
+            with bulk.closed_while_writing(kompas, opened):
+                with ctx.session(f"Материал «{material.name}» для {len(done)} деталей") as session:
+                    for info, data, _r, _s in done:
+                        session.write_bytes(info.path, data)
             text = f"Готово: деталей {len(done)}, общая масса была {mass_text(before)}, стала {mass_text(after)}."
             ctx.log(text, tag="ok")
-            self.post("result", "ok", text + "\nТеперь закройте сборку БЕЗ СОХРАНЕНИЯ и откройте снова.",
-                      "Если сохранить открытую сборку, старый материал может записаться обратно."
-                      + (f" Пропущено деталей: {len(problems)}." if problems else ""))
+            hint = "Открытая сборка уже показывает новый материал, работайте и сохраняйте как обычно." if opened else ""
+            if problems:
+                hint += f" Пропущено деталей: {len(problems)}."
+            self.post("result", "ok", text, hint.strip())
+            self.post("target", read_target(kompas))
         except Exception as exc:  # noqa: BLE001 - ошибка показывается, окно живёт
             self._fail(ctx, f"Не удалось поставить материал: {exc}")
 

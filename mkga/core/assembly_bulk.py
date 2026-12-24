@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import assembly, inspect3d
-from .kompas import KompasError
+from .kompas import KompasError, com_errors
 
 MAX_DEPTH = 8
 MAX_PARTS = 300
@@ -214,3 +214,73 @@ def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], materi
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return done, skipped
+
+
+# --- сборки, открытые в КОМПАС, пока меняются файлы их деталей -------------------------------------------
+# Открытая сборка держит старые детали в памяти: сохранив её после записи, пользователь вернул бы старое в файлы.
+# Поэтому несохранённое сначала сохраняется (с согласия), сборка закрывается, файлы пишутся, сборка открывается снова.
+
+@dataclass
+class OpenAssembly:
+    doc: Any
+    path: Path
+    changed: bool                 # есть несохранённые изменения (если узнать нельзя, считаем, что есть)
+
+
+def open_assemblies_using(kompas, files: Iterable[Path]) -> list[OpenAssembly]:
+    """Открытые в КОМПАС сборки, в составе которых (и в подсборках) есть хотя бы один из файлов `files`."""
+    wanted = {_key(Path(f).resolve()) for f in files}
+    found = []
+    for doc in inspect3d._documents(kompas):
+        path = inspect3d.document_path(doc)
+        if path is None or path.suffix.lower() != ".a3d":
+            continue
+        walked = walk(kompas, path, read_props=False)
+        if walked.errors:
+            raise KompasError("Не прочитана открытая сборка: " + "; ".join(walked.errors[:3]))
+        if wanted & {_key(info.path.resolve()) for info in walked.parts.values()}:
+            found.append(OpenAssembly(doc, path, _changed(doc)))
+    return found
+
+
+def _changed(doc) -> bool:
+    try:
+        return bool(doc.Changed)
+    except Exception:  # noqa: BLE001 - свойство не читается: безопаснее считать, что изменения есть
+        return True
+
+
+def save_open_assembly(session, item: OpenAssembly, files: Iterable[Path]) -> None:
+    """Сохранить открытую сборку пользователя (по его согласию), со снимками её и файлов деталей для отката."""
+    session.track(item.path)
+    for path in files:
+        session.track(path)
+    with com_errors(f"сохранение {item.path.name}"):
+        ok = item.doc.Save()
+    if ok is False or _changed(item.doc):
+        raise KompasError(f"КОМПАС не сохранил {item.path.name}: сохраните сборку сами и повторите")
+    item.changed = False
+
+
+@contextlib.contextmanager
+def closed_while_writing(kompas, items: list[OpenAssembly]):
+    """Закрыть сборки без несохранённых изменений на время записи файлов и открыть снова (и при ошибке тоже)."""
+    if any(_changed(item.doc) for item in items):
+        raise KompasError("В открытой сборке есть несохранённые изменения: ничего не записано, повторите")
+    active = inspect3d._active_document(kompas)
+    active_path = inspect3d.document_path(active) if active is not None else None
+    closed: list[OpenAssembly] = []
+    try:
+        for item in items:
+            with com_errors(f"закрытие {item.path.name}"):
+                item.doc.Close(0)            # изменений нет: закрытие ничего не теряет
+            closed.append(item)
+        yield
+    finally:
+        reopened = {}
+        for item in closed:
+            reopened[_key(item.path)] = kompas.open_document(item.path)
+        if active_path is not None and _key(active_path) in reopened:
+            with contextlib.suppress(Exception):
+                reopened[_key(active_path)].Active = True
+

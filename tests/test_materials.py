@@ -163,6 +163,49 @@ class PrintMassTests(unittest.TestCase):
             self.assertEqual(len(done), len(chosen))
 
 
+class OpenAssemblyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.kompas = make_fake_kompas((25, 0, 5, 0))
+        folder = self.tmp / "p"
+        folder.mkdir()
+        self.store = BackupStore(self.tmp / "backups", trash=lambda p: p.unlink())
+        with self.store.begin("test", "сборка") as session:
+            self.result = assembly.build(small_recipe(), self.kompas, folder, session, "Сборка")
+        self.files = [i.path for i in assembly_bulk.walk(self.kompas, self.result.path).parts.values()]
+
+    def _docs(self):
+        docs = self.kompas.app7.Documents
+        return [docs.Item(i) for i in range(docs.Count)]
+
+    def test_closed_for_writing_and_reopened(self):
+        doc = self.kompas.open_document(self.result.path)
+        items = assembly_bulk.open_assemblies_using(self.kompas, self.files)
+        self.assertEqual([(i.path.name, i.changed) for i in items], [(self.result.path.name, False)])
+        with self.assertRaises(RuntimeError):
+            with assembly_bulk.closed_while_writing(self.kompas, items):
+                self.assertNotIn(doc, self._docs())
+                raise RuntimeError("запись не удалась")
+        self.assertEqual(len(self._docs()), 1)                      # открыта снова и после ошибки
+        self.assertEqual(assembly_bulk.open_assemblies_using(self.kompas, [self.tmp / "чужая.m3d"]), [])
+
+    def test_unsaved_changes_block_writing_until_saved(self):
+        doc = self.kompas.open_document(self.result.path)
+        doc.Changed = True
+        items = assembly_bulk.open_assemblies_using(self.kompas, self.files)
+        with self.assertRaises(Exception):
+            with assembly_bulk.closed_while_writing(self.kompas, items):
+                self.fail("писать нельзя")
+        self.assertIn(doc, self._docs())
+        with self.store.begin("test", "сохранение") as session:
+            assembly_bulk.save_open_assembly(session, items[0], self.files)
+        self.assertFalse(doc.Changed)
+        with assembly_bulk.closed_while_writing(self.kompas, items):
+            pass
+
+
 class ApplyTests(unittest.TestCase):
     def test_walk_reads_open_assembly(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -311,6 +354,41 @@ class WindowTests(unittest.TestCase):
         w.print_vars["infill"].set("15")
         w._apply_part(w.ctx, (material, None, "другая.m3d", "другая.m3d"))     # открыто уже другое
         self.assertAlmostEqual(float(part.top.Density), 1.25 * 2832 / 8000)
+
+    def test_apply_to_open_assembly_with_unsaved_changes(self):
+        kompas = make_fake_kompas((25, 0, 5, 0))
+        folder = Path(self._tmp.name) / "p"
+        folder.mkdir()
+        w = self.win
+        w.ctx.log = lambda *_a, **_kw: None
+        w.ctx.kompas = lambda: kompas
+        with w.ctx.session("сборка") as session:
+            result = assembly.build(small_recipe(), kompas, folder, session, "Сборка")
+        files = [i.path for i in assembly_bulk.walk(kompas, result.path).parts.values()]
+        written = []
+        from mkga.core.safe_io import Session
+        original = Session.write_bytes
+        patcher = mock.patch.object(Session, "write_bytes",
+                                    lambda s, p, d: written.append(Path(p).name) or original(s, p, d))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        doc = kompas.open_document(result.path)
+        doc.Changed = True
+        material = w.library.get("PETG (PolyLite PETG)")
+        values = (material, None, str(result.path), "")
+        asked = []
+        w.ask = lambda question, *_a: asked.append(question) and False
+        w._apply_assembly(w.ctx, values)                                  # отказ: ничего не сохранено и не записано
+        self.assertEqual(len(asked), 1)
+        self.assertIn("несохранённые изменения", asked[0])
+        self.assertTrue(doc.Changed)
+        self.assertEqual(written, [])
+        w.ask = lambda *_a: True
+        w._apply_assembly(w.ctx, values)
+        self.assertEqual(sorted(written), sorted(p.name for p in files))
+        opened = assembly_bulk.open_assemblies_using(kompas, files)
+        self.assertEqual([o.changed for o in opened], [False])
+        self.assertIsNot(opened[0].doc, doc)                              # сборку закрыли и открыли снова
 
     def test_assembly_button(self):
         from mkga_materials.ui import Target
