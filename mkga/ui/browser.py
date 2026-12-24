@@ -425,6 +425,7 @@ class BrowserApp:
             if not mod_id:
                 return False
             self.popped.pop(mod_id, None)
+            mod_overlay.remember_mode(self.mod_data_dir(mod_id), mod_overlay.TAB)
             window = self._target_window(None)
             window.open_mod(mod_id)
             self.raise_window(window)
@@ -1052,15 +1053,11 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             title = title or self.app.mod_title(mod_id)
             self.set_status(f"«{title}» открыт отдельным окном: показываю его")
             return None
-        tab = self.app.model.open_mod(mod_id, title or self.app.mod_title(mod_id), self.window_id)
-        self.app._sync_all()
-        if self.model_tab(tab.id) is None:      # runner вернул None: вкладка уже закрыта, мод запущен процессом
+        if (self.app.has_window(mod_id) and not self.app._mod_tabs_open(mod_id)
+                and mod_overlay.open_mode(self.app.mod_data_dir(mod_id)) == mod_overlay.WINDOW
+                and self._launch_window(mod_id)):
             return None
-        self.ensure_mounted(tab)
-        if self.model_tab(tab.id) is None:      # runner вернул None: вкладка закрыта, мод пошёл процессом
-            return None
-        self.app.schedule_save()
-        return tab
+        return self.open_mod_tab(mod_id, title)
 
     def show_page(self, key: str) -> Tab | None:
         """Псевдоним для единообразия со старым HubWindow: страница открывается вкладкой."""
@@ -1518,16 +1515,41 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         overlay_ui.save_choices(mod)
         if not self.close_tab(tab_id):
             return False
+        if self._launch_window(mod_id):
+            mod_overlay.remember_mode(self.app.mod_data_dir(mod_id), mod_overlay.WINDOW)
+            return True
+        self.open_mod_tab(mod_id)
+        return False
+
+    def _launch_window(self, mod_id: str) -> bool:
+        """Запустить мод своим окном поверх КОМПАС. False: не запустилось (тогда открывают вкладкой)."""
         try:
             self.app.popped[mod_id] = self._launcher(
                 self.mods_dir, mod_id, on_line=lambda line: self.log(f"[{mod_id}] {line}"),
                 on_exit=lambda code: self.post("mod_exit", mod_id, code))
         except OSError as e:
             self.log(f"Не удалось открыть окно: {e}", tag="error")
-            self.open_mod(mod_id)
             return False
         self.set_status(f"Открываю «{self.app.mod_title(mod_id)}» отдельным окном…")
         return True
+
+    def open_mod_tab(self, mod_id: str, title: str | None = None) -> Tab | None:
+        """Открыть вкладкой, не глядя на запомненный выбор (окно не запустилось или упало)."""
+        tab = self.app.model.open_mod(mod_id, title or self.app.mod_title(mod_id), self.window_id)
+        self.app._sync_all()
+        if self.model_tab(tab.id) is None:
+            return None
+        self.ensure_mounted(tab)
+        if self.model_tab(tab.id) is None:
+            return None
+        self.app.schedule_save()
+        return tab
+
+    def _on_mod_exit(self, mod_id: str, code: int) -> None:
+        super()._on_mod_exit(mod_id, code)
+        if self.app.popped.pop(mod_id, None) is not None and code != 0:
+            self.set_status(f"Окно «{self.app.mod_title(mod_id)}» закрылось с ошибкой: открываю вкладкой")
+            self.open_mod_tab(mod_id)
 
     @staticmethod
     def _normalize_tab_mod(result):

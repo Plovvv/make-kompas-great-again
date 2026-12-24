@@ -99,6 +99,7 @@ class Overlay:
         save_choices(self.window)
         ctx = self.window.ctx
         self.stop()                                             # иначе хаб нашёл бы это окно и показал его
+        overlay.remember_mode(ctx.data_dir, overlay.TAB)        # и дальше мод открывается вкладкой
         try:
             overlay.return_to_hub(ctx.mod_dir.parent, ctx.mod_id)
         except OSError as exc:

@@ -84,12 +84,40 @@ class OverlayWindowTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.addCleanup(self.app.close)
 
+    def open_tab(self):
+        """Вкладка, как после «Вернуть в хаб»."""
+        overlay.remember_mode(self.app.mod_data_dir("alpha"), overlay.TAB)
+        return self.app.main_window.open_mod("alpha")
+
     def tabs(self) -> list[str]:
         return [t.target for w in self.app.model.windows for t in w.tabs if t.kind == "mod"]
 
+    def test_opens_as_own_window_by_default(self):
+        self.assertIsNone(self.app.main_window.open_mod("alpha"))
+        self.assertEqual((self.launched, self.tabs()), (["alpha"], []))
+
+    def test_choice_of_tab_and_window_is_remembered(self):
+        window = self.app.main_window
+        window.open_mod("alpha")
+        self.running = False                                   # окно закрылось после «Вернуть в хаб»
+        self.app.handle_command({"cmd": "return_mod", "mod": "alpha"})
+        window.close_tab(next(t.id for t in window.model_window.tabs if t.kind == "mod"))
+        tab = window.open_mod("alpha")
+        self.assertEqual((self.tabs(), self.launched), (["alpha"], ["alpha"]))
+        window.pop_out(tab.id)
+        self.assertIsNone(window.open_mod("alpha"))
+        self.assertEqual((self.tabs(), self.launched), ([], ["alpha"] * 3))
+
+    def test_crashed_window_opens_as_tab(self):
+        window = self.app.main_window
+        window.open_mod("alpha")
+        self.running = False
+        window._on_mod_exit("alpha", 1)
+        self.assertEqual(self.tabs(), ["alpha"])
+
     def test_pop_out_closes_tab_and_does_not_open_a_second_copy(self):
         window = self.app.main_window
-        tab = window.open_mod("alpha")
+        tab = self.open_tab()
         self.assertTrue(window.pop_out(tab.id))
         self.assertEqual(self.launched, ["alpha"])
         self.assertEqual(self.tabs(), [])
@@ -98,19 +126,20 @@ class OverlayWindowTests(unittest.TestCase):
 
     def test_return_opens_the_tab_again(self):
         window = self.app.main_window
-        window.pop_out(window.open_mod("alpha").id)
+        window.pop_out(self.open_tab().id)
         self.assertTrue(self.app.handle_command({"cmd": "return_mod", "mod": "alpha"}))
         self.assertEqual(self.tabs(), ["alpha"])
 
-    def test_closed_window_lets_the_tab_open(self):
+    def test_closed_window_is_started_again(self):
         window = self.app.main_window
-        window.pop_out(window.open_mod("alpha").id)
+        window.open_mod("alpha")
         self.running = False
-        self.assertIsNotNone(window.open_mod("alpha"))
+        window.open_mod("alpha")
+        self.assertEqual((self.launched, self.tabs()), (["alpha", "alpha"], []))
 
     def test_busy_mod_does_not_move(self):
         window = self.app.main_window
-        tab = window.open_mod("alpha")
+        tab = self.open_tab()
         window._tab_mods[tab.id].leave_reason = lambda: "идёт действие"
         with mock.patch("mkga.ui.browser.messagebox.showinfo") as info:
             self.assertFalse(window.pop_out(tab.id))

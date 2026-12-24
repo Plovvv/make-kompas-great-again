@@ -33,8 +33,8 @@
 - Главная хаба (`ui/home.py`, карточки и страница мода): логика в `mkga/home_model.py`, тексты модов в `mods/<мод>/about.md`
   (`mkga/mod_info.py`), «что нового» и дата модов поставки из `CHANGELOG.md` и git (`mkga/changelog.py`, при сборке).
   Изменения мода описывать в CHANGELOG абзацем «**Название мода X.Y.Z: …**», иначе они не попадут в «что нового».
-- `mkga/overlay.py`, `ui/overlay.py`: мод с `"window": true` живёт вкладкой или своим окном поверх КОМПАС (`window.json` в
-  папке данных мода: второе окно не открывается). Пока включено только у `materials`.
+- `mkga/overlay.py`, `ui/overlay.py`: мод с `"window": true` по умолчанию открывается своим окном поверх КОМПАС, а после
+  «Вернуть в хаб» вкладкой (выбор в `open-as.json`; `window.json` в папке данных мода: второе окно не открывается). Пока включено только у `materials`.
 - `mkga/console.py`: UTF-8 для перенаправленного вывода (без него русский текст падает на Windows в CI и в запуске модов из хаба).
 - `mods/_template`: шаблон мода. `mods/components`: **мод «Каталог комплектующих»** (каталог DIN/ISO и покупных изделий, свои имена, чертёж, создание детали с нужным именем): `mkga_components/` (`shapes.py` формы и точные объёмы, `catalog.py` таблицы и имена, `builder.py` создание, `drawing.py` чертёж, `ui.py` и `custom.py` окно), данные `data/standards/*.json` (один файл на стандарт, источник размеров в файле), `docs/ADDING_PARTS.md` (как добавить свою деталь). Новая форма детали только вместе с живым тестом (`tests/test_live_components.py` или `tests/test_live_shape_<имя>.py`). Новые формы (с 0.14.0) лежат в отдельных модулях `mkga_components/shape_<имя>.py` (контракт `shape_contract.md`, у фитингов `fittings_contract.md`), их подключает `shapes.EXTRA_MODULES`; `shapes.py` и `drawing.py` для новой формы не правятся. Свои значения отдельных размеров (C05): `builder.Request.overrides`, блок «Размеры» в окне. Тесты, открывающие окно мода, не запускают `run()` настоящего мода (mainloop).
 - `mods/automations` «Мои автоматизации» (`docs/AUTOMATIONS.md`) и `mods/materials` «Свои материалы» (`docs/MATERIALS.md`): 0.1.0, в поставке.

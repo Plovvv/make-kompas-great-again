@@ -118,6 +118,8 @@ app = browser.BrowserApp(registry="demo", mods_dir=mods, theme_name=theme, tabs_
     bundled=[], store=BackupStore(tmp/"backups2", trash=lambda p: p.unlink()))
 app.start(); win = app.main_window; root = win.root
 root.geometry("1400x900+0+0")
+from mkga import overlay as mod_overlay
+mod_overlay.remember_mode(tmp/"data"/"materials", mod_overlay.TAB)
 tab = win.open_mod("materials"); pump(20); fill(win._tab_mods[tab.id]); pump(); grab(root, "materials")
 app.close()
 ctx = ModContext(mod_dir=ROOT/"mods"/"materials", data_dir=tmp/"materials", mod_id="materials")
