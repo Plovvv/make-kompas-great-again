@@ -16,9 +16,13 @@ function Tops {
         if ($pidset -contains $w.Current.ProcessId) { $w }
     }
 }
-function ById($scope, $id) {
-    $scope.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::AutomationIdProperty, $id)))
+function ById($host_, $id) {
+    $host_.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::AutomationIdProperty, $id)))
 }
+Add-Type -Namespace Mkga -Name Win -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessage(System.IntPtr h, uint m, System.IntPtr w, string l);
+"@
 function InvokeEl($b) { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Describe($e) {
     $c = $e.Current
@@ -31,6 +35,7 @@ function PressButton($b) {
     $steps = @(
         @{ n = "Invoke"; f = { InvokeEl $b } },
         @{ n = "LegacyIAccessible.DoDefaultAction"; f = { $b.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern).DoDefaultAction() } },
+        @{ n = "BM_CLICK (сообщение окну кнопки)"; f = { $h = $b.Current.NativeWindowHandle; if ($h -eq 0) { throw "нет дескриптора окна" }; if (-not [Mkga.Win]::PostMessage([IntPtr]$h, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) { throw "PostMessage не вышло" } } },
         @{ n = "SetFocus+Invoke"; f = { $b.SetFocus(); Start-Sleep -Milliseconds 200; InvokeEl $b } }
     )
     foreach ($st in $steps) {
@@ -46,9 +51,12 @@ function FindDialog {
     }
     return $null
 }
-function ButtonByName($scope, $pattern) {
-    foreach ($b in $scope.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
-        if ($b.Current.Name -match $pattern -and $b.Current.IsEnabled) { return $b }
+# В окне выбора файла UI Automation отдаёт все элементы как Pane: ищем по id и имени, тип не смотрим.
+function ButtonByName($host_, $pattern, $id = "") {
+    foreach ($b in $host_.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $c = $b.Current
+        if (-not $c.IsEnabled) { continue }
+        if (($id -ne "" -and $c.AutomationId -eq $id) -or ($c.Name -match $pattern -and $c.ClassName -eq "Button")) { return $b }
     }
     return $null
 }
@@ -66,8 +74,8 @@ function FindChooser {
 }
 # Закрыть свои окна: выбор файла («Отмена») и окно замены (|BtnCancel). Чужие окна не трогаем.
 function CleanUp {
-    try { $c = FindChooser; if ($c -ne $null) { $b = ButtonByName $c "^Отмена|^Cancel"; if ($b -ne $null) { InvokeEl $b; Log "окно выбора файла закрыто («Отмена»)"; Start-Sleep -Milliseconds 500 } } } catch { Log ("уборка выбора файла: " + $_.Exception.Message) }
-    try { $f = FindDialog; if ($f -ne $null) { $b = ById $f.win "|BtnCancel"; if ($b -ne $null) { InvokeEl $b; Log "окно замены закрыто («Отменить»)"; Start-Sleep -Milliseconds 500 } } } catch { Log ("уборка окна замены: " + $_.Exception.Message) }
+    try { $c = FindChooser; if ($c -ne $null) { $b = ButtonByName $c "^Отмена|^Cancel" "40003"; if ($b -ne $null) { [void](PressButton $b); Log "окно выбора файла закрыто («Отмена»)"; Start-Sleep -Milliseconds 500 } } } catch { Log ("уборка выбора файла: " + $_.Exception.Message) }
+    try { $f = FindDialog; if ($f -ne $null) { $b = ById $f.win "|BtnCancel"; if ($b -ne $null) { [void](PressButton $b); Log "окно замены закрыто («Отменить»)"; Start-Sleep -Milliseconds 500 } } } catch { Log ("уборка окна замены: " + $_.Exception.Message) }
     $left = @(); if ((FindChooser) -ne $null) { $left += "выбор файла" }; if ((FindDialog) -ne $null) { $left += "окно замены" }
     if ($left.Count -gt 0) { Log ("ОСТАЛИСЬ окна: " + ($left -join ", ")) } else { Log "своих окон не осталось" }
 }
@@ -105,22 +113,28 @@ try {
         $w = FindChooser
         if ($w -eq $null) { continue }
         Log ("окно выбора файла: '" + $w.Current.Name + "' класс=" + $w.Current.ClassName)
-        $edits = $w.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
-        foreach ($e in $edits) {
+        $edit = $null
+        foreach ($e in $w.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            if ($e.Current.ClassName -eq "Edit" -and $e.Current.IsEnabled) { $edit = $e; break }
+        }
+        if ($edit -eq $null) { Log "поле «Имя файла» пока не найдено"; continue }
+        try {
+            $set = $false
             try {
-                $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-                if ($vp.Current.IsReadOnly) { continue }
-                $vp.SetValue($NewFile)
-                Log ("в поле '" + $e.Current.Name + "' записано: " + $vp.Current.Value)
-                $open = ButtonByName $w "^Открыть|^Open"
-                if ($open -ne $null -and (PressButton $open)) { $done = $true; break }
-            } catch { Log ("поле не подошло: " + $_.Exception.Message) }
-        }
+                $vp = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                $vp.SetValue($NewFile); $set = ($vp.Current.Value -eq $NewFile)
+            } catch { Log ("ValuePattern не вышел: " + $_.Exception.Message) }
+            if (-not $set) {
+                $h = $edit.Current.NativeWindowHandle
+                if ($h -ne 0) { [void][Mkga.Win]::SendMessage([IntPtr]$h, 0x000C, [IntPtr]::Zero, $NewFile); $set = $true; Log "путь записан сообщением WM_SETTEXT" }
+            }
+            if (-not $set) { throw "путь в поле не записался" }
+            Log ("в поле «Имя файла» записан путь: " + $NewFile)
+            $open = ButtonByName $w "^Открыть|^Open" "40002"
+            if ($open -eq $null) { throw "в окне выбора файла нет кнопки «Открыть»" }
+            if (PressButton $open) { $done = $true }
+        } catch { Log ("окно выбора файла: " + $_.Exception.Message) }
         if (-not $done) { Start-Sleep -Milliseconds 500 }
-    }
-    if (-not $done) { $before[$id] = 1 }
-            break
-        }
     }
     if (-not $done) {
         foreach ($w in (Tops)) { Log ("итоговое окно: '" + $w.Current.Name + "' класс=" + $w.Current.ClassName + " id=" + ($w.GetRuntimeId() -join ".")) }
