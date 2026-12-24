@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
-from pathlib import Path
 from unittest import mock
+from pathlib import Path
 
 from mkga.core import assembly, assembly_bulk, materials as M, printmass
 from mkga.core.fake import make_fake_kompas
@@ -280,6 +281,19 @@ class WindowTests(unittest.TestCase):
     def _select(self, prefix):
         key = next(i for i in self.win.tree.get_children() if i.startswith(prefix))
         self.win._select(key)
+
+    def test_delete_button_does_not_freeze(self):
+        """Вопрос «Удалить?» задаётся из главного потока: раньше окно ждало само себя и зависало (24.12.2026)."""
+        w = self.win
+        for answer, left in ((False, len(M.SEED)), (True, len(M.SEED) - 1)):
+            self._select("petg (polylite")
+            w.root.update()
+            # ожидание события в главном потоке было бы вечным: пусть тест падает, а не висит
+            with mock.patch.object(threading.Event, "wait", side_effect=AssertionError("главный поток ждёт сам себя")):
+                with mock.patch("tkinter.messagebox.askyesno", return_value=answer) as ask:
+                    w._delete()
+            ask.assert_called_once()
+            self.assertEqual(len(w.library.items()), left)
 
     def test_first_run_has_materials_and_points_to_first_step(self):
         w = self.win
