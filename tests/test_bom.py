@@ -427,8 +427,7 @@ class BomWindowTests(unittest.TestCase):
         self.win.root.update()
         self.win.fit_min_size()            # окно не меньше суммы минимумов блоков (как при показе, mainloop)
         self.win.root.update()
-        right, cut = self.win.right_split, self.win.cut_split
-        self.assertEqual(len(right.panes()), 2, "split: вкладки | журнал")
+        cut = self.win.cut_split
         self.assertEqual(len(cut.panes()), 2, "вкладка «Раскрой»: таблица | настройки")
         self.win.notebook.select(2)
         self.win.root.update()
@@ -442,8 +441,6 @@ class BomWindowTests(unittest.TestCase):
         saved = self.ctx.settings.get("split.bom.cut")
         self.assertIsNotNone(saved)
         self.assertEqual(len(saved), 1)   # одна граница между двумя блоками
-        right._save()
-        self.assertIsNotNone(self.ctx.settings.get("split.bom.right"))
 
 if __name__ == "__main__":
     unittest.main()

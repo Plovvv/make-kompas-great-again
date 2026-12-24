@@ -14,18 +14,22 @@ import queue
 from pathlib import Path
 import threading
 import tkinter as tk
+import time
 import traceback
 from tkinter import messagebox, ttk
 from typing import Callable
 
+from ..core.explain import explain, humanize
 from ..core.kompas import KompasError, com_thread
 from ..core.safe_io import SafeIOError
 from ..manifest import ManifestError, load_manifest
 from ..core.settings import Settings
 from ..runner import ModContext
 from . import app_identity, mod_icon, split
+from .result import ResultBar
 from .theme import Palette, Theme, apply_theme, enable_dpi_awareness, palette_by_name, screen_size
 
+CHECK_TITLE = "Проверка КОМПАСа"
 _PILL = {"ok": "PillOk.TLabel", "error": "PillError.TLabel", "muted": "PillMuted.TLabel"}
 
 
@@ -71,6 +75,12 @@ def hub_palette(data_root: str | Path) -> Palette:
 
 
 class WindowBase:
+    # Полоса «получилось / не получилось» над нижней строкой (ui/result.py). Хаб и окно агента её не используют.
+    show_result_bar = True
+    result_bar: ResultBar | None = None
+    _action: dict | None = None                  # сообщения идущего действия по видам
+    _last_shown = 0.0
+
     def __init__(self, ctx: ModContext, title: str, *, size: tuple[int, int], min_size: tuple[int, int],
                  palette: Palette | None = None, parent: tk.Misc | None = None):
         # palette=None: тема хаба, одна для вкладок и отдельных окон всех модов
@@ -142,6 +152,8 @@ class WindowBase:
 
         if not self.embedded:
             self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+            # Ошибка в обработчике кнопки иначе уходит в невидимую консоль: человек не видит ничего
+            self.root.report_callback_exception = self.report_error
         self._arm_pump()
         if aumid_problem:
             self.log(f"Панель задач: {aumid_problem}", tag="muted")
@@ -257,13 +269,20 @@ class WindowBase:
         t = self.theme
         footer = ttk.Frame(parent, padding=t.pad)
         footer.columnconfigure(0, weight=1)
-        self._status_var = tk.StringVar(value="Готово")
-        ttk.Label(footer, textvariable=self._status_var, style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        if self.show_result_bar:
+            self.result_bar = ResultBar(t, footer, self.journal_text)
+            self.result_bar.frame.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, t.pad_small))
+            self.result_bar.hide()
+            if not hasattr(self, "log_text"):     # журнал без своей карточки: только для «Подробностей»
+                self.log_text = tk.Text(footer, state="disabled")
+        # у окон модов итог пишет полоса результата, строка слева нужна только пока идёт действие
+        self._status_var = tk.StringVar(value="" if self.show_result_bar else "Готово")
+        ttk.Label(footer, textvariable=self._status_var, style="Muted.TLabel").grid(row=1, column=0, sticky="w")
         self._progress = ttk.Progressbar(footer, mode="indeterminate", length=t.px(140))
-        self._progress.grid(row=0, column=1, padx=t.pad)
+        self._progress.grid(row=1, column=1, padx=t.pad)
         self._progress.grid_remove()  # показывается только пока выполняется действие
         self._actions = ttk.Frame(footer)
-        self._actions.grid(row=0, column=2, sticky="e")
+        self._actions.grid(row=1, column=2, sticky="e")
         return footer
 
     # --- публичный API ----------------------------------------------------------------------
@@ -276,7 +295,9 @@ class WindowBase:
         self._queue.put((kind, *args))
 
     def log(self, text: str, tag: str = "") -> None:
-        """Строка в журнал. Можно вызывать из любого потока."""
+        """Сообщение человеку; можно вызывать из любого потока. Метки: "ok" (получилось), "error" (не получилось:
+        причина и что сделать), "warn" (сделано, но не всё), "info" (отменено, нечего делать); они видны на полосе
+        результата. Без метки и "muted" это технические строки для «Подробностей»."""
         self._queue.put(("log", text, tag))
 
     def set_status(self, text: str) -> None:
@@ -304,6 +325,7 @@ class WindowBase:
             return
         self._set_busy(True)
         self.set_status(f"{title}…" if title else "Выполняется…")
+        self._queue.put(("begin",))
 
         def work() -> None:
             ok = False
@@ -314,8 +336,8 @@ class WindowBase:
                 except (KompasError, SafeIOError) as e:
                     self.log(f"Ошибка: {e}", tag="error")
                 except Exception as e:  # ошибка действия не должна ронять окно
-                    self.log(traceback.format_exc(), tag="error")
-                    self.log(f"Действие завершилось с ошибкой: {type(e).__name__}: {e}", tag="error")
+                    self.log(traceback.format_exc(), tag="muted")
+                    self.log(explain(e), tag="error")
                 finally:
                     # COM-объекты принадлежат этому потоку: отпускаем их здесь, до CoUninitialize.
                     # gc.collect() вызывать НЕЛЬЗЯ: он удалил бы объекты Tk из чужого потока (сбой Tcl).
@@ -341,7 +363,68 @@ class WindowBase:
                 self._queue.put(("kompas", "●  КОМПАС не подключён", "error", None))
                 raise
 
-        self.run_in_background(failed_probe, "Проверка КОМПАСа")
+        self.run_in_background(failed_probe, CHECK_TITLE)
+
+    def report_error(self, kind, exc: BaseException, tb) -> None:
+        """Непойманная ошибка обработчика (Tk `report_callback_exception`): на полосу результата, а не в консоль."""
+        self.log("".join(traceback.format_exception(kind, exc, tb)), tag="muted")
+        self.log(explain(exc), tag="error")
+
+    def journal_text(self) -> str:
+        """Технический журнал окна для «Подробностей»."""
+        widget = getattr(self, "log_text", None)
+        try:
+            return widget.get("1.0", "end") if widget is not None else ""
+        except tk.TclError:
+            return ""
+
+    # --- полоса результата (главный поток) ------------------------------------------------------
+    def _collect_result(self, text: str, tag: str) -> None:
+        if self.result_bar is None:
+            return
+        text = humanize(text.strip())
+        if self._action is not None:
+            self._action.setdefault(tag, []).append(text)
+            return
+        if tag not in ("ok", "error", "warn", "info"):
+            return
+        bar, now = self.result_bar, time.monotonic()
+        # несколько сообщений подряд (например, замечания каталога) складываются в одну полосу
+        lines = [*bar.lines, text] if bar.kind == tag and now - self._last_shown < 1.0 else [text]
+        self._last_shown = now
+        self._show_bar(tag, "", lines)
+
+    def _show_bar(self, kind: str, title: str, lines: list[str]) -> None:
+        self.result_bar.show(kind, title, lines)
+        self.on_result_shown()
+
+    def on_result_shown(self) -> None:
+        """Переопределяется: окно мода может подстроить раскладку под появившуюся полосу."""
+
+    def _finish_result(self, ok: bool, title: str) -> str:
+        """Показать итог действия; вернуть текст для строки состояния."""
+        seen, self._action = self._action or {}, None
+        errors, warns, done = seen.get("error", []), seen.get("warn", []), seen.get("ok", [])
+        head = f"{title}: " if title else ""
+        if not ok or (errors and not done):
+            kind, state, lines = "error", "не получилось", errors + warns
+        elif errors:
+            kind, state, lines = "warn", "сделано не всё", done + errors + warns
+        elif warns:
+            kind, state, lines = "warn", "обратите внимание", done + warns
+        elif done:
+            kind, state, lines = "ok", "готово", done + seen.get("info", [])
+        elif seen.get("info"):
+            kind, state, lines = "info", "без изменений", seen["info"]
+        elif seen.get(""):                       # мод сообщает итог обычными строками
+            kind, state, lines = "ok", "готово", seen[""][-3:]
+        else:
+            kind, state, lines = "", "готово", []
+        if kind == "ok" and title == CHECK_TITLE:    # успех проверки и так виден в плашке статуса КОМПАС
+            kind = ""
+        if kind and self.result_bar is not None:
+            self._show_bar(kind, head + state if head else "", lines)
+        return (head + state) if head else state[0].upper() + state[1:]
 
     def fit_min_size(self) -> None:
         """Минимальный размер окна не меньше того, что нужно содержимому (иначе карточки обрезаются при уменьшении).
@@ -513,6 +596,11 @@ class WindowBase:
             self.log_text.insert("end", text.rstrip("\n") + "\n", tag or ())
             self.log_text.see("end")
             self.log_text.configure(state="disabled")
+            self._collect_result(text, tag)
+        elif kind == "begin":
+            self._action = {}
+            if self.result_bar is not None:
+                self.result_bar.hide()
         elif kind == "status":
             if self._status_var is not None:
                 self._status_var.set(item[1])
@@ -532,8 +620,10 @@ class WindowBase:
         elif kind == "done":
             _, ok, title = item
             self._set_busy(False)
-            self.set_status(("Готово" if ok else "Завершено с ошибкой") if not title else
-                            (f"{title}: готово" if ok else f"{title}: ошибка"))
+            status = self._finish_result(ok, title)
+            if self._status_var is not None:          # не через очередь: статус, заданный действием, уже разобран
+                shown = self.result_bar is not None and self.result_bar.kind
+                self._status_var.set("" if shown else status)
 
     def on_kompas(self, version: tuple | None) -> None:
         """Переопределяется: версия КОМПАСа определена (или None, если не подключён)."""

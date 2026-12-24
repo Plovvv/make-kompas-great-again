@@ -76,14 +76,12 @@ class VersionsWindowTests(ProjectCase):
         self.assertTrue(str(win.commit_btn.state()).find("disabled") < 0)
 
     def test_split_borders_clamp_minimums_and_save(self):
-        """T16: границы «дерево | различия» и «страницы | журнал» двигаются, не меньше минимума, и запоминаются."""
+        """T16: граница «дерево | различия» двигается, не меньше минимума, и запоминается."""
         from mkga.ui.split import Split
         self.part("Втулка.m3d", 10, 40)
         win = self.open()
         self.idle()
-        self.assertIsInstance(win.split_main, Split)
         self.assertIsInstance(win.split_changes, Split)
-        self.assertEqual(len(win.split_main.panes()), 2)
         self.assertEqual(len(win.split_changes.panes()), 2)
         # попытка ужать левую панель до нуля упирается в её минимум
         sp = win.split_changes

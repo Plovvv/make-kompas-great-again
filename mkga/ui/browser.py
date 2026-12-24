@@ -44,6 +44,7 @@ from ..tabs_model import (
 )
 from . import mod_icon
 from . import overlay as overlay_ui
+from ..core.explain import humanize
 from .base import WindowBase
 from ..hub_model import AVAILABLE
 from ..mod_info import about_text, folder_size, readme_text, zip_manifest, zip_size
@@ -592,6 +593,7 @@ class BrowserApp:
 
 
 class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
+    show_result_bar = False
     """Окно хаба-браузера: полоса вкладок, рамки содержимого, домашняя и служебные страницы."""
 
     _quiet_status: str | None = None     # сообщение внизу главной уже показано, строку можно убрать
@@ -1476,7 +1478,10 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         if self.restore_mode and tab.dirty:
             # После перезапуска незавершённая работа не возобновляется: вкладка открывается пустой.
             # При отрыве/дублировании restore_mode выключен, и состояние переносится как есть.
-            self._append_tab_log(tab, restore_note(tab), show=True)
+            if getattr(mod, "result_bar", None) is not None:
+                mod.log(restore_note(tab), tag="info")
+            else:
+                self._append_tab_log(tab, restore_note(tab), show=True)
         else:
             restore = getattr(mod, "restore", None)
             if callable(restore) and isinstance(state, dict) and (restore_even_empty or state):
@@ -1681,21 +1686,27 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         t = self.theme
         box = ttk.Frame(frame, padding=t.pad)
         box.pack(fill="both", expand=True)
-        ttk.Label(box, text=f"Мод упал: {message}", style="Title.TLabel",
+        ttk.Label(box, text=f"Мод упал: {humanize(message)}", style="Title.TLabel",
                   wraplength=t.px(760), justify="left").pack(anchor="w")
+        ttk.Label(box, text="Нажмите «Перезапустить вкладку». Если ошибка повторится, откройте «Подробности», "
+                            "скопируйте текст и пришлите его автору мода.", style="Muted.TLabel",
+                  wraplength=t.px(760), justify="left").pack(anchor="w", pady=(t.pad_small, 0))
         log = tk.Text(box, height=10, wrap="word", state="normal", font=t.font_mono, relief="flat",
                       borderwidth=0, background=self.theme.palette.log_bg,
                       foreground=self.theme.palette.log_text, insertbackground=self.theme.palette.log_text,
                       highlightthickness=0, padx=t.px(10), pady=t.px(6))
-        log.pack(fill="both", expand=True, pady=(t.pad_small, t.pad_small))
         lines = list(self._tab_logs.get(tab.id, []))
         if not lines:
             lines = ["Журнал мода пуст."]
         log.insert("end", "\n".join(lines) + "\n")
         log.configure(state="disabled")
         self._tab_log_widgets[tab.id] = log
-        ttk.Button(box, text="Перезапустить вкладку", style="Primary.TButton",
-                   command=lambda: self.restart_tab(tab.id)).pack(anchor="w")
+        bar = ttk.Frame(box)
+        bar.pack(anchor="w", pady=(t.pad_small, t.pad_small))
+        ttk.Button(bar, text="Перезапустить вкладку", style="Primary.TButton",
+                   command=lambda: self.restart_tab(tab.id)).pack(side="left")
+        ttk.Button(bar, text="Подробности", style="Ghost.TButton",
+                   command=lambda: log.pack(fill="both", expand=True)).pack(side="left", padx=(t.pad_small, 0))
         self.log(f"[{tab.target}] Мод упал: {message}", tag="error")
 
     def restart_tab(self, tab_id: str) -> None:

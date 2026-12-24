@@ -19,6 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 from mkga.core import constants as C, fasten, selection
 from mkga.core.kompas import com_thread
 from mkga.release_stage import label as stage_label
+from mkga.core.explain import explain
 from mkga.ui.base import WindowBase
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
@@ -149,7 +150,7 @@ class ComponentsWindow(WindowBase):
         # над колонками не помещался по высоте на 1366x768)
         self._build_mode_toggle(header).grid(row=0, column=2, sticky="w", padx=(t.pad, 0))
 
-        # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл / журнал».
+        # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл».
         rows = Split(body, orient="vertical", key="components.rows", settings=settings)
         rows.grid(row=1, column=0, sticky="nsew")
 
@@ -163,7 +164,7 @@ class ComponentsWindow(WindowBase):
         columns.add_pane(self._main_cards[0], min_px=t.px(200), weight=0)
         columns.add_pane(self._main_cards[1], min_px=t.px(260), weight=0)
         columns.add_pane(self._main_cards[2], min_px=t.px(280), weight=1)
-        # Наборы крепежа (M03): режим окна. Карточка наборов на месте колонок; папка и журнал остаются видимыми.
+        # Наборы крепежа (M03): режим окна. Карточка наборов на месте колонок; папка остаётся видимой.
         self.sets_card = self._build_sets_card(top)
         self.sets_card.grid(row=0, column=0, sticky="nsew")
         self.sets_card.grid_remove()
@@ -171,12 +172,9 @@ class ComponentsWindow(WindowBase):
         create_card = self._build_create_card(rows)
         create_card.update_idletasks()
         create_req = create_card.winfo_reqheight()
-        # колонки можно сделать ниже (журнал выше): дерево и чертёж растягиваются, «Параметры» прокручиваются
+        # колонки можно сделать ниже: дерево и чертёж растягиваются, «Параметры» прокручиваются
         rows.add_pane(top, min_px=t.px(220), weight=1)
         rows.add_pane(create_card, min_px=create_req if create_req > 20 else t.px(90), weight=0)
-        log_card = self.build_log_card(rows, height=1)
-        log_card.update_idletasks()
-        rows.add_pane(log_card, min_px=t.px(60), weight=0)
         self.columns_split = columns
         self.rows_split = rows
         self.page.bind("<Configure>", self._fit_drawing, add="+")
@@ -810,7 +808,9 @@ class ComponentsWindow(WindowBase):
         if std_set is None or not std_set.items:
             self.log("Сначала выберите набор крепежа.", tag="error")
             return
-        folder = Path(self.folder_var.get().strip())
+        folder = self._ready_folder()
+        if folder is None:
+            return
         slot_mode = self._slot_mode
         swap = self._swap_planes
 
@@ -859,7 +859,7 @@ class ComponentsWindow(WindowBase):
                     self.log(str(e), tag="error")
                     return
                 if note:
-                    ctx.log(note, tag="error")
+                    ctx.log(note, tag="warn")
             ctx.log(f"{selection.summary([selection.describe(o, top) for o in raw])}: ставлю набор «{std_set.name}»…")
             start = place.part_count(doc)
             components = place.place_many(kompas, ctx.session, self.catalog.standards, doc, folder, std_set, holes, planes[0], low, swap)
@@ -877,7 +877,7 @@ class ComponentsWindow(WindowBase):
         if self._busy:
             return
         if not self._last_components:
-            self.log("Нечего отменять: расстановка ещё не выполнялась.", tag="muted")
+            self.log("Нечего отменять: расстановка ещё не выполнялась.", tag="info")
             return
 
         def work(ctx) -> None:
@@ -1884,14 +1884,35 @@ class ComponentsWindow(WindowBase):
                        file_stem=self.file_var.get() if self._manual_file else None,
                        title=self.title_var.get() if self._manual_title else None)
 
+    def _ready_folder(self) -> Path | None:
+        """Папка для деталей, в которую можно писать. Если её удалили или переместили, предлагает создать заново;
+        None: действие запускать нечего, человеку уже сказано почему."""
+        text = self.folder_var.get().strip()
+        if not text:
+            self.log("Не выбрана папка для деталей. Нажмите «Папка…» и выберите её.", tag="error")
+            return None
+        folder = Path(text)
+        if folder.is_dir():
+            return folder
+        if not self.ask(f"Папки «{folder}» больше нет: её удалили, переместили или переименовали.",
+                        "Создать эту папку заново?"):
+            self.log(f"Папки «{folder}» нет. Нажмите «Папка…», выберите другую папку и повторите.", tag="error")
+            return None
+        try:
+            folder.mkdir(parents=True, exist_ok=True)   # mkga: allow-unsafe-io (пустая папка по согласию, файлы не трогаются)
+        except OSError as e:
+            self.log(f"Папку «{folder}» создать не получилось. {explain(e)}", tag="error")
+            return None
+        return folder
+
     def _create(self) -> None:
-        if self._busy:
+        if self._busy or self._ready_folder() is None:
             return
         try:
             req = self._request()
             p = plan(req)
         except BuildError as e:
-            self.log(f"Ошибка: {e}", tag="error")
+            self.log(f"Деталь не создана: {e}", tag="error")
             return
         if p.nonstandard or p.cut_from:
             warnings = list(p.nonstandard)

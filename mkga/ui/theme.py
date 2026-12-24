@@ -50,6 +50,8 @@ class Palette:
     ok_soft: str
     error: str
     error_soft: str
+    warn: str          # «сделано не всё»
+    warn_soft: str
     disabled_bg: str
     disabled_text: str
     log_bg: str        # журнал выглядит как тёмная консоль в обеих темах
@@ -65,7 +67,7 @@ LIGHT = Palette(
     name="light", bg="#F6F6F7", surface="#FFFFFF", border="#E7E7EA", border_strong="#D9D9DE",
     text="#17171A", muted="#6E6E77", accent="#3552C8", accent_hover="#2C45AD", accent_press="#243993",
     accent_soft="#EEF1FC", on_accent="#FFFFFF", ok="#15803D", ok_soft="#E3F4E8", error="#C62828",
-    error_soft="#FBE9E7", disabled_bg="#F1F1F3", disabled_text="#A2A2AB",
+    error_soft="#FBE9E7", warn="#8A5300", warn_soft="#FCF0D6", disabled_bg="#F1F1F3", disabled_text="#A2A2AB",
     log_bg="#17171B", log_text="#E6E6EA", log_ok="#4ADE80", log_error="#F87171", log_muted="#9D9DA7",
 )
 
@@ -73,7 +75,7 @@ DARK = Palette(
     name="dark", bg="#101012", surface="#18181B", border="#27272B", border_strong="#38383F",
     text="#EDEDEF", muted="#ABABB4", accent="#8EA3F5", accent_hover="#A5B6F8", accent_press="#7A91EA",
     accent_soft="#222638", on_accent="#101012", ok="#4ADE80", ok_soft="#1C3326", error="#F87171",
-    error_soft="#3A2224", disabled_bg="#1F1F23", disabled_text="#5F5F68",
+    error_soft="#3A2224", warn="#F5C15C", warn_soft="#35291A", disabled_bg="#1F1F23", disabled_text="#5F5F68",
     log_bg="#0A0A0C", log_text="#E6E6EA", log_ok="#4ADE80", log_error="#F87171", log_muted="#9D9DA7",
     dark=True,
 )
@@ -497,6 +499,23 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
         button_layout(name, element)
         style.configure(name, padding=(px(14), px(6)), foreground=fg, background=p.accent_soft, relief="flat",
                         borderwidth=0, anchor="center", font=fnt, width=0, compound="left")
+    # Полоса результата в окнах модов (mkga/ui/result.py): мягкая заливка по виду
+    for kind, fill, fg in (("Ok", p.ok_soft, p.ok), ("Error", p.error_soft, p.error),
+                           ("Warn", p.warn_soft, p.warn), ("Info", p.accent_soft, p.text)):
+        name = f"Result{kind}"
+        result_img, _ = box(fill, fill, card_rad, bw, under=p.bg)
+        style.element_create(f"Mkga.{name}.bg", "image", result_img, border=(cr, cr, cr, cr), sticky="nswe",
+                             width=2 * cr + 2, height=2 * cr + 2)
+        style.layout(f"{name}.TFrame", [(f"Mkga.{name}.bg", {"sticky": "nswe", "children": [
+            (f"{name}.padding", {"sticky": "nswe"})]})])
+        style.configure(f"{name}.TFrame", background=p.bg)
+        style.configure(f"{name}.TLabel", background=fill, foreground=p.text)
+        style.configure(f"{name}.Title.TLabel", background=fill, foreground=fg, font=heading)
+        button_element(f"Mkga.B{name}.bg", (fill, fill), (p.surface, p.surface), (p.border, p.border),
+                       (fill, fill), p.accent, under=fill)
+        button_layout(f"{name}.TButton", f"Mkga.B{name}.bg")
+        style.configure(f"{name}.TButton", padding=(px(10), px(3)), foreground=p.text, background=fill,
+                        relief="flat", borderwidth=0, anchor="center", font=default, width=0)
     # Выбранная карточка (плитка мода на главной хаба): та же, с акцентной рамкой в два пикселя
     selected_img, _ = box(p.surface, p.accent, card_rad, 2.0, under=p.bg)
     style.element_create("Mkga.CardSelected.bg", "image", selected_img, border=(cr, cr, cr, cr), sticky="nswe",

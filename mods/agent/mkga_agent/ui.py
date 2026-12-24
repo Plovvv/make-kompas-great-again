@@ -21,6 +21,7 @@ from mkga.ai import result_card as result_card_mod
 from mkga.ai.notify_rules import NotifySettings, looks_like_question, message_for, should_notify
 from mkga.ui import dock
 from mkga.ui import mod_icon
+from mkga.core.explain import humanize
 from mkga.ui.base import WindowBase
 from mkga.ui.notify import Notifier
 from mkga.ui.popup import PopupMenu
@@ -130,6 +131,8 @@ NO_MODEL_LABEL = "ИИ не подключён"
 
 
 class AgentWindow(WindowBase):
+    show_result_bar = False      # итоги и ошибки пишутся прямо в переписку
+
     """Окно агента: слева история, в центре переписка и ввод, справа расход."""
 
     TITLE = "ИИ-агент: MKGA"
@@ -1857,7 +1860,7 @@ class AgentWindow(WindowBase):
 
     def _on_log(self, text: str, tag: str = "") -> None:
         if tag == "error":
-            self.render.add_error(str(text), "other")
+            self.render.add_error(humanize(str(text)), "other")
 
     def _store_plan(self, entries) -> None:
         """Запомнить последний план в разговоре (A24): при открытии диалога он виден."""
