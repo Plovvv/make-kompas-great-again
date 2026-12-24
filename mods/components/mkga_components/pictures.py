@@ -15,14 +15,14 @@ _loaded: dict[Path, "Picture"] = {}
 
 def places(width: int, height: int, unit: float = 1.0):
     """Где можно разместить общий вид: (сторона, место под чертёж (ширина, высота), прямоугольник картинки)."""
-    least, pad = 80 * unit, int(6 * unit)
+    least, pad, edge = 80 * unit, int(6 * unit), int(14 * unit)
     out = []
     side = int(min(0.32 * width, height))
     if side >= least and width - side >= 240 * unit:      # чертежу нужно не меньше, чем на самом тесном окне
-        out.append(("справа", (width - side, height), (width - side, pad, width - pad, height - pad)))
+        out.append(("справа", (width - side, height), (width - side, pad, width - edge, height - pad)))
     below = int(min(0.36 * height, 0.6 * width))
     if below >= least and height - below >= 220 * unit:
-        out.append(("снизу", (width, height - below), (pad, height - below, width - pad, height - pad)))
+        out.append(("снизу", (width, height - below), (pad, height - below, width - pad, height - edge)))
     return out
 
 

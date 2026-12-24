@@ -261,7 +261,7 @@ def _place_dim(sheet: _Sheet, dim: Dim, side: str, edge: float, p_a, p_b, measur
     spots += [after, before]
     if mid not in spots:
         spots.append(mid)
-    step = th + 6 * unit
+    step = th + 9 * unit          # зазор до соседней линии: на Windows шрифт шире расчётного
     first = 12.0 * unit
 
     def candidate(tier: int, spot: float) -> tuple:

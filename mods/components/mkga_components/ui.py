@@ -305,18 +305,18 @@ class ComponentsWindow(WindowBase):
 
         # тесное окно: кнопка «Размеры» и расшифровка чертежа живут здесь (см. _fit_drawing)
         self.dims_btn_tight = ttk.Button(card, text="Размеры ▸", style="Card.Ghost.TButton", command=self._toggle_dims)
-        self.dims_btn_tight.grid(row=8, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        self.dims_btn_tight.grid(row=9, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
         self.dims_btn_tight.grid_remove()
         self._buttons.append(self.dims_btn_tight)
         self.legend_tight = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         self.legend_tight.grid(row=40, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
         self.legend_tight.grid_remove()
         self.std_verified = ttk.Label(card, style="Card.TLabel", wraplength=wrap, justify="left")
-        self.std_verified.grid(row=9, column=0, columnspan=2, sticky="w", pady=(t.pad, 0))
+        self.std_verified.grid(row=10, column=0, columnspan=2, sticky="w", pady=(t.pad, 0))
         # T13: источник мелкой ссылкой под строкой сверки (вместо кнопки «Источник…» в ряду); в один клик
         self.std_source = ttk.Label(card, style="Card.Small.Muted.TLabel", cursor="hand2", wraplength=wrap,
                                     justify="left")
-        self.std_source.grid(row=10, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
+        self.std_source.grid(row=11, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
         self.std_source.bind("<Button-1>", lambda e: self._show_source())
         self.fav_btn = ttk.Button(head_buttons, text="☆ В избранное", style="Card.Ghost.TButton", command=self._toggle_favorite)
         self.fav_btn.pack(side="left", padx=(0, t.px(4)))
@@ -326,9 +326,9 @@ class ComponentsWindow(WindowBase):
         # T14: ошибка правок размеров видна над полями всегда
         self.dims_error = ttk.Label(card, textvariable=self.dims_error_var, style="Card.Small.Muted.TLabel",
                                     foreground=t.palette.error, wraplength=wrap, justify="left")
-        self.dims_error.grid(row=11, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
+        self.dims_error.grid(row=13, column=0, columnspan=2, sticky="w", pady=(t.px(2), 0))
         self.dims_frame = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        self.dims_frame.grid(row=12, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
+        self.dims_frame.grid(row=14, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
         self.dims_frame.columnconfigure(1, weight=1)
         self.dims_frame.grid_remove()                     # свёрнут по умолчанию
         return outer
@@ -386,10 +386,14 @@ class ComponentsWindow(WindowBase):
             widget.grid() if tight else widget.grid_remove()
         t = self.theme
         for button in self._head_buttons.pack_slaves():             # узкие «Параметры»: кнопки и тексты в столбик
-            button.pack_configure(side="top" if tight else "left", anchor="w")
-        self._head_buttons.grid_configure(row=13 if tight else 1)    # сначала типоразмер, кнопки имён ниже
+            button.pack_configure(side="top" if tight else "left", anchor="w",
+                                  padx=0 if tight else ((0, t.px(4)) if button is self.fav_btn else (t.px(4), 0)),
+                                  pady=(0, t.px(4)) if tight else 0)
+        self._head_buttons.grid_configure(row=15 if tight else 1)    # сначала типоразмер, кнопки имён ниже
         for label in (self.std_title, self.std_aliases, self.length_hint, self.std_verified, self.std_source):
             label.configure(wraplength=t.px(225 if tight else 340))
+        for box, width in ((self.size_box, 12), (self.length_box, 12), (self.class_box, 28)):
+            box.configure(width=9 if tight else width)         # растянуты по колонке (sticky), ширина лишь запрошенная
         wide = screen_size(self.root)[0] >= t.px(1500)
         self.tree.column("#0", width=t.px(190 if tight else 310 if wide else 262))
         self.tree.configure(height=self.tree.cget("height"))          # Tk пересчитывает запрошенную ширину не сразу
