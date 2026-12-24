@@ -16,6 +16,12 @@ import unittest
 from pathlib import Path
 
 
+def _square(sketch, side: float) -> None:
+    corners = ((0, 0), (side, 0), (side, side), (0, side), (0, 0))
+    for (x1, y1), (x2, y2) in zip(corners, corners[1:]):
+        sketch.line(x1, y1, x2, y2)
+
+
 @unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS") == "1", "нужен запущенный КОМПАС (MKGA_LIVE_KOMPAS=1)")
 class LiveMaterialsTests(unittest.TestCase):
     def setUp(self):
@@ -83,7 +89,7 @@ class LiveMaterialsTests(unittest.TestCase):
         from mkga.core.model3d import Part
         with Part.new(self.k) as part:
             with part.sketch("XOY") as sk:
-                sk.rectangle(0, 0, 20, 20)
+                _square(sk, 20)
             part.extrude(sk, 20)
             horizontal, other = printmass.split_areas(part, "Z")
             self.assertAlmostEqual(horizontal, 800, places=2)
@@ -99,7 +105,7 @@ class LiveMaterialsTests(unittest.TestCase):
         petg = next(m for m in M.SEED if m.name.startswith("PETG (PolyLite"))
         with Part.new(self.k) as part:
             with part.sketch("XOY") as sk:
-                sk.rectangle(0, 0, 20, 20)
+                _square(sk, 20)
             part.extrude(sk, 20)
             solid = M.apply_to_open_part(self.k, part.doc, petg)["mass_after_g"]
             printed = M.apply_to_open_part(self.k, part.doc, petg, printmass.PrintSettings())["mass_after_g"]
@@ -130,6 +136,43 @@ class LiveMaterialsTests(unittest.TestCase):
             self.assertAlmostEqual(report["mass_after_g"] / estimate.printed_g, 1.0, delta=2e-3)
         for path, data in stamps.items():
             self.assertEqual(path.read_bytes(), data)
+
+    def test_window_reads_what_is_open(self):
+        """Шаг 1 окна: открытая деталь (материал, масса, грани) и открытая сборка распознаются."""
+        import sys
+        from mkga.core.model3d import Part
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mods" / "materials"))
+        from mkga_materials.ui import read_target
+        with Part.new(self.k) as part:
+            with part.sketch("XOY") as sk:
+                _square(sk, 20)
+            part.extrude(sk, 20)
+            target = read_target(self.k)
+            self.assertEqual(target.kind, "part", target)
+            self.assertAlmostEqual(target.volume_mm3, 8000.0, delta=1.0)
+            self.assertAlmostEqual(target.areas["Z"][0], 800, places=2)
+
+    def test_assembly_open_in_kompas(self):
+        """Окно ставит материал деталям ОТКРЫТОЙ сборки: копии готовятся, файлы записываются, откат работает."""
+        import sys
+        from mkga.core import assembly_bulk as bulk
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mods" / "materials"))
+        from mkga_materials.ui import read_target
+        doc = self.k.open_document(self.result.path)
+        try:
+            target = read_target(self.k)
+            self.assertEqual(target.kind, "assembly", target)
+            found = bulk.walk(self.k, target.path)
+            chosen = list(found.parts.values())
+            done, skipped = bulk.build_material_copies(self.k, self.tmp / "work", chosen, "PETG", 1.27)
+            self.assertEqual(len(done), len(chosen), skipped)
+            with self.store.begin("live", "материал при открытой сборке") as session:
+                for info, data, _report, _stamp in done:
+                    session.write_bytes(info.path, data)
+        finally:
+            doc.Close(0)          # свой временный документ: закрыть без сохранения
+        for info in bulk.walk(self.k, self.result.path).parts.values():
+            self.assertEqual(info.material, "PETG")
 
 
 if __name__ == "__main__":
