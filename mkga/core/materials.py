@@ -409,8 +409,27 @@ SEED: tuple[Material, ...] = (
           "Паспорт DuPont Delrin 500P: 1,42 г/см³, ISO 1183 "
           "(https://salesplastics.com/wp-content/uploads/2025/09/DUPONT-Delrin®-500P.pdf)",
           "Гомополимер; у сополимера POM-C около 1,41"),
+    _seed("Алюминий 6082-T6", 2.70, "Металлы",
+          "Паспорт Aalco 6082-T6: 2,70 г/см³ (https://www.aalco.co.uk/datasheets/"
+          "Aluminium-Alloy_6082-T6~T651_148.ashx)"),
+    _seed("Алюминий 7075-T6", 2.81, "Металлы",
+          "Паспорт Clinton Aluminum по данным Alcoa: 2,81 г/см³ "
+          "(https://www.clintonaluminum.com/wp-content/uploads/2014/08/Grade-7075-Text-data.pdf)"),
+    _seed("Оргстекло (Plexiglas GS)", 1.19, "Пластики",
+          "Технические данные PLEXIGLAS GS/XT 211-1: 1,19 г/см³, ISO 1183 "
+          "(https://www.plexiglas.de/files/plexiglas-content/pdf/technische-informationen/211-1-PLEXIGLAS-GS-XT-EN.pdf)",
+          "Литой акрил PMMA"),
+    _seed("Фанера берёзовая (Riga Wood)", 0.715, "Дерево",
+          "Plywood Handbook, Latvijas Finieris: 670-760 кг/м³, EN 323 "
+          "(https://www.finieris.com/wp-content/uploads/2026/05/RigaWood_PlywoodHandbook.pdf)",
+          "Взята середина диапазона; зависит от влажности и толщины"),
+    _seed("Резина EPDM/SBR, листовая 65 ShA", 1.35, "Резина",
+          "Паспорт The Rubber Company RC0348: 1,35 (https://therubbercompany.com/wp-content/uploads/2022/10/"
+          "RC0348-Commercial-Grade-EPDM-Rubber-Sheet-Datasheet.pdf)",
+          "У разных смесей EPDM от 1,2 до 1,5: уточните у своей"),
     _seed("Алюминий 6061-T6", 2.70, "Металлы",
           "Типовое значение Aluminum Association, 2,7 г/см³ "
           "(https://www.aerospacemetals.com/wp-content/uploads/2023/06/Aluminum-6061-T6-6061-T651.pdf)"),
 )
-# Не добавлены (источник не найден или значения расходятся): Д16Т, AISI 304 и 316, ПЭ, ПВХ, фторопласт (PTFE).
+# Не добавлены (источник не найден или значения расходятся): Д16Т, AISI 304 и 316, ПЭ, ПВХ, фторопласт (PTFE), МДФ.
+# Стали, латунь и бронзу по ГОСТ не дублируем: они есть в справочнике плотностей КОМПАС.
