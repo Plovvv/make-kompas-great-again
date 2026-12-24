@@ -79,3 +79,19 @@ if vals:
     b, mapping = vals; bw._on_cut(cut_groups(b.profiles, mapping)); bw.notebook.select(2); pump()
 grab(root, "bom")
 app.close()
+# «Показать только выбранное»: своё маленькое окно (для крупного снимка: MKGA_FAKE_SCREEN=2880x1800@200)
+sys.path.insert(0, str(ROOT/"mods"/"visibility"))
+from tests.test_visibility import assembly
+from mkga.runner import ModContext
+from mkga.ui.theme import LIGHT, DARK
+from mkga_visibility.ui import VisibilityWindow
+asm = tmp/"узел"; asm.mkdir()
+k, doc, items = assembly(asm, ["Плита"] + [f"Болт{i}" for i in range(46)] + ["Корпус", "Крышка", "Вал", "Фланец", "Шкив"])
+doc.Name = "Узел привода.a3d"
+ctx = ModContext(mod_dir=ROOT/"mods"/"visibility", data_dir=tmp/"visibility", connect=lambda: k, mod_id="visibility")
+vw = VisibilityWindow(ctx, palette=DARK if theme == "dark" else LIGHT); vw.fit_min_size(); root = vw.root
+def settle():
+    for _ in range(20): root.update(); time.sleep(0.05)
+doc.select_objects(items[5]); vw.poll(); settle(); vw.hide_button.invoke(); settle()
+doc.select_objects(*items[47:51]); vw.poll(); settle()
+grab(root, "visibility"); vw.close()

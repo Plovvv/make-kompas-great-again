@@ -124,8 +124,21 @@ def draw_materials(size: int = SIZE) -> raster.Image:
     return img
 
 
+def draw_visibility(size: int = SIZE) -> raster.Image:
+    """«Показать только выбранное»: четыре компонента, виден один, остальные бледные."""
+    color = "#D9480F"
+    img = _base(size, color)
+    s = size
+    faded = "#EC9A78"
+    for x, y in ((0.18, 0.18), (0.54, 0.18), (0.18, 0.54)):
+        img.rrect(x * s, y * s, 0.28 * s, 0.28 * s, 0.05 * s, faded)
+    img.rrect(0.52 * s, 0.52 * s, 0.34 * s, 0.34 * s, 0.06 * s, WHITE)
+    return img
+
+
 ICONS = {"components": draw_components, "versions": draw_versions, "agent": draw_agent, "bom": draw_bom,
-         "automations": draw_automations, "materials": draw_materials}
+         "automations": draw_automations, "materials": draw_materials,
+         "visibility": draw_visibility}
 
 
 def icon_path(mod_id: str) -> Path:
