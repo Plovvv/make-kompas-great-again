@@ -225,6 +225,39 @@ class BrowserWindowTests(unittest.TestCase):
     def mod_tab(self, window, mod_id="alpha"):
         return next(t for t in window.model_window.tabs if t.kind == MOD and t.target == mod_id)
 
+    # --- удаление мода с открытой вкладкой -------------------------------------------------
+    def uninstall(self, mod_id="alpha") -> str:
+        win = self.app.main_window
+        with mock.patch("tkinter.messagebox.askyesno", return_value=True) as ask:
+            win._uninstall_row(win._home_row(mod_id))
+            win.wait_idle()
+        return ask.call_args[0][1]
+
+    def test_uninstall_closes_open_tabs_of_the_mod(self):
+        win = self.app.main_window
+        first = win.open_mod("alpha")
+        win.open_mod("beta")
+        win.open_mod("alpha")
+        win.tear_off(first.id, x_root=100, y_root=100)      # одна вкладка в отдельном окне
+        self.settle()
+        self.assertIn("вкладка этого мода закроется", self.uninstall())
+        self.assertFalse((self.mods / "alpha").exists())
+        targets = [t.target for w in self.app.model.windows for t in w.tabs if t.kind == MOD]
+        self.assertEqual(targets, ["beta"])
+        self.assertEqual(len(self.app.windows), 1)
+
+    def test_uninstall_is_cancelled_when_tab_refuses_to_close(self):
+        win = self.app.main_window
+        tab = win.open_mod("alpha")
+        win.tab_close_callbacks[tab.id] = [lambda: False]
+        self.uninstall()
+        self.assertTrue((self.mods / "alpha").exists())
+        self.assertIsNotNone(win.model_tab(tab.id))
+
+    def test_uninstall_without_tabs_does_not_mention_them(self):
+        self.assertNotIn("вкладка этого мода", self.uninstall("beta"))
+        self.assertFalse((self.mods / "beta").exists())
+
     def test_tab_context_menu(self):
         from types import SimpleNamespace
         win = self.app.main_window

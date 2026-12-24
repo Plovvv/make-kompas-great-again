@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from mkga.core import assembly, assembly_bulk, materials as M
@@ -150,6 +152,21 @@ class WindowTests(unittest.TestCase):
         ctx.data_dir.mkdir(parents=True, exist_ok=True)
         self.win = MaterialsWindow(ctx, palette=DARK)
         self.addCleanup(self.win.close)
+
+    def test_delete_button_does_not_freeze(self):
+        """Вопрос «Удалить?» задаётся из главного потока: раньше окно ждало само себя и зависало (24.12.2026)."""
+        w = self.win
+        w._add_seed()
+        key = w.tree.get_children()[0]
+        for answer, left in ((False, len(M.SEED)), (True, len(M.SEED) - 1)):
+            w.tree.selection_set(key)
+            w.root.update()
+            # ожидание события в главном потоке было бы вечным: пусть тест падает, а не висит
+            with mock.patch.object(threading.Event, "wait", side_effect=AssertionError("главный поток ждёт сам себя")):
+                with mock.patch("tkinter.messagebox.askyesno", return_value=answer) as ask:
+                    w._delete()
+            ask.assert_called_once()
+            self.assertEqual(len(w.library.items()), left)
 
     def test_seed_save_search(self):
         w = self.win
