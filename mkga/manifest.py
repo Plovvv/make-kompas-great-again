@@ -46,6 +46,7 @@ class Manifest:
     requires: tuple[str, ...] = ()  # pip-пакеты, например "pywin32"
     icon: str = ""                  # значок: относительный путь к PNG в папке мода ("" — значок по умолчанию)
     process: str = "tab"            # "tab": вкладка хаба; "separate": отдельный процесс (запасной путь)
+    window: bool = False            # мод можно открыть и отдельным окном поверх КОМПАС (mkga/overlay.py)
 
 
 def _check_entry(entry: str) -> None:
@@ -146,6 +147,9 @@ def parse_manifest(data: Any) -> Manifest:
     process = data.get("process", "tab")
     if not isinstance(process, str) or process not in PROCESSES:
         raise ManifestError(f"process: одно из {', '.join(PROCESSES)} (по умолчанию \"tab\")")
+    window = data.get("window", False)
+    if not isinstance(window, bool):
+        raise ManifestError("window: ожидается true или false")
 
     return Manifest(
         id=data["id"],
@@ -162,6 +166,7 @@ def parse_manifest(data: Any) -> Manifest:
         requires=tuple(data.get("requires", [])),
         icon=icon,
         process=process,
+        window=window,
     )
 
 

@@ -662,7 +662,7 @@ class CloneDialog(Dialog):
         elif titles and not self.account_var.get():
             self.account_var.set(titles[0])
         elif not titles:
-            self.account_var.set("Войдите, чтобы выбрать из своих репозиториев")
+            self.account_var.set("Сначала войдите на сайт")
         self.update()
 
     def update(self) -> None:

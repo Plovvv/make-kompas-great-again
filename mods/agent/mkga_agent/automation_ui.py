@@ -115,7 +115,10 @@ class AutomationCard(ttk.Frame):
     def show_code(self) -> None:
         top = tk.Toplevel(self)
         top.title(f"Код: {self.auto.name}")
-        text = tk.Text(top, width=90, height=30, wrap="none")
+        p = self.theme.palette
+        text = tk.Text(top, width=90, height=30, wrap="none", relief="flat", borderwidth=0, highlightthickness=0,
+                       background=p.surface, foreground=p.text, insertbackground=p.text, font=self.theme.font_mono,
+                       padx=self.theme.pad, pady=self.theme.pad)
         text.insert("1.0", self.auto.code)
         text.configure(state="disabled")
         text.pack(fill="both", expand=True)

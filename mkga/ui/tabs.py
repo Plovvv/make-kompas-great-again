@@ -540,10 +540,14 @@ class TabStrip(ttk.Frame):
             self._canvas.create_image(x0, y0, image=photo, anchor="nw")
 
         foreground = palette.text if selected or hovered else palette.muted
+        theme = self._theme_obj
         center_y = (y0 + y1) // 2
         if tab.title == "":
             if tab.icon is not None:
                 self._canvas.create_image((x0 + x1) // 2, center_y, image=tab.icon, anchor="center")
+            elif theme is not None:
+                self._canvas.create_image((x0 + x1) // 2, center_y, image=theme.ui_icon("house", foreground, 17),
+                                          anchor="center")
             else:
                 self._canvas.create_text((x0 + x1) // 2, center_y, text="⌂",
                                          font=self._font_home, fill=foreground, anchor="center")

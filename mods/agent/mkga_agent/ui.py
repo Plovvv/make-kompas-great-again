@@ -21,12 +21,13 @@ from mkga.ai import result_card as result_card_mod
 from mkga.ai.notify_rules import NotifySettings, looks_like_question, message_for, should_notify
 from mkga.ui import dock
 from mkga.ui import mod_icon
+from mkga.core.explain import humanize
 from mkga.ui.base import WindowBase
 from mkga.ui.notify import Notifier
 from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
-from mkga.ui.theme import LIGHT, Palette, palette_by_name
+from mkga.ui.theme import Palette
 
 from . import account_ui
 from . import acp_ui
@@ -126,14 +127,17 @@ START_HINT = ("Опишите деталь, сборку или чертёж. А
 #: примеры-кнопки на стартовом экране (заполняют строку запроса, не отправляют сами)
 EXAMPLES = ("Фланец с отверстиями", "Вал по чертежу", "Сборка с крепежом")
 CONNECT_LABEL = "＋ Подключить ИИ…"
+NO_MODEL_LABEL = "ИИ не подключён"
 
 
 class AgentWindow(WindowBase):
+    show_result_bar = False      # итоги и ошибки пишутся прямо в переписку
+
     """Окно агента: слева история, в центре переписка и ввод, справа расход."""
 
     TITLE = "ИИ-агент: MKGA"
 
-    def __init__(self, ctx, *, palette: Palette = LIGHT, config=None, history=None, keys=None,
+    def __init__(self, ctx, *, palette: Palette | None = None, config=None, history=None, keys=None,
                  client_factory=None, tools=None, auto_kompas: bool = True, parent=None):
         super().__init__(ctx, self.TITLE, size=(DEFAULT_W, DEFAULT_H), min_size=(360, 480),
                          palette=palette, parent=parent)
@@ -571,6 +575,7 @@ class AgentWindow(WindowBase):
         else:
             self.examples_frame.grid_remove()
             self.start_connect_btn.grid()
+        self._side_connect(self._ready())          # без ИИ «Подключить ИИ» уже есть в середине окна
         try:
             self.transcript_card.grid_remove()
             self.start_scroll.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
@@ -581,9 +586,20 @@ class AgentWindow(WindowBase):
         """Скрыть стартовый экран и вернуть переписку (первое сообщение в диалоге)."""
         t = self.theme
         self._show_start = False
+        self._side_connect(True)
         try:
             self.start_scroll.grid_remove()
             self.transcript_card.grid(row=0, column=0, sticky="nsew", pady=(t.pad_small, 0))
+        except tk.TclError:
+            pass
+
+    def _side_connect(self, show: bool) -> None:
+        """Кнопка «Подключить ИИ» внизу списка диалогов: не показывать вторую такую же на пустом экране."""
+        try:
+            if show:
+                self.connect_btn.grid()
+            else:
+                self.connect_btn.grid_remove()
         except tk.TclError:
             pass
 
@@ -869,7 +885,7 @@ class AgentWindow(WindowBase):
         if provider is None or self.config.get(provider.name) is None:
             self._provider = None
             self._model = ""
-            self._model_var.set(CONNECT_LABEL)      # ничего не подключено: список сам предлагает подключить
+            self._model_var.set(NO_MODEL_LABEL)     # кнопка «Подключить ИИ» уже в середине окна, не повторять её
             self._refresh_acp_model_box()
             return
         model = self._model or provider.model
@@ -889,7 +905,7 @@ class AgentWindow(WindowBase):
             return
         provider, model = pair
         if provider == "connect":
-            self._model_var.set(self._current_label() or CONNECT_LABEL)
+            self._model_var.set(self._current_label() or NO_MODEL_LABEL)
             self.open_connect()
             return
         if provider == "acp":
@@ -1844,7 +1860,7 @@ class AgentWindow(WindowBase):
 
     def _on_log(self, text: str, tag: str = "") -> None:
         if tag == "error":
-            self.render.add_error(str(text), "other")
+            self.render.add_error(humanize(str(text)), "other")
 
     def _store_plan(self, entries) -> None:
         """Запомнить последний план в разговоре (A24): при открытии диалога он виден."""
@@ -2006,7 +2022,8 @@ class AgentWindow(WindowBase):
         narrow_header = 1 < self.root.winfo_width() < self.theme.px(460)
         if window and not narrow_header:
             bits.append(f"Контекст {percent}%")
-        bits.append(f"{_fmt(usage.total)} ток.")
+        if usage.total:
+            bits.append(f"{_fmt(usage.total)} ток.")
         if cost is not None:
             bits.append(f"{cost:.3f}")
         try:
@@ -2345,8 +2362,6 @@ class AgentWindow(WindowBase):
 
 def run_app(ctx) -> None:
     """Открыть окно агента (точка входа мода)."""
-    settings = getattr(ctx, "settings", None) or {}
-    palette = palette_by_name(settings.get("theme", "system"))
-    window = AgentWindow(ctx, palette=palette)
+    window = AgentWindow(ctx)
     window.mainloop()
 

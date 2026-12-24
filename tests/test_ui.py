@@ -100,7 +100,8 @@ class DemoWindowTests(unittest.TestCase):
         self.win.run_in_background(boom, "сбой")
         self.win.wait_idle()
         self.assertIn("мод сломался", self.log())
-        self.assertIn("ошибка", self.win._status_var.get())
+        self.assertIn("не получилось", self.win.result_bar.title)
+        self.assertEqual(self.win.result_bar.kind, "error")
         self.assertTrue(self.win.root.winfo_exists())
 
     def test_version_warning_asks_user_in_main_thread(self):
@@ -122,7 +123,7 @@ class DemoWindowTests(unittest.TestCase):
 
 @unittest.skipUnless(display_available(), "нет дисплея для tkinter")
 class ModWindowSplitTests(unittest.TestCase):
-    """T16: у ModWindow подвижные границы «Параметры | правая колонка» и «предпросмотр | журнал»."""
+    """T16: у ModWindow подвижная граница «Параметры | список изменений»: список изменений справа."""
 
     def setUp(self):
         from mkga.ui.demo import build_demo
@@ -135,13 +136,11 @@ class ModWindowSplitTests(unittest.TestCase):
         gc.collect()
         self._tmp.cleanup()
 
-    def test_two_splits_with_two_panes_and_params_scroll(self):
+    def test_split_with_two_panes_and_params_scroll(self):
         self.win.wait_idle()
-        columns, right = self.win.columns_split, self.win.right_split
+        columns = self.win.columns_split
         self.assertEqual(len(columns.panes()), 2)
-        self.assertEqual(len(right.panes()), 2)
         self.assertEqual(columns.key, "window.columns")
-        self.assertEqual(right.key, "window.right")
         # параметры лежат в прокручиваемой области (inner внутри холста ScrollFrame)
         self.assertIsInstance(self.win.params.master, tk.Canvas)
 

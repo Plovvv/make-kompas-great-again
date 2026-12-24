@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import inspect
 import sys
 import threading
 import traceback
@@ -25,6 +26,15 @@ from .manifest import Manifest, load_manifest
 from .tab_api import TabHandle, TabMod
 
 
+def _accepting_tag(log: Callable[..., None]) -> Callable[..., None]:
+    """Мод пишет `ctx.log(text, tag="ok")`; консоли и простому приёмнику строк метка не нужна."""
+    try:
+        inspect.signature(log).bind("text", tag="ok")
+        return log
+    except (TypeError, ValueError):
+        return lambda text, tag="": log(text)
+
+
 @dataclass
 class ModContext:
     """Всё, что мод получает при запуске.
@@ -35,7 +45,7 @@ class ModContext:
 
     mod_dir: Path
     data_dir: Path
-    log: Callable[[str], None] = print
+    log: Callable[..., None] = print      # log(text, tag): метки "ok", "error", "warn", "info", см. WindowBase.log
     connect: Callable[[], Any] | None = None
     mod_id: str = ""
     backups: BackupStore | None = None
@@ -52,6 +62,9 @@ class ModContext:
     # Версия, уже сверенная и записанная в журнал: окно переподключается в каждом рабочем потоке
     # (опрос выделения раз в 1,5 с), и сообщение о версии не должно повторяться.
     _checked_version: Any = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.log = _accepting_tag(self.log)
 
     @property
     def settings(self) -> Settings:
@@ -177,6 +190,10 @@ def run_mod_dir(
     if ctx.tested_versions is None:
         ctx.tested_versions = manifest.kompas_versions
     ctx.data_dir.mkdir(parents=True, exist_ok=True)
+    if manifest.window:
+        from .overlay import command_window
+        if command_window(ctx.data_dir, "show"):     # окно мода уже открыто: второе не нужно
+            return None
 
     entry = mod_dir / manifest.entry
     module_name = f"mkga_mod_{manifest.id.replace('-', '_')}"

@@ -1,4 +1,4 @@
-"""Каркас окна мода: параметры, предпросмотр изменений, журнал, статус КОМПАСа, кнопки действий.
+"""Каркас окна мода: параметры, предпросмотр изменений, полоса результата, статус КОМПАСа, кнопки действий.
 
 Каждый мод с окном строится на ModWindow, поэтому у всех модов одинаковые расположение, шрифты,
 поведение и защита от ошибок:
@@ -12,7 +12,9 @@
 В карточке «Параметры» используйте стили Card.* (Card.TLabel, Card.TEntry, Card.TCombobox,
 Card.TCheckbutton, Card.TRadiobutton, Card.TButton): у них правильный фон.
 
-Правила потоков и общая механика (журнал, статус, подтверждения): ui/base.py и docs/UI_STYLE.md.
+Итог действия мод сообщает через ctx.log с метками "ok", "error", "warn", "info" (см. WindowBase.log).
+
+Правила потоков и общая механика (полоса результата, статус, подтверждения): ui/base.py и docs/UI_STYLE.md.
 """
 
 from __future__ import annotations
@@ -27,15 +29,15 @@ from ..runner import ModContext
 from .base import WindowBase
 from .scroll import ScrollFrame
 from .split import Split
-from .theme import LIGHT, Palette
+from .theme import Palette
 
 _KIND_LABEL = {"create": "Создать", "modify": "Изменить", "delete": "Удалить (в корзину)"}
 
 
 class ModWindow(WindowBase):
     def __init__(self, ctx: ModContext, title: str, *, version: str = "", size: tuple[int, int] = (1040, 700),
-                 palette: Palette = LIGHT, parent=None):
-        super().__init__(ctx, f"{title}: MKGA", size=size, min_size=(800, 540), palette=palette, parent=parent)
+                 palette: Palette | None = None, parent=None, min_size: tuple[int, int] = (800, 540)):
+        super().__init__(ctx, f"{title}: MKGA", size=size, min_size=min_size, palette=palette, parent=parent)
         self.register("changes", self._show_changes)
         self._build(title, version)
 
@@ -88,14 +90,8 @@ class ModWindow(WindowBase):
         self.params = scroll.inner
         self.params.configure(width=t.px(280))
 
-        # Справа: что будет сделано и журнал (между ними тоже подвижная граница)
-        right = ttk.Frame(self.columns_split)
-        right.columnconfigure(0, weight=1)
-        right.rowconfigure(0, weight=1)
-        self.right_split = Split(right, "vertical", key="window.right", settings=settings)
-        self.right_split.grid(row=0, column=0, sticky="nsew")
-
-        changes_card = t.card(self.right_split)
+        # Справа: что будет сделано с файлами (итог действия показывает полоса над кнопками)
+        changes_card = t.card(self.columns_split)
         changes_card.columnconfigure(0, weight=1)
         changes_card.rowconfigure(1, weight=1)
         top = ttk.Frame(changes_card, style="CardInner.TFrame", padding=0)
@@ -120,12 +116,8 @@ class ModWindow(WindowBase):
         sb.grid(row=1, column=1, sticky="ns")
         self.changes_tree.configure(yscrollcommand=sb.set)
 
-        log_card = self.build_log_card(self.right_split)
-
         self.columns_split.add_pane(left, min_px=t.px(200), weight=0)
-        self.columns_split.add_pane(right, min_px=t.px(440), weight=1)
-        self.right_split.add_pane(changes_card, min_px=t.px(160), weight=3)
-        self.right_split.add_pane(log_card, min_px=t.px(120), weight=2)
+        self.columns_split.add_pane(changes_card, min_px=t.px(440), weight=1)
 
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
 
@@ -136,7 +128,7 @@ class ModWindow(WindowBase):
 
         fn(ctx), либо fn(ctx, values), если задан params. params() вызывается в ГЛАВНОМ потоке в момент
         нажатия: именно там безопасно читать значения полей (tk.StringVar.get() и т.п.).
-        icon: имя значка из mkga.ui.theme.ICONS ("view", "play", "undo", ...); без шрифта значков не показывается.
+        icon: имя значка из mkga.ui.theme.ICONS ("view", "play", "undo", ...); рисуется слева от подписи.
         """
         def on_click() -> None:
             if self._busy:
@@ -147,8 +139,10 @@ class ModWindow(WindowBase):
                 values = params()
                 self.run_in_background(lambda ctx: fn(ctx, values), text)
 
-        btn = ttk.Button(self._actions, text=self.label(text, icon),
-                         style="Primary.TButton" if primary else "TButton", command=on_click)
+        btn = ttk.Button(self._actions, text=text, style="Primary.TButton" if primary else "TButton",
+                         command=on_click)
+        if icon:
+            self.decorate(btn, icon)
         btn.pack(side="left", padx=(self.theme.pad_small, 0))
         self._buttons.append(btn)
         return btn

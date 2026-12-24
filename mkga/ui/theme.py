@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 from tkinter import font, ttk
 from typing import Callable
 
-from . import keys, raster
+from . import design as designs
+from . import keys, raster, vector
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class Palette:
     ok_soft: str
     error: str
     error_soft: str
+    warn: str          # «сделано не всё»
+    warn_soft: str
     disabled_bg: str
     disabled_text: str
     log_bg: str        # журнал выглядит как тёмная консоль в обеих темах
@@ -59,20 +62,21 @@ class Palette:
     dark: bool = False
 
 
+# Оформление «Графит» (mkga/ui/design.py): нейтральные серые, главная кнопка почти чёрная (в тёмной почти белая)
 LIGHT = Palette(
-    name="light", bg="#F3F4F7", surface="#FFFFFF", border="#E1E4EA", border_strong="#C5CBD6",
-    text="#1B1F27", muted="#667085", accent="#2563EB", accent_hover="#1D4FD8", accent_press="#1A44BC",
-    accent_soft="#E6EEFF", on_accent="#FFFFFF", ok="#15803D", ok_soft="#E3F4E8", error="#C62828",
-    error_soft="#FBE9E7", disabled_bg="#F0F2F5", disabled_text="#9AA3B2",
-    log_bg="#111827", log_text="#E5E7EB", log_ok="#4ADE80", log_error="#F87171", log_muted="#9CA3AF",
+    name="light", bg="#F6F6F7", surface="#FFFFFF", border="#E7E7EA", border_strong="#D9D9DE",
+    text="#17171A", muted="#6E6E77", accent="#3552C8", accent_hover="#2C45AD", accent_press="#243993",
+    accent_soft="#EEF1FC", on_accent="#FFFFFF", ok="#15803D", ok_soft="#E3F4E8", error="#C62828",
+    error_soft="#FBE9E7", warn="#8A5300", warn_soft="#FCF0D6", disabled_bg="#F1F1F3", disabled_text="#A2A2AB",
+    log_bg="#17171B", log_text="#E6E6EA", log_ok="#4ADE80", log_error="#F87171", log_muted="#9D9DA7",
 )
 
 DARK = Palette(
-    name="dark", bg="#14161A", surface="#1D2026", border="#2C313A", border_strong="#434A57",
-    text="#E8EAEE", muted="#9AA3B2", accent="#4F83F7", accent_hover="#6A97FA", accent_press="#3E6FDE",
-    accent_soft="#26324A", on_accent="#FFFFFF", ok="#4ADE80", ok_soft="#1C3326", error="#F87171",
-    error_soft="#3A2224", disabled_bg="#23272E", disabled_text="#6B7482",
-    log_bg="#0C0E12", log_text="#E5E7EB", log_ok="#4ADE80", log_error="#F87171", log_muted="#9CA3AF",
+    name="dark", bg="#101012", surface="#18181B", border="#27272B", border_strong="#38383F",
+    text="#EDEDEF", muted="#ABABB4", accent="#8EA3F5", accent_hover="#A5B6F8", accent_press="#7A91EA",
+    accent_soft="#222638", on_accent="#101012", ok="#4ADE80", ok_soft="#1C3326", error="#F87171",
+    error_soft="#3A2224", warn="#F5C15C", warn_soft="#35291A", disabled_bg="#1F1F23", disabled_text="#5F5F68",
+    log_bg="#0A0A0C", log_text="#E6E6EA", log_ok="#4ADE80", log_error="#F87171", log_muted="#9D9DA7",
     dark=True,
 )
 
@@ -128,26 +132,73 @@ class Theme:
     font_heading: font.Font
     font_small: font.Font
     font_mono: font.Font
-    icon_font: str | None             # семейство шрифта значков (Segoe Fluent Icons) или None
     images: list                      # ссылки на PhotoImage (иначе Tk их удалит)
     compact: bool = False             # маленький экран по высоте: отступы и поля ниже, окнам нужно меньше места
     timing: dict = field(default_factory=dict)   # замер первого кадра (bench.py): начало и конец apply_theme, perf_counter
+    look: "designs.Look | None" = None           # кнопки и рамки темы (mkga/ui/design.py)
+    root: "tk.Misc | None" = None
+    _icons: dict = field(default_factory=dict)
+
+    def ui_icon(self, name: str, color: str | None = None, size: int = 16, *, filled: bool = False,
+                gap: int = 0) -> tk.PhotoImage:
+        """Линейный значок (Lucide) нужного цвета; `gap` добавляет прозрачный отступ справа под подпись."""
+        color = color or self.palette.text
+        key = (name, color, size, filled, gap)
+        photo = self._icons.get(key)
+        if photo is None:
+            side = self.px(size)
+            im = raster.Image(side + (self.px(gap) if gap else 0), side)
+            vector.draw_icon(im, name, 0, 0, side, color, stroke=1.8, filled=filled)
+            photo = self._icons[key] = tk.PhotoImage(master=self.root, data=im.to_base64_png())
+        return photo
+
+    def dot(self, color: str) -> tk.PhotoImage:
+        """Кружок состояния с отступом под подпись."""
+        key = ("dot", color)
+        photo = self._icons.get(key)
+        if photo is None:
+            side = self.px(8)
+            im = raster.Image(side + self.px(7), side)
+            im.circle(side / 2, side / 2, side / 2, color)
+            photo = self._icons[key] = tk.PhotoImage(master=self.root, data=im.to_base64_png())
+        return photo
+
+    def step_heading(self, parent: tk.Misc, number: int, text: str) -> ttk.Label:
+        """Заголовок шага в карточке: номер в кружке и текст."""
+        key = ("step", self.palette.name)
+        photo = self._icons.get(key)
+        if photo is None:
+            side = self.px(24)
+            im = raster.Image(side + self.px(10), side)
+            im.circle(side / 2, side / 2, side / 2, self.palette.accent_soft)
+            photo = self._icons[key] = tk.PhotoImage(master=self.root, data=im.to_base64_png())
+        row = ttk.Frame(parent, style="CardInner.TFrame")
+        badge = tk.Label(row, image=photo, text=str(number), compound="center", font=self.font_heading,
+                         background=self.palette.surface, foreground=self.palette.accent, borderwidth=0,
+                         padx=0, pady=0)
+        badge.pack(side="left")
+        # кружок сдвинут влево от центра картинки на половину зазора: сдвигаем и цифру
+        badge.configure(text=f"{number}   ")
+        ttk.Label(row, text=text, style="Card.Heading.TLabel").pack(side="left")
+        return row
 
     def card(self, parent: tk.Misc, padding: int | None = None, **kw) -> ttk.Frame:
         """Карточка (скруглённая белая панель). Внутри используйте стили Card.*."""
         pad = self.pad if padding is None else padding
         return ttk.Frame(parent, style="Card.TFrame", padding=pad, **kw)
 
-    def icon(self, glyph: str) -> str:
-        """Значок для подписи кнопки: символ из шрифта значков, а без него пустая строка."""
-        return glyph if self.icon_font else ""
+    def button_image(self, name: str, style: str = "TButton", gap: int = 6) -> tuple:
+        """Значение опции `image` кнопки: значок `name` (ICONS) цветом подписи стиля и бледный для выключенной."""
+        kind = style.replace("Card.", "").replace("Banner.", "")
+        primary = kind in ("Primary.TButton", "ToolPrimary.TButton", "Soft.TButton")
+        color = self.look.primary.text if primary else self.palette.text
+        glyph = ICONS.get(name, name)
+        return (self.ui_icon(glyph, color, gap=gap), "disabled",
+                self.ui_icon(glyph, self.palette.disabled_text, gap=gap))
 
 
-# Коды значков Segoe Fluent Icons / Segoe MDL2 Assets.
-ICONS = {
-    "refresh": "", "undo": "", "save": "", "search": "", "add": "",
-    "delete": "", "view": "", "play": "", "check": "", "info": "",
-}
+# Имя значка действия (ModWindow.add_action, BaseWindow.decorate) -> значок Lucide
+ICONS = designs.ACTION_ICONS
 
 
 def _first_family(have: set[str], candidates: tuple[str, ...]) -> str | None:
@@ -259,6 +310,8 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     # не хватает места. Порог считается в «логических» пикселях, поэтому не зависит от масштаба экрана.
     compact = screen_size(root)[1] / scale < COMPACT_BELOW_PX
 
+    look = designs.look_for(palette)
+    designs.load_fonts()
     p = palette
     style = ttk.Style(root)
     style.theme_use("clam")  # одинаковая основа на любой ОС
@@ -269,8 +322,9 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     have = set(font.families(root))    # один раз: на Windows с сотнями шрифтов перечисление заметно по времени
     ui_family = _first_family(have, ("Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", "DejaVu Sans"))
     mono_family = _first_family(have, ("Cascadia Mono", "Consolas", "DejaVu Sans Mono"))
-    icon_family = _first_family(have, ("Segoe Fluent Icons", "Segoe MDL2 Assets"))
     base = 10
+    if designs.FONT in have:
+        ui_family = designs.FONT
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkCaptionFont", "TkTooltipFont", "TkHeadingFont"):
         f = font.nametofont(name)
         f.configure(size=base, **({"family": ui_family} if ui_family else {}))
@@ -278,8 +332,10 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     fixed = font.nametofont("TkFixedFont")
     fixed.configure(size=base, **({"family": mono_family} if mono_family else {}))
     fam = default.cget("family")
-    title = font.Font(root, family=fam, size=base + 8, weight="bold")
-    heading = font.Font(root, family=fam, size=base + 1, weight="bold")
+    strong = designs.FONT_STRONG if designs.FONT_STRONG in have else fam
+    weight = "normal" if strong != fam else "bold"
+    title = font.Font(root, family=strong, size=base + 10, weight=weight)
+    heading = font.Font(root, family=strong, size=base + 1, weight=weight)
     small = font.Font(root, family=fam, size=base - 1)
 
     # --- картинки -------------------------------------------------------------------------
@@ -311,8 +367,8 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
         return photo(im, (r, 2 * r + tile, 2 * r + tile)), r
 
     bw = 1.0
-    rad = 8     # радиус скругления кнопок и полей
-    card_rad = 12
+    rad = designs.RADIUS                     # радиус скругления кнопок и полей
+    card_rad = designs.CARD_RADIUS
 
     # Кнопки: (fill, border) по состояниям
     def button_element(name: str, normal, hover, pressed, disabled, focus_border: str, under: str | None = None) -> None:
@@ -327,12 +383,14 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     # Картинки НЕПРОЗРАЧНЫЕ (углы запечены на фон родителя): Tk рисует их в разы быстрее картинок с альфа-каналом, а от
     # этого зависит, как окно перерисовывается при изменении размера. Поэтому два набора: «.c» для кнопок внутри карточки.
     for suffix, around in (("", p.bg), (".c", p.surface)):
-        button_element("Mkga.Button.bg" + suffix, (p.surface, p.border_strong), (p.accent_soft, p.border_strong),
-                       (p.border, p.border_strong), (p.disabled_bg, p.border), p.accent, under=around)
-        button_element("Mkga.Primary.bg" + suffix, (p.accent, p.accent), (p.accent_hover, p.accent_hover),
-                       (p.accent_press, p.accent_press), (p.disabled_bg, p.border), p.text, under=around)
-        button_element("Mkga.Ghost.bg" + suffix, (p.bg, p.bg), (p.accent_soft, p.accent_soft), (p.border, p.border),
-                       (p.bg, p.bg), p.accent, under=around)
+        for kind in ("primary", "secondary", "selected"):
+            b = getattr(look, kind)
+            disabled = (p.disabled_bg, p.disabled_bg)
+            button_element(f"Mkga.{kind}.bg{suffix}", (b.fill, b.border),
+                           (b.hover, b.hover if b.fill == b.border else b.border),
+                           (b.press, b.press if b.fill == b.border else b.border), disabled, p.accent, under=around)
+        button_element(f"Mkga.ghost.bg{suffix}", (around, around), (look.ghost_hover, look.ghost_hover),
+                       (p.border, p.border), (around, around), p.accent, under=around)
 
     def button_layout(name: str, element: str) -> None:
         style.layout(name, [(element, {"sticky": "nswe", "children": [
@@ -340,48 +398,44 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
 
     style.configure(".", background=p.bg, foreground=p.text, font=default, bordercolor=p.border,
                     lightcolor=p.bg, darkcolor=p.bg, troughcolor=p.surface, focuscolor=p.bg)
-    btn_pad = (px(16), px(5) if compact else px(8))
     # Фон САМОГО виджета должен совпадать с фоном родителя, иначе он закрасит скруглённые углы картинки.
     # Для кнопок внутри карточек есть варианты Card.TButton / Card.Primary.TButton / Card.Ghost.TButton.
     for prefix, around in (("", p.bg), ("Card.", p.surface)):
-        for base, element, fg in (
-            ("TButton", "Mkga.Button.bg", p.text),
-            ("Primary.TButton", "Mkga.Primary.bg", p.on_accent),
-            ("Ghost.TButton", "Mkga.Ghost.bg", p.text),
-        ):
-            name = prefix + base
-            button_layout(name, element + (".c" if prefix else ""))
-            style.configure(name, padding=btn_pad, foreground=fg, background=around, relief="flat",
-                            borderwidth=0, anchor="center", font=heading if base.startswith("Primary") else default)
-            style.map(name, foreground=[("disabled", p.disabled_text)], background=[("disabled", around)])
+        suffix = ".c" if prefix else ""
+        v = 0 if compact else 1
+        for name, kind, pad, fnt in (
+                ("TButton", "secondary", (px(14), px(6 + v)), default),
+                ("Primary.TButton", "primary", (px(16), px(6 + v)), heading),
+                ("Ghost.TButton", "ghost", (px(10), px(6 + v)), default),
+                ("Tool.TButton", "secondary", (px(6), px(5 + v)), default),
+                ("ToolPrimary.TButton", "primary", (px(6), px(5 + v)), heading),
+                ("Soft.TButton", "primary", (px(8), px(5 + v)), heading),      # «Обновить» в карточках
+                ("Selected.TButton", "selected", (px(14), px(6 + v)), heading),
+                ("ToolSelected.TButton", "selected", (px(6), px(5 + v)), default),
+                ("Icon.TButton", "ghost", (px(5), px(5 + v)), default)):
+            full = prefix + name
+            button_layout(full, f"Mkga.{kind}.bg{suffix}")
+            fg = p.text if kind == "ghost" else getattr(look, kind).text
+            style.configure(full, padding=pad, foreground=fg, background=around, relief="flat", borderwidth=0,
+                            anchor="center", font=fnt, width=0, compound="left")
+            style.map(full, foreground=[("disabled", p.disabled_text)], background=[("disabled", around)])
 
-    # Узкие кнопки главной хаба: в карточках модов (четыре в ряд) и переключатели на панели
-    for name, element, fg, fnt, around in (
-            ("Card.Tool.TButton", "Mkga.Button.bg.c", p.text, default, p.surface),
-            ("Card.ToolPrimary.TButton", "Mkga.Primary.bg.c", p.on_accent, heading, p.surface),
-            ("Tool.TButton", "Mkga.Button.bg", p.text, default, p.bg),
-            ("ToolPrimary.TButton", "Mkga.Primary.bg", p.on_accent, default, p.bg)):
-        button_layout(name, element)
-        style.configure(name, padding=(px(2), 0 if compact else px(1)), foreground=fg, background=around,
-                        relief="flat", borderwidth=0, anchor="center", font=fnt, width=0)
-        style.map(name, foreground=[("disabled", p.disabled_text)], background=[("disabled", around)])
-
-    # Боковая навигация: пункт и выбранный пункт (текст слева, выбранный залит мягким акцентом)
-    button_element("Mkga.Nav.bg", (p.bg, p.bg), (p.accent_soft, p.accent_soft), (p.border, p.border),
+    # Боковая навигация: пункт и выбранный пункт (текст слева, выбранный залит серым, как включённый сегмент)
+    button_element("Mkga.Nav.bg", (p.bg, p.bg), (look.ghost_hover, look.ghost_hover), (p.border, p.border),
                    (p.bg, p.bg), p.accent, under=p.bg)
-    button_element("Mkga.NavActive.bg", (p.accent_soft, p.accent_soft), (p.accent_soft, p.accent_soft),
-                   (p.accent_soft, p.accent_soft), (p.accent_soft, p.accent_soft), p.accent, under=p.bg)
+    sel = (look.selected.fill, look.selected.border)
+    button_element("Mkga.NavActive.bg", sel, sel, sel, sel, p.accent, under=p.bg)
     for name, element, fg, fnt in (("Nav.TButton", "Mkga.Nav.bg", p.text, default),
-                                   ("NavActive.TButton", "Mkga.NavActive.bg", p.accent, heading)):
+                                   ("NavActive.TButton", "Mkga.NavActive.bg", look.selected.text, heading)):
         button_layout(name, element)
-        style.configure(name, padding=(px(16), px(8) if compact else px(11)), foreground=fg, background=p.bg,
+        style.configure(name, compound="left", padding=(px(16), px(8) if compact else px(11)), foreground=fg, background=p.bg,
                         relief="flat", borderwidth=0, anchor="w", font=fnt)
         style.map(name, foreground=[("disabled", p.disabled_text)])
 
     # Поля ввода
     r = px(rad)
     for suffix, around in (("", p.bg), (".c", p.surface)):
-        fld_n, _ = box(p.surface, p.border_strong, rad, bw, under=around)
+        fld_n, _ = box(p.surface, look.field_border, rad, bw, under=around)
         fld_f, _ = box(p.surface, p.accent, rad, 2.0, under=around)
         fld_d, _ = box(p.disabled_bg, p.border, rad, bw, under=around)
         style.element_create("Mkga.Field.bg" + suffix, "image", fld_n, ("disabled", fld_d), ("focus", fld_f),
@@ -421,12 +475,47 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
 
     # Карточка
     cr = px(card_rad)
-    card_img, _ = box(p.surface, p.border, card_rad, bw, under=p.bg)
+    card_img, _ = box(p.surface, look.card_border, card_rad, bw, under=p.bg)
     style.element_create("Mkga.Card.bg", "image", card_img, border=(cr, cr, cr, cr), sticky="nswe",
                          width=2 * cr + 2, height=2 * cr + 2)
     style.layout("Card.TFrame", [("Mkga.Card.bg", {"sticky": "nswe", "children": [
         ("Card.padding", {"sticky": "nswe"})]})])
     style.configure("Card.TFrame", background=p.bg)  # внутренний отступ задаётся виджетом: Theme.card()
+    # полоса «новая версия»: мягкая заливка вместо жирной рамки
+    banner_img, _ = box(p.accent_soft, p.accent_soft, card_rad, bw, under=p.bg)
+    style.element_create("Mkga.Banner.bg", "image", banner_img, border=(cr, cr, cr, cr), sticky="nswe",
+                         width=2 * cr + 2, height=2 * cr + 2)
+    style.layout("Banner.TFrame", [("Mkga.Banner.bg", {"sticky": "nswe", "children": [
+        ("Banner.padding", {"sticky": "nswe"})]})])
+    style.configure("Banner.TFrame", background=p.bg)
+    style.configure("Banner.TLabel", background=p.accent_soft, foreground=p.text, font=heading)
+    button_element("Mkga.Bghost.bg", (p.accent_soft, p.accent_soft), (p.surface, p.surface), (p.border, p.border),
+                   (p.accent_soft, p.accent_soft), p.accent, under=p.accent_soft)
+    b = look.primary
+    button_element("Mkga.Bprimary.bg", (b.fill, b.border), (b.hover, b.hover), (b.press, b.press),
+                   (p.disabled_bg, p.disabled_bg), p.accent, under=p.accent_soft)
+    for name, element, fg, fnt in (("Banner.Ghost.TButton", "Mkga.Bghost.bg", p.text, default),
+                                   ("Banner.Primary.TButton", "Mkga.Bprimary.bg", b.text, heading)):
+        button_layout(name, element)
+        style.configure(name, padding=(px(14), px(6)), foreground=fg, background=p.accent_soft, relief="flat",
+                        borderwidth=0, anchor="center", font=fnt, width=0, compound="left")
+    # Полоса результата в окнах модов (mkga/ui/result.py): мягкая заливка по виду
+    for kind, fill, fg in (("Ok", p.ok_soft, p.ok), ("Error", p.error_soft, p.error),
+                           ("Warn", p.warn_soft, p.warn), ("Info", p.accent_soft, p.text)):
+        name = f"Result{kind}"
+        result_img, _ = box(fill, fill, card_rad, bw, under=p.bg)
+        style.element_create(f"Mkga.{name}.bg", "image", result_img, border=(cr, cr, cr, cr), sticky="nswe",
+                             width=2 * cr + 2, height=2 * cr + 2)
+        style.layout(f"{name}.TFrame", [(f"Mkga.{name}.bg", {"sticky": "nswe", "children": [
+            (f"{name}.padding", {"sticky": "nswe"})]})])
+        style.configure(f"{name}.TFrame", background=p.bg)
+        style.configure(f"{name}.TLabel", background=fill, foreground=p.text)
+        style.configure(f"{name}.Title.TLabel", background=fill, foreground=fg, font=heading)
+        button_element(f"Mkga.B{name}.bg", (fill, fill), (p.surface, p.surface), (p.border, p.border),
+                       (fill, fill), p.accent, under=fill)
+        button_layout(f"{name}.TButton", f"Mkga.B{name}.bg")
+        style.configure(f"{name}.TButton", padding=(px(10), px(3)), foreground=p.text, background=fill,
+                        relief="flat", borderwidth=0, anchor="center", font=default, width=0)
     # Выбранная карточка (плитка мода на главной хаба): та же, с акцентной рамкой в два пикселя
     selected_img, _ = box(p.surface, p.accent, card_rad, 2.0, under=p.bg)
     style.element_create("Mkga.CardSelected.bg", "image", selected_img, border=(cr, cr, cr, cr), sticky="nswe",
@@ -477,7 +566,7 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
 
     pill("PillOk", p.ok_soft, p.ok)
     pill("PillError", p.error_soft, p.error)
-    pill("PillMuted", p.disabled_bg, p.muted)
+    pill("PillMuted", p.bg, p.muted)
     pill("PillAccent", p.accent_soft, p.accent)
 
     # Флажки и переключатели
@@ -577,8 +666,13 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
         style.layout(f"{orient}.TScrollbar", [(f"{orient}.Scrollbar.trough", {
             "sticky": "ns" if orient == "Vertical" else "we",
             "children": [(f"Mkga.{orient}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
-        style.configure(f"{orient}.TScrollbar", troughcolor=p.surface, borderwidth=0, relief="flat",
-                        background=p.surface)
+        style.configure(f"{orient}.TScrollbar", troughcolor=p.bg, borderwidth=0, relief="flat", background=p.bg,
+                        bordercolor=p.bg, lightcolor=p.bg, darkcolor=p.bg)      # без рамки вокруг дорожки
+
+    # полоса прокрутки на тёмной карточке журнала: дорожка цвета карточки
+    style.layout("Log.Vertical.TScrollbar", style.layout("Vertical.TScrollbar"))
+    style.configure("Log.Vertical.TScrollbar", troughcolor=p.log_bg, borderwidth=0, relief="flat",
+                    background=p.log_bg, bordercolor=p.log_bg, lightcolor=p.log_bg, darkcolor=p.log_bg)
 
     # Таблица
     style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
@@ -595,11 +689,15 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
                     darkcolor=p.surface)
     style.configure("TNotebook.Tab", background=p.bg, foreground=p.muted, bordercolor=p.border,
                     lightcolor=p.bg, darkcolor=p.bg, padding=(px(14), px(6)), borderwidth=1, font=default)
+    # Выбранный ярлык как включённый сегмент хаба: заливка, а высота та же, что у соседних (у clam она меньше).
+    on = look.selected
     style.map("TNotebook.Tab",
-              background=[("selected", p.surface), ("active", p.accent_soft)],
-              lightcolor=[("selected", p.surface), ("active", p.accent_soft)],
-              darkcolor=[("selected", p.surface), ("active", p.accent_soft)],
-              foreground=[("selected", p.accent), ("active", p.text)])
+              padding=[("selected", (px(14), px(6)))], expand=[("selected", (0, 0, 0, 0))],
+              background=[("selected", on.fill), ("active", look.ghost_hover)],
+              bordercolor=[("selected", on.border)],
+              lightcolor=[("selected", on.fill), ("active", look.ghost_hover)],
+              darkcolor=[("selected", on.fill), ("active", look.ghost_hover)],
+              foreground=[("selected", on.text), ("active", p.text)])
 
     style.configure("TSeparator", background=p.border)
     style.configure("TPanedwindow", background=p.bg)
@@ -613,11 +711,14 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     for prefix, around in (("", p.bg), ("Card.", p.surface)):
         for base in ("TButton", "Primary.TButton", "Ghost.TButton", "Nav.TButton", "NavActive.TButton", "TEntry", "TCombobox", "Horizontal.TProgressbar",
                      "PillOk.TLabel", "PillError.TLabel", "PillMuted.TLabel", "PillAccent.TLabel", "TCheckbutton",
-                     "TRadiobutton"):
+                     "TRadiobutton",
+                     "Tool.TButton", "ToolPrimary.TButton", "Soft.TButton", "Selected.TButton", "ToolSelected.TButton",
+                     "Icon.TButton"):
             style.map(prefix + base, background=[(state, around) for state in pinned_states])
 
     theme = Theme(px=px, pad=px(12 if compact else 16), pad_small=px(6 if compact else 8), palette=p, font_title=title, font_heading=heading,
-                  font_small=small, font_mono=fixed, icon_font=icon_family, images=images, compact=compact)
+                  font_small=small, font_mono=fixed, images=images, compact=compact,
+                  look=look, root=root)
     root._mkga_theme = theme  # type: ignore[attr-defined]  # держим картинки живыми
     style_titlebar(root, p)
     keys.install(root)        # Ctrl+C/V/X/A и Ctrl+BackSpace/Delete работают в любой раскладке

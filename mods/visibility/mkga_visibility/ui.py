@@ -17,7 +17,7 @@ from mkga.core.kompas import KompasError, KompasVersionError, com_thread
 from mkga.release_stage import label as stage_label
 from mkga.ui import dock
 from mkga.ui.base import WindowBase
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 
 POLL_MS = 1500
 TITLE = "Показать только выбранное"
@@ -26,7 +26,7 @@ FASTENER_CHOICES = ((V.FASTENERS_SAME, "как всё остальное"), (V.F
 
 
 class VisibilityWindow(WindowBase):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.snapshots = None
         self.fastener_cache: dict[str, bool] = {}
         self._polling = False
@@ -67,6 +67,15 @@ class VisibilityWindow(WindowBase):
         def label(row, var, style, pady=0):
             item = ttk.Label(card, textvariable=var, style=style, wraplength=wrap, justify="left")
             item.grid(row=row, column=0, sticky="w", pady=pady)
+
+            def show(*_args) -> None:       # пустая подпись не должна оставлять дыру между кнопками
+                if var.get():
+                    item.grid()
+                else:
+                    item.grid_remove()
+
+            var.trace_add("write", show)
+            show()
             return item
 
         label(0, self.doc_var, "Card.Heading.TLabel")
@@ -90,15 +99,13 @@ class VisibilityWindow(WindowBase):
         ttk.Checkbutton(card, text="Окно поверх остальных", variable=self.topmost_var, style="Card.TCheckbutton",
                         command=self._save_settings).grid(row=11, column=0, sticky="w", pady=(t.pad_small, 0))
 
-        log_card = self.build_log_card(root, height=4)
-        self.log_text.configure(width=40)          # иначе поле журнала диктует ширину маленького окна
-        log_card.grid(row=2, column=0, sticky="nsew", padx=t.pad, pady=t.pad)
+        self.build_footer(root).grid(row=2, column=0, sticky="ew")
         self._set_enabled(None)
 
     def _button(self, parent, row: int, text: str, style: str, mode: str | None) -> ttk.Button:
         command = self.restore if mode is None else (lambda: self.hide(mode))
         button = ttk.Button(parent, text=text, style=style, command=command)
-        button.grid(row=row, column=0, sticky="ew")
+        button.grid(row=row, column=0, sticky="ew", pady=(0, self.theme.px(2)))
         return button
 
     # --- настройки и положение окна ---------------------------------------------------------------
@@ -224,7 +231,7 @@ class VisibilityWindow(WindowBase):
                 shown = f", показано: {result.shown}" if result.shown else ""
                 ctx.log(f"Скрыто: {result.hidden} из {result.total}{shown}.", tag="ok")
             elif not result.failed:
-                ctx.log("Менять нечего: вид уже такой.", tag="muted")
+                ctx.log("Менять нечего: вид уже такой.", tag="info")
             self._report(ctx, result)
 
         self.run_in_background(action, "Видимость")
@@ -255,7 +262,7 @@ class VisibilityWindow(WindowBase):
     def close(self) -> bool:
         if self._busy:
             # поток действия мог выключить перерисовку окна КОМПАС: дать ему закончить и включить обратно
-            self.log("Идёт смена видимости: закройте окно, когда она закончится.", tag="muted")
+            self.log("Идёт смена видимости: закройте окно, когда она закончится.", tag="info")
             return False
         if self._poll_id is not None and not self._closing:
             try:

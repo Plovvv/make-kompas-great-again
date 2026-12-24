@@ -30,15 +30,19 @@ from mkga.release_stage import label as stage_label
 from mkga.ui.base import com_thread
 from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
-from mkga.ui.split import Split
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
+from mkga.core.explain import explain
 from mkga.ui.window import ModWindow
 
 ALL_GROUPS = "Все разделы"
+SEED_NOTE = "Добавлено готовых материалов"
 PRINT_FIELDS = (("infill", "Заполнение, %"), ("wall", "Толщина стенок, мм"), ("top_bottom", "Крышки и дно, мм"))
 # какая ось детали смотрит вверх -> как это называется для человека (плоскости как в дереве КОМПАС)
 SIDES = {"Z": "плоскостью XY (так деталь ляжет в слайсере из STL)", "Y": "плоскостью ZX (горизонтальная в КОМПАС)",
          "X": "плоскостью ZY (боковая)"}
+WIDE_FROM = 820             # от этой ширины шаги 2 и 3 стоят рядом, уже — все три один под другим
+WINDOW_SIZE = (480, 860)    # отдельное окно поверх КОМПАС
+POLL_MS = 2000
 SEED_VERSION = 2            # растёт, когда в готовый список добавлены материалы: они один раз дописываются людям
 
 
@@ -102,7 +106,9 @@ def _number(value: float) -> str:
 
 
 class MaterialsWindow(ModWindow):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    show_result_bar = False        # итог пишется рядом с кнопкой (`result_label`)
+
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         path = Path(ctx.data_dir) / "materials" / "library.json"
         first_run = not path.exists()
         self.library = M.Library(path)
@@ -110,8 +116,13 @@ class MaterialsWindow(ModWindow):
         self._selected: str | None = None
         self._file_assembly = ""
         self._reading = False
+        self._narrow: bool | None = None
+        self._watching = False
+        self._seen: tuple | None = None
+        self.dialog = None
         super().__init__(ctx, "Свои материалы", version=version or _manifest_version(ctx),
-                         size=(1080, 800), palette=palette, parent=parent)
+                         size=WINDOW_SIZE, min_size=(420, 520), palette=palette, parent=parent)
+        self.register("changed", self.refresh_target)
         self.register("target", self._show_target)
         self.register("result", self._show_result)
         self._seed_library(first_run)
@@ -150,37 +161,98 @@ class MaterialsWindow(ModWindow):
         style.configure("Materials.Small.TLabel", background=p.surface, foreground=p.muted, font=small)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
-        header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
+        header = self.header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(0, weight=1)
         ttk.Label(header, text=title, style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text="Поставьте материал своей детали, и КОМПАС посчитает её массу.",
-                  style="Muted.TLabel").grid(row=1, column=0, sticky="w")
+        intro = ttk.Label(header, text="Поставьте материал своей детали, и КОМПАС посчитает её массу.",
+                          style="Muted.TLabel", justify="left")
+        intro.grid(row=1, column=0, columnspan=2, sticky="w")
+        header.bind("<Configure>", lambda e: intro.configure(wraplength=max(t.px(200), e.width - 2 * t.pad)), add="+")
         ttk.Label(header, text=f"Версия мода {stage_label(version)}" if version else "",
                   style="Small.Muted.TLabel").grid(row=0, column=1, sticky="e")
 
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
         body.columnconfigure(0, weight=1)
-        body.rowconfigure(1, weight=1)
-        self._build_target(body).grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))   # шаг 1: сверху
-        self.columns = Split(body, "horizontal", key="materials.steps", settings=getattr(self.ctx, "settings", None))
-        self.columns.grid(row=1, column=0, sticky="nsew")
-        self.columns.add_pane(self._build_list(self.columns), min_px=t.px(340), weight=2)
-        self.columns.add_pane(self._build_steps(self.columns), min_px=t.px(420), weight=3)
-        self.build_footer(root).grid(row=2, column=0, sticky="ew")
+        body.rowconfigure(0, weight=1)
+        self.scroll = ScrollFrame(body)
+        self.scroll.grid(row=0, column=0, sticky="nsew")
+        column = self.scroll.inner
+        self.target_card = self._build_target(column)
+        self.list_card = self._build_list(column)
+        self.apply_card = self._build_steps(column)
+        self.log_card = self.build_log_card(column)       # подробности: скрыты, открываются из «Ещё»
+        self._log_shown = False
+        self._arrange(not self.embedded)                  # отдельное окно маленькое, вкладка обычно широкая
+        self.scroll.bind("<Configure>", lambda e: self._arrange(e.width < t.px(WIDE_FROM)), add="+")
+        self.scroll.canvas.bind("<Configure>", lambda _e: self.root.after_idle(self._fit_list), add="+")
+        self.footer = self.build_footer(root)
+        self.footer.grid(row=2, column=0, sticky="ew")
+        self._trim()
 
         self.search_var.trace_add("write", lambda *_: self._refresh())
         self.group_var.trace_add("write", lambda *_: self._refresh())
         for var in (self.axis_var, self.use_print_var, *self.print_vars.values()):
             var.trace_add("write", lambda *_: self._show_result("ok", "", ""))
 
+    def _arrange(self, narrow: bool) -> None:
+        """Шаг 1 сверху; шаги 2 и 3 рядом, а в узком окне один под другим. Виджеты не пересоздаются."""
+        if narrow == self._narrow:
+            return
+        self._narrow = narrow
+        t, column = self.theme, self.scroll.inner
+        column.columnconfigure(0, weight=1 if narrow else 2, minsize=0 if narrow else t.px(340))
+        column.columnconfigure(1, weight=0 if narrow else 3, minsize=0 if narrow else t.px(420))
+        column.rowconfigure(2, weight=0 if narrow else 1)
+        gap = t.pad_small
+        self.target_card.grid(row=0, column=0, columnspan=1 if narrow else 2, sticky="ew", pady=(0, gap))
+        if narrow:
+            self.list_card.grid(row=1, column=0, rowspan=1, sticky="ew", padx=0, pady=(0, gap))
+            self.apply_card.grid(row=2, column=0, sticky="ew", pady=(0, gap))
+            self.log_card.grid(row=3, column=0, sticky="ew", pady=(0, gap))
+        else:
+            self.list_card.grid(row=1, column=0, rowspan=2, sticky="nsew", padx=(0, gap), pady=(0, gap))
+            self.apply_card.grid(row=1, column=1, sticky="new", pady=(0, gap))
+            self.log_card.grid(row=2, column=1, sticky="new", pady=(0, gap))
+        if not self._log_shown:
+            self.log_card.grid_remove()
+        if not getattr(self, "_selected", None):
+            self.choice_label.configure(text=self._pick_hint())
+        self.tree.configure(height=6)
+        self._trim()
+        self.scroll.refresh()
+
+    def _fit_list(self) -> None:
+        """Узкое окно: лишнюю высоту отдать списку материалов (не меньше 6 строк); широкому хватает растяжения."""
+        if self._closing or not hasattr(self, "footer"):
+            return
+        rows = 6
+        if self._narrow:
+            self.page.update_idletasks()
+            row = int(ttk.Style(self.root).lookup("Treeview", "rowheight") or self.theme.px(26))
+            spare = self.scroll.canvas.winfo_height() - self.scroll.inner.winfo_reqheight()
+            rows = max(6, min(14, int(self.tree.cget("height")) + spare // row))
+        if int(self.tree.cget("height")) != rows:
+            self.tree.configure(height=rows)
+
+    def _trim(self) -> None:
+        """Отдельное узкое окно низкое: название уже стоит в заголовке окна, а нижняя строка нужна только по делу."""
+        compact = bool(self._narrow) and not self.embedded
+        footer = getattr(self, "footer", None)
+        for part, hide in ((self.header, compact), (footer, compact and not self._busy)):
+            if part is not None:
+                if hide:
+                    part.grid_remove()
+                else:
+                    part.grid()
+
     def _build_list(self, parent) -> ttk.Frame:
         t = self.theme
         card = t.card(parent)
         card.columnconfigure(0, weight=1)
         card.rowconfigure(2, weight=1)
-        ttk.Label(card, text="2. Выберите материал", style="Card.Heading.TLabel").grid(
+        t.step_heading(card, 2, "Выберите материал").grid(
             row=0, column=0, columnspan=2, sticky="w")
         bar = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
@@ -210,15 +282,18 @@ class MaterialsWindow(ModWindow):
             row=0, column=0, sticky="ew")
         self.more_button = ttk.Button(row, text="Ещё…", style="Card.TButton", command=self._more)
         self.more_button.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
+        for button, icon, label in zip(row.grid_slaves(row=0)[::-1], ("plus", "ellipsis"), ("Свой материал", "Ещё")):
+            button.configure(text=label, image=t.ui_icon(icon, t.palette.text, gap=6), compound="left")
         return card
 
     def _build_target(self, parent) -> ttk.Frame:
         t = self.theme
         card = t.card(parent)
         card.columnconfigure(0, weight=1)
-        ttk.Label(card, text="1. Что открыто в КОМПАС", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
-        self.refresh_button = ttk.Button(card, text=self.label("Обновить", "refresh"), style="Card.Ghost.TButton",
+        t.step_heading(card, 1, "Что открыто в КОМПАС").grid(row=0, column=0, sticky="w")
+        self.refresh_button = ttk.Button(card, text="Обновить", style="Card.Ghost.TButton",
                                          command=self._refresh_clicked)
+        self.refresh_button.configure(image=t.ui_icon("refresh-cw", t.palette.muted, gap=6), compound="left")
         self.refresh_button.grid(row=0, column=1, sticky="e")
         self.target_label = ttk.Label(card, style="Card.TLabel", justify="left")
         self.target_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
@@ -234,20 +309,11 @@ class MaterialsWindow(ModWindow):
 
     def _build_steps(self, parent) -> ttk.Frame:
         t = self.theme
-        holder = ttk.Frame(parent)
-        holder.columnconfigure(0, weight=1)
-        holder.rowconfigure(0, weight=1)
-        scroll = ScrollFrame(holder)
-        scroll.grid(row=0, column=0, sticky="nsew")
-        self.scroll = scroll
-        column = scroll.inner
-        column.columnconfigure(0, weight=1)
-        wrap = t.px(520)
+        wrap = t.px(360)
 
-        third = t.card(column)
-        third.grid(row=0, column=0, sticky="ew")
+        third = t.card(parent)
         third.columnconfigure(0, weight=1)
-        ttk.Label(third, text="3. Поставьте материал", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        t.step_heading(third, 3, "Поставьте материал").grid(row=0, column=0, sticky="w")
         self.choice_label = ttk.Label(third, style="Card.TLabel", wraplength=wrap, justify="left")
         self.choice_label.grid(row=1, column=0, sticky="w", pady=(t.pad_small, 0))
 
@@ -317,11 +383,8 @@ class MaterialsWindow(ModWindow):
             for label in texts:
                 label.configure(wraplength=max(t.px(200), event.width - 2 * t.pad - t.px(12)))
 
-        column.bind("<Configure>", rewrap, add="+")
-        self.log_card = self.build_log_card(column)       # подробности: скрыты, открываются из «Ещё»
-        self.log_card.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
-        self.log_card.grid_remove()
-        return holder
+        third.bind("<Configure>", rewrap, add="+")
+        return third
 
     def _toggle_side(self) -> None:
         if self.side_box.winfo_manager():
@@ -361,9 +424,55 @@ class MaterialsWindow(ModWindow):
     def _on_focus(self, _event) -> None:
         if self._away:                         # вернулись из КОМПАС в окно: там могли открыть другое
             self._away = False
+            if self.library.reload_if_changed():   # список могли поменять в другой вкладке
+                self._refresh()
             self.refresh_target()
 
+    def start_watching(self) -> None:
+        """Отдельное окно всегда на виду: следить, какой документ открыт в КОМПАС (читается только имя)."""
+        self.root.after(POLL_MS, self._watch)
+
+    def _watch(self) -> None:
+        if self._closing:
+            return
+        self.root.after(POLL_MS, self._watch)
+        if self._busy or self._reading or self._watching:
+            return
+        self._watching = True
+
+        def work() -> None:
+            with com_thread():
+                try:
+                    doc = active_document(self.ctx.kompas())
+                    seen = ("", "") if doc is None else (str(document_path(doc) or ""), str(getattr(doc, "Name", "")))
+                except Exception:  # noqa: BLE001 - КОМПАС закрыт или занят
+                    seen = None
+                finally:
+                    self.ctx.reset_kompas()
+            if seen != self._seen:
+                self._seen = seen
+                self.post("changed")
+            self._watching = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- переезд между вкладкой и своим окном ----------------------------------------------------
+    def leave_reason(self) -> str:
+        if self._busy:
+            return "Идёт действие с деталями. Дождитесь, пока оно закончится."
+        if self.dialog is not None and self.dialog.top.winfo_exists():
+            return "Сначала сохраните или закройте окошко своего материала."
+        return ""
+
+    def save_choices(self) -> None:
+        settings = self._print_settings()
+        if settings is not None:
+            for key in ("infill", "wall", "top_bottom", "axis"):
+                self._remember(f"print.{key}", getattr(settings, key))
+        self._remember("print.use", bool(self.use_print_var.get()))
+
     def _refresh_clicked(self) -> None:
+        self._forget_seed_note()
         self._file_assembly = ""
         self.refresh_target()
 
@@ -401,6 +510,10 @@ class MaterialsWindow(ModWindow):
         except (M.MaterialError, P.PrintError):
             return None
 
+    def _pick_hint(self) -> str:
+        """Подсказка шага 3, пока материал не выбран: в узком окне список сверху, в широком слева."""
+        return f"Сначала выберите материал в списке {'выше' if self._narrow else 'слева'}."
+
     def _update_action(self) -> None:
         """Подпись и доступность главной кнопки и прогноз массы по выбранному."""
         material = self.library.get(self._selected) if self._selected else None
@@ -415,7 +528,7 @@ class MaterialsWindow(ModWindow):
         else:
             self.filter_box.grid_remove()
         self.choice_label.configure(text=f"{material.name}, {_number(material.density)} г/см³" if material
-                                    else "Сначала выберите материал в списке слева.")
+                                    else self._pick_hint())
         settings = self._print_settings() if printed else None
         forecast = ""
         if printed and settings is None:
@@ -453,8 +566,14 @@ class MaterialsWindow(ModWindow):
 
     def _set_busy(self, busy: bool) -> None:
         super()._set_busy(busy)
+        self._trim()
         if not self._busy:
             self._update_action()
+
+    def _forget_seed_note(self) -> None:
+        """«Добавлено готовых материалов» относится к одному действию: после следующего убрать."""
+        if str(self.result_label.cget("text")).startswith(SEED_NOTE):
+            self._show_result("ok", "", "")
 
     def _show_result(self, kind: str, text: str, hint: str) -> None:
         self.result_label.configure(text=text, style="Materials.Error.TLabel" if kind == "error"
@@ -510,7 +629,7 @@ class MaterialsWindow(ModWindow):
             self.post("result", "ok", text, hint)
             self.post("target", read_target(kompas))
         except Exception as exc:  # noqa: BLE001 - понятная ошибка в окне
-            self._fail(ctx, f"Не удалось поставить материал: {exc}")
+            self._fail(ctx, f"Не удалось поставить материал. {explain(exc)}")
 
     def _apply_assembly(self, ctx, values) -> None:
         material, printing, path, part_of_name = values
@@ -589,7 +708,7 @@ class MaterialsWindow(ModWindow):
             self.post("result", "ok", text, hint.strip())
             self.post("target", read_target(kompas))
         except Exception as exc:  # noqa: BLE001 - ошибка показывается, окно живёт
-            self._fail(ctx, f"Не удалось поставить материал: {exc}")
+            self._fail(ctx, f"Не удалось поставить материал. {explain(exc)}")
 
     def _choose_assembly(self) -> None:
         path = filedialog.askopenfilename(parent=self.root, title="Сборка КОМПАС",
@@ -600,6 +719,7 @@ class MaterialsWindow(ModWindow):
 
     # --- список материалов ------------------------------------------------------------------------
     def _refresh(self) -> None:
+        self._forget_seed_note()
         self.group_box.configure(values=[ALL_GROUPS, *self.library.groups()])
         self.tree.delete(*self.tree.get_children())
         group = "" if self.group_var.get() == ALL_GROUPS else self.group_var.get()
@@ -628,6 +748,8 @@ class MaterialsWindow(ModWindow):
             self._remember("material", sel[0])
             self._show_result("ok", "", "")
             self._update_action()
+            if self._narrow:                   # в низком окне шаг 3 может быть ниже края: показать кнопку
+                self.root.after_idle(lambda: self.scroll.see(self.apply_button))
 
     def _menu(self) -> PopupMenu:
         current = self.library.get(self._selected) if self._selected else None
@@ -644,7 +766,7 @@ class MaterialsWindow(ModWindow):
         menu.add_command(label="Загрузить список из файла…", command=self._import)
         menu.add_command(label="Сохранить список в файл…", command=self._export)
         menu.add_separator()
-        menu.add_command(label="Скрыть подробности" if self.log_card.winfo_manager() else "Показать подробности",
+        menu.add_command(label="Скрыть подробности" if self._log_shown else "Показать подробности",
                          command=self._toggle_log)
         return menu
 
@@ -652,10 +774,11 @@ class MaterialsWindow(ModWindow):
         self._menu().popup_under(self.more_button, upward=True)
 
     def _toggle_log(self) -> None:
-        if self.log_card.winfo_manager():
-            self.log_card.grid_remove()
-        else:
+        self._log_shown = not self._log_shown
+        if self._log_shown:
             self.log_card.grid()
+        else:
+            self.log_card.grid_remove()
         self.scroll.refresh()
 
     def _new(self) -> None:
@@ -692,7 +815,8 @@ class MaterialsWindow(ModWindow):
         plan = self.library.plan_import(M.SEED)
         self.library.apply_import(plan)
         self._refresh()
-        self._show_result("ok", f"Добавлено готовых материалов: {len(plan.add)}.", "")
+        if plan.add:
+            self._show_result("ok", f"{SEED_NOTE}: {len(plan.add)}.", "")
 
     def _import(self) -> None:
         path = filedialog.askopenfilename(parent=self.root, title="Загрузить список материалов",
@@ -702,7 +826,7 @@ class MaterialsWindow(ModWindow):
         try:
             items, problems = M.parse_exchange(Path(path).read_text(encoding="utf-8-sig"))
         except (M.MaterialError, OSError, UnicodeError) as e:
-            self._show_result("error", f"Не удалось загрузить список: {e}", "")
+            self._show_result("error", f"Не удалось загрузить список. {explain(e)}", "")
             return
         plan = self.library.plan_import(items, problems)
         for text in plan.problems:
@@ -728,7 +852,7 @@ class MaterialsWindow(ModWindow):
             with self.ctx.session("Экспорт библиотеки материалов") as session:
                 session.write_bytes(path, data)
         except Exception as exc:  # noqa: BLE001 - ошибка записи показывается, окно живёт
-            self._show_result("error", f"Не удалось сохранить файл: {exc}", "")
+            self._show_result("error", f"Не удалось сохранить файл. {explain(exc)}", "")
             return
         self._show_result("ok", f"Сохранено материалов: {len(items)}.", path)
 
@@ -789,4 +913,6 @@ def _manifest_version(ctx) -> str:
 
 
 def run_app(ctx) -> None:
-    MaterialsWindow(ctx).mainloop()
+    window = MaterialsWindow(ctx)
+    window.start_watching()
+    window.mainloop()

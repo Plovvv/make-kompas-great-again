@@ -1,6 +1,6 @@
 """Окно «Мои автоматизации» на :class:`mkga.ui.window.ModWindow` (A34).
 
-Слева поиск, список и форма полей выбранной автоматизации; справа журнал. Кнопки: «Запустить» (после показа
+Слева поиск, список и форма полей выбранной автоматизации; справа поля ввода. Кнопки: «Запустить» (после показа
 кода и параметров; запись файлов скриптом только через сессию отката), «Код», «Экспорт», «Импорт» (чужой скрипт
 сначала показывается кодом и результатом стража), «Удалить». Логика без интерфейса: `mkga.automations`.
 """
@@ -13,14 +13,14 @@ from tkinter import filedialog, ttk
 
 from mkga import automations as A
 from mkga.release_stage import label as stage_label
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 from mkga.ui.window import ModWindow
 
 ALL = "Все категории"
 
 
 class AutomationsWindow(ModWindow):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.items: list[A.Automation] = []
         self.shown: list[A.Automation] = []
         self.vars: dict[str, tk.Variable] = {}
@@ -34,16 +34,7 @@ class AutomationsWindow(ModWindow):
         self.add_action("Импорт", self._import, params=self._ask_import_path)
         self.add_action("Удалить", self._delete, params=self._ask_current)
         self._changes_hint.configure(text="Файлы меняет только скрипт и только через откат")
-        self.root.after(300, self._give_form_room)
         self.refresh()
-
-    def _give_form_room(self) -> None:
-        """Форме полей четыре пятых высоты, журналу остальное (человек потом двигает границу сам)."""
-        try:
-            if self.right_split.saved() is None and self.right_split.total() > 1:
-                self.right_split.set_positions([int(self.right_split.total() * 0.80)])
-        except tk.TclError:
-            pass
 
     # --- построение -------------------------------------------------------------------------
     def _build_body(self) -> None:
@@ -80,7 +71,7 @@ class AutomationsWindow(ModWindow):
         self.form.grid(row=1, column=0, columnspan=2, sticky="new")
 
     def refresh(self) -> None:
-        self.items = A.list_all(on_error=self.log)
+        self.items = A.list_all(on_error=lambda text: self.log(text, "error"))
         cats = sorted({a.category for a in self.items})
         self.category_box.configure(values=[ALL, *cats])
         if self.category.get() not in (ALL, *cats):
@@ -157,7 +148,7 @@ class AutomationsWindow(ModWindow):
     def _run_selected_bg(self, ctx, data) -> None:
         a = data["auto"]
         if a is None:
-            self.log("Выберите автоматизацию в списке.")
+            self.log("Выберите автоматизацию в списке.", "error")
             return
         try:
             params = A.resolve_params(a, data["values"])
@@ -168,15 +159,24 @@ class AutomationsWindow(ModWindow):
         shown = "\n".join(f"  {k} = {v}" for k, v in params.items()) or "  (полей нет)"
         if not self.ask(f"Запустить «{a.name}»?\n\nПараметры:\n{shown}\n\nКод можно посмотреть кнопкой «Код». "
                         "Файлы скрипт меняет только с откатом (вкладка «История» хаба).", "Запуск"):
-            self.log("Запуск отменён.")
+            self.log("Запуск отменён.", "info")
             return
-        run_ctx = A.make_context(a, log=self.log, store=ctx.store(), connect=ctx.kompas if a.needs_kompas else None)
+        said: list[str] = []                     # что сообщил сам скрипт: это и есть его результат
+
+        def script_log(text, tag: str = "") -> None:
+            if tag not in ("error", "warn"):
+                said.append(str(text))
+            self.log(str(text), tag)
+
+        run_ctx = A.make_context(a, log=script_log, store=ctx.store(), connect=ctx.kompas if a.needs_kompas else None)
         try:
             value = A.run(a, params, run_ctx)
         except Exception as e:  # noqa: BLE001 - любая ошибка скрипта показывается человеку
             self.log(f"«{a.name}» остановлена: {type(e).__name__}: {e}", "error")
             return
         self.log(f"Готово: «{a.name}»." + (f" Результат: {value}" if value else ""), "ok")
+        for line in said[-4:]:
+            self.log(line, "ok")
 
     def _show_code_bg(self, ctx, data) -> None:
         a = data["auto"]
@@ -200,7 +200,7 @@ class AutomationsWindow(ModWindow):
         auto.id = A.unique_id(auto.id)
         if not self.ask(f"Чужой скрипт «{auto.name}» ({auto.category}). Страж проверил код: записи в обход "
                         f"сессии отката нет. Прочитайте код до запуска.\n\n{auto.code[:1500]}\n\nСохранить?", "Импорт"):
-            self.log("Импорт отменён.")
+            self.log("Импорт отменён.", "info")
             return
         A.save(auto, ctx.store())
         self.log(f"Сохранено: «{auto.name}». Запускайте после чтения кода.", "ok")
@@ -219,7 +219,10 @@ class AutomationsWindow(ModWindow):
     def _show_code(self, name: str, code: str, _note: str) -> None:
         top = tk.Toplevel(self.root)
         top.title(f"Код: {name}")
-        text = tk.Text(top, width=90, height=30, wrap="none")
+        p = self.theme.palette
+        text = tk.Text(top, width=90, height=30, wrap="none", relief="flat", borderwidth=0, highlightthickness=0,
+                       background=p.surface, foreground=p.text, insertbackground=p.text, font=self.theme.font_mono,
+                       padx=self.theme.pad, pady=self.theme.pad)
         text.insert("1.0", code)
         text.configure(state="disabled")
         text.pack(fill="both", expand=True)

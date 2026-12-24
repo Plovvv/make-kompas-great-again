@@ -711,7 +711,7 @@ class WindowTests(unittest.TestCase):
         w = self.win
         self.pump(3)
         self.assertEqual(len(w.columns_split.panes()), 3)
-        self.assertEqual(len(w.rows_split.panes()), 3)
+        self.assertEqual(len(w.rows_split.panes()), 2)
         self.assertEqual(w.columns_split.key, "components.columns")
         self.assertEqual(w.rows_split.key, "components.rows")
         # границы нельзя сдвинуть так, чтобы блок стал меньше минимума
@@ -1013,9 +1013,22 @@ class WindowTests(unittest.TestCase):
     def test_missing_folder_is_reported_not_raised(self):
         w = self.win
         w.folder_var.set(str(self.tmp / "нет"))
-        w._create()
-        self.pump()
-        self.assertIn("папки нет", w.log_text.get("1.0", "end"))
+        with mock.patch("mkga.ui.base.messagebox.askyesno", return_value=False) as ask:
+            w._create()
+            self.pump()
+        self.assertTrue(ask.called)
+        self.assertIn("Выберите другую папку", w.result_bar.text.replace("выберите", "Выберите"))
+        self.assertFalse((self.tmp / "нет").exists())
+
+    def test_set_placement_checks_the_assembly_before_asking_about_folder(self):
+        w = self.win
+        w._selected_set = mock.Mock(items=[object()])
+        w.folder_var.set(str(self.tmp / "нет"))
+        with mock.patch("mkga.ui.base.messagebox.askyesno", return_value=True) as ask:
+            w._place_selected()
+            w.wait_idle(5)
+        self.assertFalse(ask.called)
+        self.assertFalse((self.tmp / "нет").exists())
 
     def test_template_and_reload_add_a_user_standard(self):
         w = self.win

@@ -38,10 +38,13 @@ from ..launcher import start_mod
 from ..manifest import Manifest
 from ..registry import RegistryEntry, load_registry
 from ..runner import ModContext
+from .. import overlay as mod_overlay
 from ..tabs_model import (
     HOME, MOD, SERVICE, SERVICES, HubWindow, Tab, TabsModel, display_title, restore_note,
 )
 from . import mod_icon
+from . import overlay as overlay_ui
+from ..core.explain import humanize
 from .base import WindowBase
 from ..hub_model import AVAILABLE
 from ..mod_info import about_text, folder_size, readme_text, zip_manifest, zip_size
@@ -226,6 +229,7 @@ class BrowserApp:
         self.restart_requested = False
         self._start_watchdog = start_watchdog
         self._bundled_problems: list[str] = []
+        self.popped: dict[str, object] = {}      # моды, переехавшие из вкладки в своё окно: id -> процесс
         if bundled is None:
             bundled, self._bundled_problems = load_bundled()
         self.bundled = bundled_by_id(bundled)
@@ -331,6 +335,28 @@ class BrowserApp:
         fn = self.open_in_tab or open_in_tab
         return fn(*args, **kwargs)
 
+    # --- моды со своим окном поверх КОМПАС ---------------------------------------------------
+    def _mod_tabs_open(self, mod_id: str) -> bool:
+        return any(tab.kind == MOD and tab.target == mod_id for w in self.model.windows for tab in w.tabs)
+
+    def has_window(self, mod_id: str) -> bool:
+        manifest = self.installed.get(mod_id)
+        return manifest is not None and manifest.window
+
+    def mod_data_dir(self, mod_id: str) -> Path:
+        return (self.data_root or self.mods_dir.parent / "data") / mod_id
+
+    def window_open(self, mod_id: str, show: bool = True) -> bool:
+        """Открыт ли мод своим окном (и показать его). Только что запущенное окно ещё не отвечает,
+        но уже считается открытым: иначе второй щелчок открыл бы мод дважды."""
+        if not self.has_window(mod_id):
+            return False
+        if mod_overlay.command_window(self.mod_data_dir(mod_id), "show" if show else "ping"):
+            return True
+        process = self.popped.get(mod_id)
+        poll = getattr(process, "poll", None)
+        return callable(poll) and poll() is None
+
     def mod_title(self, mod_id: str) -> str:
         manifest = self.installed.get(mod_id)
         return manifest.name if manifest is not None else str(mod_id)
@@ -390,7 +416,19 @@ class BrowserApp:
             if not mod_id:
                 return False
             window = self._target_window(None)
-            window.open_mod(mod_id, cmd.get("title") if isinstance(cmd.get("title"), str) else None)
+            title = cmd.get("title") if isinstance(cmd.get("title"), str) else None
+            if window.open_mod(mod_id, title) is None and self.window_open(mod_id, show=False):
+                return True                  # уже открыт своим окном: хаб поверх него не поднимаем
+            self.raise_window(window)
+            return True
+        if name == "return_mod":                 # «Вернуть в хаб» из окна мода
+            mod_id = str(cmd.get("mod") or "")
+            if not mod_id:
+                return False
+            self.popped.pop(mod_id, None)
+            mod_overlay.remember_mode(self.mod_data_dir(mod_id), mod_overlay.TAB)
+            window = self._target_window(None)
+            window.open_mod(mod_id)
             self.raise_window(window)
             return True
         if name == "show":
@@ -555,6 +593,7 @@ class BrowserApp:
 
 
 class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
+    show_result_bar = False
     """Окно хаба-браузера: полоса вкладок, рамки содержимого, домашняя и служебные страницы."""
 
     _quiet_status: str | None = None     # сообщение внизу главной уже показано, строку можно убрать
@@ -1012,15 +1051,15 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         mod_id = str(mod_id)
         if mod_id not in self.app.installed and not self.app._installed_explicit:
             self.app.refresh_installed()
-        tab = self.app.model.open_mod(mod_id, title or self.app.mod_title(mod_id), self.window_id)
-        self.app._sync_all()
-        if self.model_tab(tab.id) is None:      # runner вернул None: вкладка уже закрыта, мод запущен процессом
+        if not self.app._mod_tabs_open(mod_id) and self.app.window_open(mod_id):
+            title = title or self.app.mod_title(mod_id)
+            self.set_status(f"«{title}» открыт отдельным окном: показываю его")
             return None
-        self.ensure_mounted(tab)
-        if self.model_tab(tab.id) is None:      # runner вернул None: вкладка закрыта, мод пошёл процессом
+        if (self.app.has_window(mod_id) and not self.app._mod_tabs_open(mod_id)
+                and mod_overlay.open_mode(self.app.mod_data_dir(mod_id)) == mod_overlay.WINDOW
+                and self._launch_window(mod_id)):
             return None
-        self.app.schedule_save()
-        return tab
+        return self.open_mod_tab(mod_id, title)
 
     def show_page(self, key: str) -> Tab | None:
         """Псевдоним для единообразия со старым HubWindow: страница открывается вкладкой."""
@@ -1222,8 +1261,9 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
     def _home_open_mod(self, mod_id: str) -> None:
         home_model.touch_recent(self.app.home_state, mod_id)
         self.app.save_home()
-        self.app._target_window(None).open_mod(mod_id)
-        self.app.raise_window(self.app.main_window)  # type: ignore[arg-type]
+        opened = self.app._target_window(None).open_mod(mod_id)
+        if opened is not None or not self.app.window_open(mod_id, show=False):
+            self.app.raise_window(self.app.main_window)  # type: ignore[arg-type]
 
     def _home_open_service(self, name: str) -> None:
         key = resolve_service(name)
@@ -1406,10 +1446,15 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         handle = TabHandle(self, tab.id)
         log = self._tab_logger(tab)
         mod_dir = self.mods_dir / tab.target
+        if self.app.window_open(tab.target, show=False):      # восстановление вкладок: мод уже в своём окне
+            self.app.model.close(tab.id)
+            self.app._sync_all()
+            return False
+        host = self._add_popout_bar(tab, frame) if self.app.has_window(tab.target) else frame
         try:
             result = self.app.call_open_in_tab(
                 mod_dir,
-                frame,
+                host,
                 tab=handle,
                 data_root=self.app.data_root,
                 fake_kompas=self.app.fake_kompas,
@@ -1428,12 +1473,15 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self._tab_mods[tab.id] = mod
         self._update_footer()
         widget = getattr(mod, "widget", None)
-        self._place_widget(frame, widget)
+        self._place_widget(host, widget)
         state = restore_state if restore_state is not None else tab.state
         if self.restore_mode and tab.dirty:
             # После перезапуска незавершённая работа не возобновляется: вкладка открывается пустой.
             # При отрыве/дублировании restore_mode выключен, и состояние переносится как есть.
-            self._append_tab_log(tab, restore_note(tab), show=True)
+            if getattr(mod, "result_bar", None) is not None:
+                mod.log(restore_note(tab), tag="info")
+            else:
+                self._append_tab_log(tab, restore_note(tab), show=True)
         else:
             restore = getattr(mod, "restore", None)
             if callable(restore) and isinstance(state, dict) and (restore_even_empty or state):
@@ -1446,6 +1494,80 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
                     self._show_crash(tab, e)
                     return True
         return True
+
+    def _add_popout_bar(self, tab: Tab, frame: ttk.Frame) -> ttk.Frame:
+        """Полоса над модом с кнопкой «Открыть поверх КОМПАС»; возвращает рамку для самого мода."""
+        t = self.theme
+        bar = ttk.Frame(frame, padding=(t.pad, t.pad_small, t.pad, 0))
+        bar.pack(fill="x")
+        ttk.Button(bar, text=overlay_ui.POP_OUT_TEXT, command=lambda: self.pop_out(tab.id)).pack(side="right")
+        ttk.Label(bar, text=overlay_ui.POP_OUT_HINT, style="Small.Muted.TLabel").pack(
+            side="right", padx=(0, t.pad_small))
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True)
+        return body
+
+    def pop_out(self, tab_id: str) -> bool:
+        """Переехать из вкладки в отдельное окно поверх КОМПАС: вкладка закрывается, окно запускается."""
+        tab = self.model_tab(tab_id)
+        if tab is None or tab.kind != MOD:
+            return False
+        mod_id, mod = tab.target, self._tab_mods.get(tab_id)
+        reason = overlay_ui.leave_reason(mod)
+        if reason:
+            messagebox.showinfo("Пока нельзя", reason, parent=self.root)
+            return False
+        overlay_ui.save_choices(mod)
+        if not self.close_tab(tab_id):
+            return False
+        if self._launch_window(mod_id):
+            mod_overlay.remember_mode(self.app.mod_data_dir(mod_id), mod_overlay.WINDOW)
+            return True
+        self.open_mod_tab(mod_id)
+        return False
+
+    def _launch_window(self, mod_id: str) -> bool:
+        """Запустить мод своим окном поверх КОМПАС. False: не запустилось (тогда открывают вкладкой)."""
+        try:
+            self.app.popped[mod_id] = self._launcher(
+                self.mods_dir, mod_id, on_line=lambda line: self.log(f"[{mod_id}] {line}"),
+                on_exit=lambda code: self.post("mod_exit", mod_id, code))
+        except OSError as e:
+            self.log(f"Не удалось открыть окно: {e}", tag="error")
+            return False
+        self.set_status(f"Открываю «{self.app.mod_title(mod_id)}» отдельным окном…")
+        return True
+
+    def open_mod_tab(self, mod_id: str, title: str | None = None) -> Tab | None:
+        """Открыть вкладкой, не глядя на запомненный выбор (окно не запустилось или упало).
+
+        Мод, умеющий жить своим окном, открыт всегда в одном месте: готовая вкладка не дублируется.
+        """
+        if self.app.has_window(mod_id):
+            for other in self.app.model.windows:
+                for tab in other.tabs:
+                    if tab.kind == MOD and tab.target == mod_id:
+                        window = self.app._ensure_window(other.id)
+                        self.app.model.activate(tab.id)
+                        window.ensure_mounted(tab)
+                        if window is not self:
+                            self.app.raise_window(window)
+                        return tab
+        tab = self.app.model.open_mod(mod_id, title or self.app.mod_title(mod_id), self.window_id)
+        self.app._sync_all()
+        if self.model_tab(tab.id) is None:
+            return None
+        self.ensure_mounted(tab)
+        if self.model_tab(tab.id) is None:
+            return None
+        self.app.schedule_save()
+        return tab
+
+    def _on_mod_exit(self, mod_id: str, code: int) -> None:
+        super()._on_mod_exit(mod_id, code)
+        if self.app.popped.pop(mod_id, None) is not None and code != 0:
+            self.set_status(f"Окно «{self.app.mod_title(mod_id)}» закрылось с ошибкой: открываю вкладкой")
+            self.open_mod_tab(mod_id)
 
     @staticmethod
     def _normalize_tab_mod(result):
@@ -1503,6 +1625,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
 
     def _release_mod(self, mod_id: str) -> bool:
         # вкладки закрывает только главный поток: сообщение в очередь и ожидание ответа
+        mod_overlay.command_window(self.app.mod_data_dir(mod_id), "close")   # и отдельное окно мода
         event, box = threading.Event(), {}
         self.post("close_mod_tabs", mod_id, event, box)
         event.wait()
@@ -1576,21 +1699,27 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         t = self.theme
         box = ttk.Frame(frame, padding=t.pad)
         box.pack(fill="both", expand=True)
-        ttk.Label(box, text=f"Мод упал: {message}", style="Title.TLabel",
+        ttk.Label(box, text=f"Мод упал: {humanize(message)}", style="Title.TLabel",
                   wraplength=t.px(760), justify="left").pack(anchor="w")
+        ttk.Label(box, text="Нажмите «Перезапустить вкладку». Если ошибка повторится, откройте «Подробности», "
+                            "скопируйте текст и пришлите его автору мода.", style="Muted.TLabel",
+                  wraplength=t.px(760), justify="left").pack(anchor="w", pady=(t.pad_small, 0))
         log = tk.Text(box, height=10, wrap="word", state="normal", font=t.font_mono, relief="flat",
                       borderwidth=0, background=self.theme.palette.log_bg,
                       foreground=self.theme.palette.log_text, insertbackground=self.theme.palette.log_text,
                       highlightthickness=0, padx=t.px(10), pady=t.px(6))
-        log.pack(fill="both", expand=True, pady=(t.pad_small, t.pad_small))
         lines = list(self._tab_logs.get(tab.id, []))
         if not lines:
             lines = ["Журнал мода пуст."]
         log.insert("end", "\n".join(lines) + "\n")
         log.configure(state="disabled")
         self._tab_log_widgets[tab.id] = log
-        ttk.Button(box, text="Перезапустить вкладку", style="Primary.TButton",
-                   command=lambda: self.restart_tab(tab.id)).pack(anchor="w")
+        bar = ttk.Frame(box)
+        bar.pack(anchor="w", pady=(t.pad_small, t.pad_small))
+        ttk.Button(bar, text="Перезапустить вкладку", style="Primary.TButton",
+                   command=lambda: self.restart_tab(tab.id)).pack(side="left")
+        ttk.Button(bar, text="Подробности", style="Ghost.TButton",
+                   command=lambda: log.pack(fill="both", expand=True)).pack(side="left", padx=(t.pad_small, 0))
         self.log(f"[{tab.target}] Мод упал: {message}", tag="error")
 
     def restart_tab(self, tab_id: str) -> None:

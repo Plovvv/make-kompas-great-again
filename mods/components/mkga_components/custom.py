@@ -131,7 +131,7 @@ def open_custom_dialog(win) -> None:
            "Копирует в буфер обмена готовое задание: вставьте его в чат с ИИ вместе со ссылкой или таблицей размеров.")
     button(4, "Открыть папку", lambda: win.open_user_folder(), "Сюда кладутся файлы своих деталей.")
     button(5, "Обновить каталог", lambda: (win.reload_catalog(), top.destroy()),
-           "Прочитать папку заново. Ошибки в файлах показываются в журнале, остальной каталог работает.")
+           "Прочитать папку заново. Об ошибках в файлах мод скажет над кнопками, остальной каталог работает.")
     ttk.Label(frame, text=SHARE_HINT, style="Card.Small.Muted.TLabel", wraplength=wrap, justify="left").grid(
         row=6, column=0, columnspan=2, sticky="w", pady=(t.pad, 0))
     ttk.Label(frame, text=f"Подробно: {DOC_HINT}", style="Card.Small.Muted.TLabel").grid(

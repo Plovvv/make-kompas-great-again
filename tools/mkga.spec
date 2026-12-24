@@ -35,6 +35,7 @@ a = Analysis(
     pathex=[str(ROOT)],
     binaries=[],
     datas=[(str(ROOT / "docs" / "recipe.schema.json"), "docs"),
+           (str(ROOT / "mkga" / "ui" / "assets"), "mkga/ui/assets"),
            (str(ROOT / "mkga" / "vcs" / "git_pin.json"), "mkga/vcs"),
            (str(ROOT / "mkga" / "vcs" / "remote_apps.json"), "mkga/vcs"),
            (str(ROOT / "mkga" / "ai" / "presets.json"), "mkga/ai"),

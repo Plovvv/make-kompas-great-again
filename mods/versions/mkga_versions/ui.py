@@ -44,7 +44,7 @@ from mkga.runner import ModContext
 from mkga.ui.base import WindowBase
 from mkga.ui.popup import PopupMenu
 from mkga.ui.split import Split
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 from mkga.vcs import refs, view
 from mkga.vcs.credentials import CredentialError, default_store
 from mkga.vcs.git import Cancelled, VcsError, ensure_git, find_git
@@ -64,7 +64,7 @@ MOD_TITLE = "GitCAD"
 
 
 class VersionsWindow(WindowBase):
-    def __init__(self, ctx: ModContext, folder: str | Path | None = None, *, palette: Palette = LIGHT,
+    def __init__(self, ctx: ModContext, folder: str | Path | None = None, *, palette: Palette | None = None,
                  git: str | Path | None = None, folder_label: str | None = None, auto_kompas: bool = True,
                  ask_folder=None, credentials=None, provider_factory=None, open_url=None, parent=None):
         self.folder = Path(folder).expanduser() if folder else None
@@ -139,23 +139,15 @@ class VersionsWindow(WindowBase):
 
         self._build_toolbar(root).grid(row=1, column=0, sticky="ew", padx=t.pad, pady=(t.pad_small, 0))
 
-        # Подвижные границы (T16): «страницы | журнал» по вертикали, «дерево | различия» по горизонтали.
-        settings = getattr(self.ctx, "settings", None)
-        self.split_main = Split(root, "vertical", key="versions.main", settings=settings)
-        self.split_main.grid(row=2, column=0, sticky="nsew")
-        content = ttk.Frame(self.split_main)
+        # Подвижная граница «дерево | различия» (T16) внутри страницы «Изменения».
+        content = ttk.Frame(root)
+        content.grid(row=2, column=0, sticky="nsew")
         content.columnconfigure(0, weight=1)
         content.rowconfigure(0, weight=1)
         self.changes_page = self._build_changes(content)
         self.requests_page = self._build_requests(content)
         self.locks_view = locks_ui.LocksPage(self, content)
         self.locks_page = self.locks_view.frame
-        log = ttk.Frame(self.split_main, padding=(t.pad, t.pad, t.pad, 0))
-        log.columnconfigure(0, weight=1)
-        log.rowconfigure(0, weight=1)
-        self.build_log_card(log, height=3).grid(row=0, column=0, sticky="nsew")
-        self.split_main.add_pane(content, min_px=t.px(240), weight=1)
-        self.split_main.add_pane(log, min_px=t.px(80), weight=0)
 
         self.build_footer(root).grid(row=3, column=0, sticky="ew")
         self.cancel_btn = ttk.Button(self._actions, text="Отмена", style="Ghost.TButton", command=self.cancel)
@@ -396,11 +388,11 @@ class VersionsWindow(WindowBase):
     # =========================== общие службы для окон сервера =========================================
     def open_url(self, url: str) -> None:
         """Открыть страницу сайта в браузере (вход, токен, запрос на слияние); адрес остаётся в журнале."""
-        self.log(f"Открываю в браузере: {url}", tag="muted")
+        self.log(f"Открываю в браузере: {url}", tag="info")
         try:
             self._open_url(url)
         except Exception as e:                       # браузер не открылся: адрес в журнале, его можно скопировать
-            self.log(f"Браузер не открылся ({e}): скопируйте адрес из журнала.", tag="error")
+            self.log(f"Браузер не открылся ({e}). Откройте адрес сами: {url}", tag="error")
 
     def cancelled(self) -> bool:
         return self._cancel.is_set()
@@ -420,7 +412,7 @@ class VersionsWindow(WindowBase):
             try:
                 fn(ctx)
             except Cancelled as e:
-                self.log(str(e), tag="muted")
+                self.log(str(e), tag="info")
             except (VcsError, RemoteError, CredentialError) as e:
                 self.log(str(e), tag="error")
             finally:
@@ -929,18 +921,18 @@ class VersionsWindow(WindowBase):
             self.message_entry.focus_set()
             return
         if not self.status:
-            self.log("Нечего фиксировать: изменений нет.", tag="muted")
+            self.log("Нечего фиксировать: изменений нет.", tag="info")
             return
         busy_files = self.foreign_locks(self.status.paths)
         if busy_files and not messagebox.askyesno(
                 "Файлы в работе у других", foreign_text(busy_files, "зафиксировать их") + "\n\nЗафиксировать всё "
                 "равно?", parent=self.root):
-            self.log("Фиксация отменена: файлы в работе у других людей.", tag="muted")
+            self.log("Фиксация отменена: файлы в работе у других людей.", tag="info")
             return
 
         def work(ctx: ModContext) -> None:
             if not self.refs_ok(ctx, "Всё равно зафиксировать?"):
-                ctx.log("Фиксация отменена: сначала разберитесь со ссылками сборок.", tag="muted")
+                ctx.log("Фиксация отменена: сначала разберитесь со ссылками сборок.", tag="info")
                 return
             kompas = self._kompas_or_none(ctx)
             skipped: list[str] = []
@@ -961,7 +953,7 @@ class VersionsWindow(WindowBase):
 
             commit_id = self._repo().commit(message, summarizer=summarizer if kompas is not None else None)
             if kompas is None:
-                ctx.log("КОМПАС не подключён: фиксация без сводок деталей (различия будут по рецептам).", tag="muted")
+                ctx.log("КОМПАС не подключён: фиксация без сводок деталей (различия будут по рецептам).", tag="warn")
             for line in skipped:
                 ctx.log(f"Сводка не записана: {line}", tag="muted")
             ctx.log(f"Зафиксировано: {commit_id[:7]} {message}", tag="ok")
@@ -1062,7 +1054,7 @@ class VersionsWindow(WindowBase):
         def work(ctx: ModContext) -> None:
             git = ensure_git(lambda text: self.ask(text, "Скачать MinGit?"))
             if git is None:
-                ctx.log("Git не установлен: скачивание отклонено.", tag="muted")
+                ctx.log("Git не установлен: скачивание отклонено.", tag="info")
                 return
             self._git = Path(git)
             ctx.log(f"Git готов: {git}", tag="ok")
@@ -1331,7 +1323,7 @@ class VersionsWindow(WindowBase):
             shown = "\n".join(f"  {p}" for p in e.files[:10]) + ("\n  …" if len(e.files) > 10 else "")
             if not self.ask(f"Есть незафиксированные изменения:\n{shown}\n\nMKGA зафиксирует их автоснимком "
                             f"«до: {label}», чтобы ничего не потерять, и продолжит.", "Зафиксировать и продолжить?"):
-                ctx.log("Ничего не изменено: сначала зафиксируйте изменения.", tag="muted")
+                ctx.log("Ничего не изменено: сначала зафиксируйте изменения.", tag="warn")
                 return None
             commit = sync.repo.snapshot_before(label)
             ctx.log(f"Автоснимок {commit[:7] if commit else '—'}: «до: {label}».", tag="muted")
@@ -1364,13 +1356,13 @@ class VersionsWindow(WindowBase):
         if report:
             warnings.append(report.warning())
         if warnings and not self.ask("\n\n".join(warnings), "Всё равно отправить?"):
-            ctx.log("Отправка отменена.", tag="muted")
+            ctx.log("Отправка отменена.", tag="info")
             return False
         locks = Locks(sync)
         outgoing = locks.outgoing_paths()
         busy_files = locks.foreign(outgoing)
         if busy_files and not self.ask(foreign_text(busy_files, "отправить изменения"), "Всё равно отправить?"):
-            ctx.log("Отправка отменена: файлы в работе у других людей.", tag="muted")
+            ctx.log("Отправка отменена: файлы в работе у других людей.", tag="info")
             return False
         branch = sync.push(on_line=self.progress_line, cancel=self.cancelled)
         ctx.log(f"Отправлено на сервер: ветка {branch}.", tag="ok")
@@ -1395,7 +1387,7 @@ class VersionsWindow(WindowBase):
             sync = Sync(repo)
             if sync.remote_url() is None:
                 if not quiet:
-                    ctx.log("Сервер не подключён.", tag="muted")
+                    ctx.log("Сервер не подключён.", tag="info")
                 return
             sync.fetch(on_line=self.progress_line, cancel=self.cancelled)
             ctx.log(f"Сервер проверен: {sync.state().text()}.", tag="ok")
