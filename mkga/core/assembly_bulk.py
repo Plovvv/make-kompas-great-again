@@ -162,10 +162,11 @@ def mass_report(parts: Iterable[PartInfo]) -> dict:
     return {"total_g": total, "by_material": by_material, "unknown": unknown}
 
 
-def set_material_copy(kompas, session, src: Path, dst: Path, material: str, density: float) -> dict:
+def set_material_copy(kompas, session, src: Path, dst: Path, material: str, density) -> dict:
     """Задать материал детали-КОПИИ `src` и сохранить в `dst`; вернуть масса до и после.
 
     `src` должен быть копией во временной папке: исходный файл пользователя не открывается на запись.
+    `density` это число или функция от открытой детали (своя плотность у каждой: 3D-печать с заполнением).
     """
     from . import params3d
     from .model3d import Part
@@ -173,7 +174,8 @@ def set_material_copy(kompas, session, src: Path, dst: Path, material: str, dens
         part = Part.existing(kompas, doc)
         before = part.mass_g
         old = str(getattr(part.top, "Material", "") or "")
-        if not part.top.SetMaterial(material, float(density)):
+        value = density(part) if callable(density) else density
+        if not part.top.SetMaterial(material, float(value)):
             raise KompasError(f"КОМПАС не принял материал {material!r} для {src.name}")
         with contextlib.suppress(Exception):
             part.top.Update()
@@ -182,7 +184,7 @@ def set_material_copy(kompas, session, src: Path, dst: Path, material: str, dens
     return {"old_material": old, "mass_before_g": before, "mass_after_g": after}
 
 
-def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], material: str, density: float):
+def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], material: str, density):
     """Материал на КОПИЯХ деталей во временной папке `work`: ([(информация, байты, отчёт, штамп файла)], пропущено).
 
     Файлы пользователя не меняются; запись готовых байтов делает вызывающий через сессию отката.
@@ -194,7 +196,7 @@ def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], materi
         store = BackupStore(work / "backups")      # служебное хранилище во временной папке
         session = store.begin("materials", "Предпросмотр материала")
         for number, info in enumerate(chosen):
-            if info.mass_g is not None and info.material == material and \
+            if not callable(density) and info.mass_g is not None and info.material == material and \
                     info.density_g_cm3 is not None and abs(info.density_g_cm3 - density) < 1e-9:
                 skipped.append(f"{info.path.name}: материал уже такой")
                 continue

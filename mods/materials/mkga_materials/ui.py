@@ -15,7 +15,9 @@ from tkinter import filedialog, ttk
 
 from mkga.core import assembly_bulk as bulk
 from mkga.core import materials as M
+from mkga.core import printmass as P
 from mkga.core.api5 import document_path
+from mkga.core.model3d import Part
 from mkga.release_stage import label as stage_label
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
@@ -23,6 +25,8 @@ from mkga.ui.theme import LIGHT, Palette
 from mkga.ui.window import ModWindow
 
 ALL_GROUPS = "Все группы"
+PRINT_FIELDS = (("infill", "Заполнение, %"), ("wall", "Стенки, мм"), ("top_bottom", "Верх и низ, мм"))
+PAIRS = {"density": "group", "hatch": "color"}          # поля в одну строку, чтобы карточка была ниже
 FIELDS = (("name", "Наименование (как в штампе)"), ("density", "Плотность, г/см³"), ("group", "Группа"),
           ("source", "Источник плотности"), ("note", "Заметка"), ("hatch", "Штриховка (номер стиля)"),
           ("color", "Цвет детали #RRGGBB"))
@@ -86,7 +90,9 @@ class MaterialsWindow(ModWindow):
         self.search_var.trace_add("write", lambda *_: self._refresh())
         self.group_var.trace_add("write", lambda *_: self._refresh())
         self.add_action("Поставить открытой детали", self._apply_open, primary=True, icon="play",
-                        params=self._current_material)
+                        params=lambda: (self._current_material(), *self._printing_for_apply()))
+        self.add_action("Масса печати", self._estimate_open,
+                        params=lambda: (self._current_material(), self._print_settings()))
         self.add_action("Предпросмотр для сборки", self._apply_assembly, icon="view",
                         params=lambda: self._assembly_values(False))
         self.add_action("Применить к сборке", self._apply_assembly, icon="save",
@@ -133,45 +139,123 @@ class MaterialsWindow(ModWindow):
         outer = t.card(parent)
         outer.columnconfigure(0, weight=1)
         outer.rowconfigure(0, weight=1)
-        scroll = ScrollFrame(outer, style="CardInner.TFrame")
-        scroll.grid(row=0, column=0, sticky="nsew")
-        card = scroll.inner
-        card.columnconfigure(1, weight=1)
-        ttk.Label(card, text="Материал", style="Card.Heading.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
-        card.columnconfigure(0, weight=1)
+        self.notebook = ttk.Notebook(outer)
+        self.notebook.grid(row=0, column=0, sticky="nsew")
+        tabs = []
+        for text in ("Материал", "3D-печать", "Сборка"):
+            tab = ttk.Frame(self.notebook, padding=t.pad_small, style="CardInner.TFrame")
+            tab.columnconfigure(0, weight=1)
+            tab.rowconfigure(0, weight=1)
+            scroll = ScrollFrame(tab, style="CardInner.TFrame")
+            scroll.grid(row=0, column=0, sticky="nsew")
+            self.notebook.add(tab, text=text)
+            tabs.append((tab, scroll.inner))
+        (material_tab, card), (_t, printing), (_t2, assembly) = tabs
+        card.columnconfigure((0, 1), weight=1, uniform="field")
         self.vars = {key: tk.StringVar() for key, _ in FIELDS}
-        for i, (key, label) in enumerate(FIELDS):
+        row, column = 1, 0
+        for key, label in FIELDS:
+            paired = key in PAIRS or key in PAIRS.values()
+            column = 1 if key in PAIRS.values() else 0
+            span = 1 if paired else 2
+            pad = (t.pad_small if column else 0, 0)
             ttk.Label(card, text=label, style="Card.Small.Muted.TLabel").grid(
-                row=1 + 2 * i, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
+                row=row, column=column, columnspan=span, sticky="w", padx=pad, pady=(t.px(6), 0))
             if key == "group":
-                widget = ttk.Combobox(card, textvariable=self.vars[key], values=list(M.GROUPS))
+                widget = ttk.Combobox(card, textvariable=self.vars[key], values=list(M.GROUPS), width=14)
             else:
-                widget = ttk.Entry(card, textvariable=self.vars[key], style="Card.TEntry")
-            widget.grid(row=2 + 2 * i, column=0, columnspan=2, sticky="ew")
-        row = 2 * len(FIELDS) + 1
-        buttons = ttk.Frame(outer, style="CardInner.TFrame", padding=0)       # вне прокрутки: всегда на виду
+                widget = ttk.Entry(card, textvariable=self.vars[key], style="Card.TEntry", width=14)
+            widget.grid(row=row + 1, column=column, columnspan=span, sticky="ew", padx=pad)
+            if key not in PAIRS:
+                row += 2
+        buttons = ttk.Frame(material_tab, style="CardInner.TFrame", padding=0)  # вне прокрутки: всегда на виду
         buttons.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
         for i, (text, fn) in enumerate((("Новый", self._new), ("Сохранить", self._save), ("★", self._star),
                                          ("Удалить", self._delete))):
             buttons.columnconfigure(i, weight=1, uniform="form")
             ttk.Button(buttons, text=text, style="Card.TButton", command=fn).grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else t.pad_small, 0))
-        ttk.Separator(card).grid(row=row + 1, column=0, columnspan=2, sticky="ew", pady=t.pad_small)
+        self._build_print(printing)
+        self._build_assembly(assembly)
+        return outer
+
+    def _build_assembly(self, card) -> None:
+        t = self.theme
+        card.columnconfigure(0, weight=1)
+        ttk.Label(card, text="Материал из формы получат детали сборки. Сначала «Предпросмотр для сборки», потом "
+                  "«Применить к сборке».", style="Card.Small.Muted.TLabel", wraplength=t.px(420),
+                  justify="left").grid(row=0, column=0, sticky="w", pady=(0, t.pad_small))
         ttk.Label(card, text="Сборка .a3d (пусто: активная)", style="Card.Small.Muted.TLabel").grid(
-            row=row + 2, column=0, columnspan=2, sticky="w")
+            row=1, column=0, sticky="w")
         self.asm_var = tk.StringVar()
         self.filter_var = tk.StringVar()
         entry = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        entry.grid(row=row + 3, column=0, columnspan=2, sticky="ew")
+        entry.grid(row=2, column=0, sticky="ew")
         entry.columnconfigure(0, weight=1)
         ttk.Entry(entry, textvariable=self.asm_var, style="Card.TEntry").grid(row=0, column=0, sticky="ew")
         ttk.Button(entry, text="Файл…", style="Card.TButton", command=self._choose_assembly).grid(
             row=0, column=1, padx=(t.pad_small, 0))
         ttk.Label(card, text="Только детали по имени (регулярное выражение)", style="Card.Small.Muted.TLabel").grid(
-            row=row + 4, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
-        ttk.Entry(card, textvariable=self.filter_var, style="Card.TEntry").grid(
-            row=row + 5, column=0, columnspan=2, sticky="ew")
-        return outer
+            row=3, column=0, sticky="w", pady=(t.px(6), 0))
+        ttk.Entry(card, textvariable=self.filter_var, style="Card.TEntry").grid(row=4, column=0, sticky="ew")
+
+
+    def _build_print(self, card) -> None:
+        """Вкладка «3D-печать»: настройки оценки массы."""
+        t = self.theme
+        defaults = P.PrintSettings()
+        settings = getattr(self.ctx, "settings", None)
+        saved = (lambda key, value: settings.get(f"print.{key}", value)) if settings else (lambda _k, value: value)
+        self.print_vars = {key: tk.StringVar(value=f"{float(saved(key, getattr(defaults, key))):g}".replace(".", ","))
+                           for key, _ in PRINT_FIELDS}
+        self.axis_var = tk.StringVar(value=saved("axis", defaults.axis))
+        self.use_print_var = tk.BooleanVar(value=bool(saved("use", False)))
+
+        card.columnconfigure((0, 1), weight=1, uniform="print")
+        labels = (*PRINT_FIELDS, ("axis", "Ось детали вверх"))
+        for i, (key, label) in enumerate(labels):
+            row, column = 2 * (i // 2), i % 2
+            pad = (t.pad_small if column else 0, 0)
+            ttk.Label(card, text=label, style="Card.Small.Muted.TLabel").grid(
+                row=row, column=column, sticky="w", padx=pad, pady=(t.px(6) if row else 0, 0))
+            if key == "axis":
+                widget = ttk.Combobox(card, textvariable=self.axis_var, values=list(P.AXES), state="readonly",
+                                      width=14)
+            else:
+                widget = ttk.Entry(card, textvariable=self.print_vars[key], style="Card.TEntry", width=14)
+            widget.grid(row=row + 1, column=column, sticky="ew", padx=pad)
+        ttk.Checkbutton(card, text="Писать в деталь плотность с учётом заполнения", variable=self.use_print_var,
+                        style="Card.TCheckbutton").grid(row=4, column=0, columnspan=2, sticky="w",
+                                                        pady=(t.pad_small, 0))
+        ttk.Label(card, text="Тогда КОМПАС покажет массу напечатанной детали в свойствах, штампе и спецификации. "
+                  "Кнопка «Масса печати» только считает и ничего не меняет. Это оценка: точную массу покажет "
+                  "слайсер, поддержки и кайма не учтены.", style="Card.Small.Muted.TLabel", wraplength=t.px(420),
+                  justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
+
+    def _print_settings(self) -> P.PrintSettings | None:
+        """Настройки печати из полей (главный поток); None и строка в журнале, если введена ерунда."""
+        try:
+            values = {key: M.parse_number(var.get()) for key, var in self.print_vars.items()}
+            result = P.PrintSettings(axis=self.axis_var.get(), **values).validate()
+        except (M.MaterialError, P.PrintError):
+            self.log("Настройки печати: заполнение 0-100 %, толщины в мм числом (например 0,8).", tag="error")
+            return None
+        settings = getattr(self.ctx, "settings", None)
+        if settings:
+            for key in (*values, "axis"):
+                settings.set(f"print.{key}", getattr(result, key))
+            settings.set("print.use", bool(self.use_print_var.get()))
+        return result
+
+    def _printing_for_apply(self):
+        """(настройки или None, можно ли продолжать)."""
+        if not self.use_print_var.get():
+            settings = getattr(self.ctx, "settings", None)
+            if settings:
+                settings.set("print.use", False)
+            return None, True
+        result = self._print_settings()
+        return result, result is not None
 
     # --- список и форма ---------------------------------------------------------------------------
     def _refresh(self) -> None:
@@ -295,11 +379,13 @@ class MaterialsWindow(ModWindow):
 
     # --- применение (рабочий поток) ---------------------------------------------------------------
     def _assembly_values(self, write: bool):
-        return (self._current_material(), self.asm_var.get().strip(), self.filter_var.get().strip(), write)
+        printing, ok = self._printing_for_apply()
+        material = self._current_material() if ok else None
+        return (material, printing, self.asm_var.get().strip(), self.filter_var.get().strip(), write)
 
-    def _apply_open(self, ctx, material) -> None:
-        if material is None:
-            ctx.log("Выберите или заполните материал.", tag="error")
+    def _estimate_open(self, ctx, values) -> None:
+        material, printing = values
+        if material is None or printing is None:
             return
         try:
             kompas = ctx.kompas()
@@ -307,7 +393,31 @@ class MaterialsWindow(ModWindow):
             if doc is None or not str(document_path(doc) or "").lower().endswith(".m3d"):
                 ctx.log("Откройте деталь в КОМПАС: активный документ не деталь.", tag="error")
                 return
-            report = M.apply_to_open_part(kompas, doc, material)
+            result = P.estimate_part(Part.existing(kompas, doc), material.density, printing)
+            ctx.log(f"«{material.name}», заполнение {printing.infill:g} %: {result.text()}. Это оценка, "
+                    "точную массу покажет слайсер. В детали ничего не изменено.", tag="ok")
+        except Exception as exc:  # noqa: BLE001 - понятная ошибка в журнале
+            ctx.log(f"Не удалось оценить массу: {exc}", tag="error")
+
+    def _apply_open(self, ctx, values) -> None:
+        material, printing, ok = values
+        if material is None:
+            ctx.log("Выберите или заполните материал.", tag="error")
+            return
+        if not ok:
+            return
+        try:
+            kompas = ctx.kompas()
+            doc = active_document(kompas)
+            if doc is None or not str(document_path(doc) or "").lower().endswith(".m3d"):
+                ctx.log("Откройте деталь в КОМПАС: активный документ не деталь.", tag="error")
+                return
+            report = M.apply_to_open_part(kompas, doc, material, printing)
+            estimate = report["estimate"]
+            if estimate:
+                ctx.log(f"Заполнение {printing.infill:g} %: {estimate.text()}. В деталь записана эффективная плотность "
+                        f"{estimate.effective_density:.3f} г/см³ (у самого пластика {material.density:g}). После "
+                        "изменения формы детали поставьте материал ещё раз.", tag="ok")
             ctx.log(f"«{material.name}» ({material.density:g} г/см³) поставлен открытой детали: было "
                     f"«{report['old_material'] or '—'}», масса {_g(report['mass_before_g'])} → "
                     f"{_g(report['mass_after_g'])}. Изменено в памяти КОМПАС: сохраните деталь сами, "
@@ -316,7 +426,7 @@ class MaterialsWindow(ModWindow):
             ctx.log(f"Не удалось поставить материал: {exc}", tag="error")
 
     def _apply_assembly(self, ctx, values) -> None:
-        material, path, name_filter, write = values
+        material, printing, path, name_filter, write = values
         if material is None:
             ctx.log("Выберите или заполните материал.", tag="error")
             return
@@ -332,7 +442,9 @@ class MaterialsWindow(ModWindow):
             if not chosen:
                 ctx.log("Под фильтр не подошла ни одна деталь.", tag="error")
                 return
-            done, skipped = bulk.build_material_copies(kompas, work, chosen, material.name, material.density)
+            density = material.density if printing is None else (
+                lambda part: P.estimate_part(part, material.density, printing).effective_density)
+            done, skipped = bulk.build_material_copies(kompas, work, chosen, material.name, density)
             for info, _data, report, _stamp in done:
                 ctx.log(f"«{info.name}» × {info.quantity}: {report['old_material'] or '—'} → {material.name}, "
                         f"масса {_g(report['mass_before_g'])} → {_g(report['mass_after_g'])}", tag="muted")

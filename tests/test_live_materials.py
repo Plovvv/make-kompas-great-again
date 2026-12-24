@@ -77,6 +77,20 @@ class LiveMaterialsTests(unittest.TestCase):
             self.assertAlmostEqual(report["mass_after_g"] / expected, 1.0, delta=2e-3)
             self.assertAlmostEqual(part.density, petg.density, places=3)
 
+    def test_print_estimate_on_cube(self):
+        """Куб 20 мм: площади граней и оценка 3D-печати (НЕ ЗАПУСКАЛАСЬ, 24.12.2026)."""
+        from mkga.core import printmass
+        from mkga.core.model3d import Part
+        with Part.new(self.k) as part:
+            with part.sketch("XOY") as sk:
+                sk.rectangle(0, 0, 20, 20)
+            part.extrude(sk, 20)
+            horizontal, other = printmass.split_areas(part, "Z")
+            self.assertAlmostEqual(horizontal, 800, places=2)
+            self.assertAlmostEqual(other, 1600, places=2)
+            result = printmass.estimate_part(part, 1.25, printmass.PrintSettings())
+            self.assertAlmostEqual(result.printed_g, 3.54, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

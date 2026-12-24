@@ -6,8 +6,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from mkga.core import assembly, assembly_bulk, materials as M
+from mkga.core import assembly, assembly_bulk, materials as M, printmass
 from mkga.core.fake import make_fake_kompas
 from mkga.core.safe_io import BackupStore
 from tests.test_assembly import small_recipe
@@ -96,6 +97,72 @@ class DnsTests(unittest.TestCase):
         self.assertEqual(M.dns_names(self.SAMPLE), {"сталь", "алюминий"})
 
 
+class PrintMassTests(unittest.TestCase):
+    def test_estimate(self):
+        settings = printmass.PrintSettings(infill=15, wall=0.8, top_bottom=0.8)
+        # куб 20 мм: оболочка 2400 мм² × 0,8 = 1920, внутри 6080 × 15 % = 912
+        e = printmass.estimate(8000, 800, 1600, 1.25, settings)
+        self.assertAlmostEqual(e.material_mm3, 1920 + 912)
+        self.assertAlmostEqual(e.solid_g, 10.0)
+        self.assertAlmostEqual(e.printed_g, 3.54)
+        self.assertAlmostEqual(e.effective_density, 1.25 * 2832 / 8000)
+        # тонкая деталь: оболочка не больше объёма
+        self.assertAlmostEqual(printmass.estimate(100, 1000, 0, 1.25, settings).printed_g, 0.125)
+        full = printmass.estimate(8000, 800, 1600, 1.25, printmass.PrintSettings(infill=100))
+        self.assertAlmostEqual(full.printed_g, full.solid_g)
+        for bad in (printmass.PrintSettings(infill=101), printmass.PrintSettings(wall=-1),
+                    printmass.PrintSettings(axis="W")):
+            with self.assertRaises(printmass.PrintError):
+                printmass.estimate(8000, 800, 1600, 1.25, bad)
+        with self.assertRaises(printmass.PrintError):
+            printmass.estimate(8000, 0, 0, 1.25, settings)
+
+    def test_split_areas_by_axis_and_open_part(self):
+        from mkga.core.fake import FakePlanarFace
+        from mkga.core.model3d import Part
+
+        class Face(FakePlanarFace):
+            def __init__(self, normal, area):
+                super().__init__((0.0, 0.0, 0.0), normal)
+                self.area = area
+
+            def GetArea(self, *args):
+                return self.area
+
+        kompas = make_fake_kompas((25, 0, 5, 0))
+        with Part.new(kompas) as part:
+            part.top.fake_volume_mm3 = 8000.0
+            faces = [Face((0, 0, 1), 400), Face((0, 0, -1), 400), Face((1, 0, 0), 1600)]
+            part.faces = lambda: faces
+            self.assertEqual(printmass.split_areas(part, "Z"), (800, 1600))
+            self.assertEqual(printmass.split_areas(part, "X"), (1600, 800))
+            with mock.patch.object(Part, "faces", lambda self: faces):
+                report = M.apply_to_open_part(kompas, part.doc, M.Material("PETG", 1.25),
+                                              printmass.PrintSettings())
+            self.assertAlmostEqual(report["mass_after_g"], 3.54)
+            self.assertEqual(part.top.Material, "PETG")
+
+    def test_assembly_density_per_part(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            kompas = make_fake_kompas((25, 0, 5, 0))
+            folder = tmp / "p"
+            folder.mkdir()
+            store = BackupStore(tmp / "backups", trash=lambda p: p.unlink())
+            with store.begin("test", "сборка") as session:
+                result = assembly.build(small_recipe(), kompas, folder, session, "Сборка")
+            chosen = list(assembly_bulk.walk(kompas, result.path).parts.values())
+            seen = []
+
+            def density(part):
+                seen.append(part)
+                return 0.5
+
+            done, _skipped = assembly_bulk.build_material_copies(kompas, tmp / "work", chosen, "PETG", density)
+            self.assertEqual(len(seen), len(done))
+            self.assertEqual(len(done), len(chosen))
+
+
 class ApplyTests(unittest.TestCase):
     def test_open_part_and_assembly(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -166,3 +233,35 @@ class WindowTests(unittest.TestCase):
         w.vars["density"].set("abc")
         w._save()                                          # ошибка в журнал, библиотека цела
         self.assertEqual(w.library.get("мой пластик").density, 1.15)
+
+    def test_print_estimate_and_apply(self):
+        from mkga.core.fake import FakePlanarFace
+        from mkga.core.model3d import Part
+
+        class Face(FakePlanarFace):
+            def GetArea(self, *args):
+                return 400.0
+
+        faces = [Face((0, 0, 0), n) for n in ((0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))]
+        kompas = make_fake_kompas((25, 0, 5, 0))
+        part = Part.new(kompas)
+        part.top.fake_volume_mm3 = 8000.0
+        w = self.win
+        lines = []
+        w.ctx.log = lambda text, **_kw: lines.append(text)
+        w.ctx.kompas = lambda: kompas
+        material = M.Material("PETG", 1.25)
+        path = "mkga_materials.ui.document_path"
+        active = mock.patch("mkga_materials.ui.active_document", return_value=part.doc)
+        active.start()
+        self.addCleanup(active.stop)
+        with mock.patch(path, return_value="деталь.m3d"), mock.patch.object(Part, "faces", lambda _s: faces):
+            w._estimate_open(w.ctx, (material, w._print_settings()))
+            self.assertIn("3,54", lines[-1])
+            self.assertFalse(part.top.Material == "PETG")
+            w.use_print_var.set(True)
+            w._apply_open(w.ctx, (material, *w._printing_for_apply()))
+        self.assertAlmostEqual(float(part.top.Density), 1.25 * 2832 / 8000)
+        w.print_vars["infill"].set("abc")
+        self.assertEqual(w._printing_for_apply(), (None, False))
+
