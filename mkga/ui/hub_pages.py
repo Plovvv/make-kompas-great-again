@@ -449,17 +449,29 @@ class CatalogPageMixin:
         """Удалить установленный мод: план, вопрос, удаление."""
         if row is None or not row.is_installed or self._busy:
             return
+        note = self._uninstall_note(row.id)     # читается здесь, в главном потоке
 
         def work(ctx: ModContext) -> None:
             plan = plan_uninstall(row.id, self.mods_dir)
             if not self.ask(f"Удалить мод «{row.name}»?\n\n{plan_text(plan)}\n\nНастройки мода сохранятся, "
-                            "его можно будет установить снова.", question="Удалить?"):
+                            f"его можно будет установить снова.{note}", question="Удалить?"):
                 ctx.log(f"Удаление «{row.name}» отменено: ничего не изменено.", tag="muted")
+                return
+            if not self._release_mod(row.id):
+                ctx.log(f"Вкладка мода «{row.name}» не закрылась, удаление отменено: ничего не изменено.", tag="error")
                 return
             removed = self._remover(row.id, self.mods_dir)
             ctx.log(f"Удалено: {row.name}" if removed else f"Мод {row.name} не найден", tag="ok" if removed else "muted")
 
         self.run_in_background(self._friendly(work), "Удаление")
+
+    def _uninstall_note(self, mod_id: str) -> str:
+        """Добавка к вопросу об удалении (в браузере: что открытая вкладка мода закроется)."""
+        return ""
+
+    def _release_mod(self, mod_id: str) -> bool:
+        """Отпустить мод перед удалением (рабочий поток). False: удалять нельзя. В хабе без вкладок всегда True."""
+        return True
 
     def _run_selected(self) -> None:
         row = self._current_row()

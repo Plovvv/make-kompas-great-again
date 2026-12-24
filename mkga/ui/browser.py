@@ -20,6 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
+import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -612,6 +613,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self.register("update_prepared", self._on_update_prepared)
         self.register("mod_exit", self._on_mod_exit)
         self.register("history_checked", self._on_history_checked)
+        self.register("close_mod_tabs", self._on_close_mod_tabs)
         self._build_browser()
         self.sync_tabs()
         if self.main:
@@ -1363,6 +1365,34 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
     def _launch_row_mod(self, row) -> None:
         """Кнопка «Запустить» в каталоге браузера: открыть вкладку (или отдельный процесс)."""
         self.open_mod(row.id, row.name)
+
+    # --- удаление мода с открытой вкладкой --------------------------------------------------
+    def _mod_tabs(self, mod_id: str) -> list[tuple["BrowserWindow", str]]:
+        """Вкладки мода во всех окнах хаба, включая оторванные."""
+        found = []
+        for window in list(self.app.windows.values()):
+            try:
+                tabs = window.model_window.tabs
+            except KeyError:
+                continue
+            found += [(window, tab.id) for tab in tabs if tab.kind == MOD and tab.target == mod_id]
+        return found
+
+    def _uninstall_note(self, mod_id: str) -> str:
+        return "\n\nОткрытая вкладка этого мода закроется." if self._mod_tabs(mod_id) else ""
+
+    def _release_mod(self, mod_id: str) -> bool:
+        # вкладки закрывает только главный поток: сообщение в очередь и ожидание ответа
+        event, box = threading.Event(), {}
+        self.post("close_mod_tabs", mod_id, event, box)
+        event.wait()
+        return bool(box.get("closed"))
+
+    def _on_close_mod_tabs(self, mod_id: str, event: threading.Event, box: dict) -> None:
+        try:
+            box["closed"] = all([window.close_tab(tab_id) for window, tab_id in self._mod_tabs(mod_id)])
+        finally:
+            event.set()         # рабочий поток не должен зависнуть
 
     def on_busy_changed(self, busy: bool) -> None:
         super().on_busy_changed(busy)
