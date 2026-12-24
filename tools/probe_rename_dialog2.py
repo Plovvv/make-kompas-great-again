@@ -121,6 +121,15 @@ def _main() -> int:
             try:
                 print("документов в КОМПАС:", [str(document_path(k.app7.Documents.Item(i)))
                                               for i in range(k.app7.Documents.Count)])
+                # если КОМПАС открыл сборку без окна: на что указывают ссылки и сколько весит
+                for i in range(k.app7.Documents.Count):
+                    d = k.app7.Documents.Item(i)
+                    if document_path(d) and str(document_path(d)).lower() == str(asm).lower():
+                        t = d.TopPart
+                        print("сборка открыта без окна: ссылки",
+                              [(str(t.Parts.Part(j).FileName), bool(Path(str(t.Parts.Part(j).FileName)).exists()))
+                               for j in range(t.Parts.Count)], "масса", t.Mass)
+                        d.Close(0)
             except Exception as e:  # noqa: BLE001
                 print("список документов не получен:", repr(e))
             if doc is None:
