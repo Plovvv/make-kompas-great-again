@@ -1539,7 +1539,20 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         return True
 
     def open_mod_tab(self, mod_id: str, title: str | None = None) -> Tab | None:
-        """Открыть вкладкой, не глядя на запомненный выбор (окно не запустилось или упало)."""
+        """Открыть вкладкой, не глядя на запомненный выбор (окно не запустилось или упало).
+
+        Мод, умеющий жить своим окном, открыт всегда в одном месте: готовая вкладка не дублируется.
+        """
+        if self.app.has_window(mod_id):
+            for other in self.app.model.windows:
+                for tab in other.tabs:
+                    if tab.kind == MOD and tab.target == mod_id:
+                        window = self.app._ensure_window(other.id)
+                        self.app.model.activate(tab.id)
+                        window.ensure_mounted(tab)
+                        if window is not self:
+                            self.app.raise_window(window)
+                        return tab
         tab = self.app.model.open_mod(mod_id, title or self.app.mod_title(mod_id), self.window_id)
         self.app._sync_all()
         if self.model_tab(tab.id) is None:
