@@ -872,6 +872,12 @@ class HomePage(ttk.Frame):
         self._animations = []
         super().destroy()
 
+    def _picture(self, mod_id: str, name: str) -> bytes:
+        """Картинка мода; при крупном масштабе экрана (от 150 %) берётся вариант `имя@2x`, если он есть."""
+        stem, dot, suffix = name.rpartition(".")
+        large = self.on_media(mod_id, f"{stem}@2x{dot}{suffix}") if self.theme.px(100) >= 150 else b""
+        return large or self.on_media(mod_id, name)
+
     def _draw_detail(self) -> None:
         card = self._cards[self.selected]  # type: ignore[index]
         if card == self._detail_drawn:
@@ -904,7 +910,7 @@ class HomePage(ttk.Frame):
         about, readme = self.on_readme(mod_id)
         pictures, intro, sections = home_model.split_about(about)
         parts: list = [(card.short, "lead") if card.short else card.description]
-        shown = [("image", caption, data) for caption, name in pictures if (data := self.on_media(mod_id, name))]
+        shown = [("image", caption, data) for caption, name in pictures if (data := self._picture(mod_id, name))]
         parts += shown[:1]                      # первая картинка видна сразу, остальные в первом разделе под шагами
         parts.append(intro)
         for index, (title, body) in enumerate(sections):

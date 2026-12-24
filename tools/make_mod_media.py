@@ -17,6 +17,7 @@ WINDOWS = {"components": "components", "agent": "agent", "bom": "bom", "export":
            "materials": "materials-window", "visibility": "visibility", "versions": "versions",
            "automations": "automations"}
 VIEWPORT = (620, 245, 1800, 965)      # область модели в кадре 1920x1080
+VIEWPORT_SIZE = (VIEWPORT[2] - VIEWPORT[0], VIEWPORT[3] - VIEWPORT[1])
 PARTS = (("05-catalog-din912", 28), ("06-catalog-series", 41), ("06-catalog-series", 57),
          ("06-catalog-series", 80), ("06-catalog-series", 98), ("06-catalog-series", 121))
 
@@ -37,18 +38,23 @@ def frame(video: Path, second: float, box=VIEWPORT) -> Image.Image:
 def main() -> None:
     for mod, shot in WINDOWS.items():
         image = Image.open(ROOT / "docs" / "images" / f"{shot}-light.png").convert("RGB")
-        image.thumbnail((960, 620), Image.Resampling.LANCZOS)
-        save(image, mod, "window.png")
+        small = image.copy()
+        small.thumbnail((960, 620), Image.Resampling.LANCZOS)
+        save(small, mod, "window.png")
+        image.thumbnail((1600, 1040), Image.Resampling.LANCZOS)     # для масштаба экрана от 150 %
+        save(image, mod, "window@2x.png")
     if len(sys.argv) < 2:
         return
     videos = Path(sys.argv[1])
-    frames = [frame(videos / f"{name}.mp4", at).resize((720, 439), Image.Resampling.LANCZOS) for name, at in PARTS]
-    frames = [f.quantize(128, dither=Image.Dither.NONE) for f in frames]
-    path = ROOT / "mods" / "components" / "media" / "kompas.gif"
-    frames[0].save(path, save_all=True, append_images=frames[1:], duration=1500, loop=0)
-    print(path.relative_to(ROOT), path.stat().st_size // 1024, "KB")
+    parts = [frame(videos / f"{name}.mp4", at) for name, at in PARTS]
+    for name, size, colors in (("kompas.gif", (720, 439), 128), ("kompas@2x.gif", VIEWPORT_SIZE, 128)):
+        frames = [f.resize(size, Image.Resampling.LANCZOS).quantize(colors, dither=Image.Dither.NONE) for f in parts]
+        path = ROOT / "mods" / "components" / "media" / name
+        frames[0].save(path, save_all=True, append_images=frames[1:], duration=1500, loop=0)
+        print(path.relative_to(ROOT), size, path.stat().st_size // 1024, "KB")
     agent = frame(videos / "04-agent-edit.mp4", 557, (590, 220, 1810, 1070))
     save(agent.resize((760, 530), Image.Resampling.LANCZOS), "agent", "kompas.png")
+    save(agent, "agent", "kompas@2x.png")
 
 
 if __name__ == "__main__":
