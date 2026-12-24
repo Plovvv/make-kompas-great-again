@@ -67,7 +67,7 @@ def walk(kompas, path: str | Path, *, max_depth: int = MAX_DEPTH, read_props: bo
             result.errors.append(f"Слишком глубокая вложенность у {asm.name}: глубже {max_depth}")
             return
         try:
-            summary = summaries.get(_key(asm)) or assembly.summarize_assembly(kompas, asm)
+            summary = summaries.get(_key(asm)) or assembly.summarize_assembly(kompas, asm, use_open=True)
         except (KompasError, OSError) as e:
             result.errors.append(f"Не прочитана сборка {asm.name}: {e}")
             return

@@ -163,7 +163,8 @@ class LiveMaterialsTests(unittest.TestCase):
             target = read_target(self.k)
             self.assertEqual(target.kind, "assembly", target)
             found = bulk.walk(self.k, target.path)
-            chosen = list(found.parts.values())
+            chosen = bulk.select(found.parts.values())
+            self.assertTrue(chosen, (found.errors, [i.error for i in found.parts.values()]))
             done, skipped = bulk.build_material_copies(self.k, self.tmp / "work", chosen, "PETG", 1.27)
             self.assertEqual(len(done), len(chosen), skipped)
             with self.store.begin("live", "материал при открытой сборке") as session:

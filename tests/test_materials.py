@@ -164,6 +164,22 @@ class PrintMassTests(unittest.TestCase):
 
 
 class ApplyTests(unittest.TestCase):
+    def test_walk_reads_open_assembly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            kompas = make_fake_kompas((25, 0, 5, 0))
+            folder = tmp / "p"
+            folder.mkdir()
+            store = BackupStore(tmp / "backups", trash=lambda p: p.unlink())
+            with store.begin("test", "сборка") as session:
+                result = assembly.build(small_recipe(), kompas, folder, session, "Сборка")
+            closed = assembly_bulk.walk(kompas, result.path)
+            kompas.open_document(result.path)
+            opened = assembly_bulk.walk(kompas, result.path)
+            self.assertEqual(opened.errors, [])
+            self.assertTrue(opened.parts)
+            self.assertEqual(sorted(opened.parts), sorted(closed.parts))
+
     def test_open_part_and_assembly(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

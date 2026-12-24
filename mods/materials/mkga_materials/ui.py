@@ -34,7 +34,7 @@ from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette
 from mkga.ui.window import ModWindow
 
-ALL_GROUPS = "Все группы"
+ALL_GROUPS = "Все разделы"
 PRINT_FIELDS = (("infill", "Заполнение, %"), ("wall", "Толщина стенок, мм"), ("top_bottom", "Крышки и дно, мм"))
 SEED_VERSION = 2            # растёт, когда в готовый список добавлены материалы: они один раз дописываются людям
 
@@ -491,7 +491,12 @@ class MaterialsWindow(ModWindow):
             found = bulk.walk(kompas, path)
             chosen = bulk.select(found.parts.values(), name=re.escape(part_of_name) if part_of_name else None)
             if not chosen:
-                self._fail(ctx, "Нет деталей с таким названием." if part_of_name else "В сборке не нашлось деталей.")
+                unread = found.errors + [f"{i.path.name}: {i.error}" for i in found.parts.values() if i.error]
+                if unread:
+                    self._fail(ctx, "Не получилось прочитать детали сборки: " + "; ".join(unread[:3]))
+                else:
+                    self._fail(ctx, "Нет деталей с таким названием." if part_of_name else
+                               "В сборке не нашлось деталей.")
                 return
             density = material.density if printing is None else (
                 lambda part: P.estimate_part(part, material.density, printing).effective_density)
