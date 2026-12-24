@@ -1748,6 +1748,14 @@ class FakeAssembly7:
 
 
 # --- приложение и API5 --------------------------------------------------------------------------------
+class _FakeConverter:
+    def Convert(self, source: str, target: str, command: int, show_param: bool) -> bool:
+        if not Path(source).is_file():
+            return False
+        Path(target).write_bytes(b"%PDF-1.4\n%fake\n%%EOF\n")
+        return True
+
+
 class FakeApp7:
     """IApplication: только то, что подтверждено на реальном КОМПАСе v24."""
 
@@ -1777,6 +1785,10 @@ class FakeApp7:
 
     def GetSystemVersion(self):
         return (True, *self._version)
+
+    def Converter(self, library: str) -> "_FakeConverter":
+        """`IApplication.Converter(путь_к_dll)`: у фейка есть только заглушка PDF (M05)."""
+        return _FakeConverter()
 
     def _iface_(self, iface: str, kind: str, member: str, args: tuple):
         if (iface, member) == ("IPropertyMng", "GetProperties"):

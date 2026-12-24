@@ -472,6 +472,17 @@ _STUB_PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x
              b"\x00\x00\x00\x00IEND\xaeB`\x82")
 _STUB_JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00\xff\xd9"
 _STUBS = {PNG: _STUB_PNG, JPG: _STUB_JPG}
+_STUB_STEP = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
+_STUB_STL = b"\0" * 80 + (1).to_bytes(4, "little") + b"\0" * 50
+
+
+class _FakeAdditionParams:
+    """Параметры записи в дополнительный формат (STEP, STL) для фейка."""
+
+    format, formatBinary = 0, False
+
+    def Init(self) -> bool:
+        return True
 
 
 class FakeApi5:
@@ -495,18 +506,32 @@ class FakeApi5:
         self.rendered: list[Path] = []   # куда сохранили картинку
         self.params: list[dict] = []     # с какими параметрами сохраняли
         self.closed = 0                  # сколько раз документ закрыли
+        self.system_path = ""            # ksSystemPath: папка с Pdf2d.dll (M05); тест подставляет свою
+        self.exported: list[dict] = []   # SaveAsToAdditionFormat: путь и параметры (M05)
 
     def _iface_(self, iface: str, kind: str, member: str, args: tuple):
         if (iface, member) == ("KompasObject", "Document3D"):
             return self
         if (iface, member) == ("KompasObject", "ActiveDocument3D"):     # снимок текущего вида (A37)
             return self
+        if (iface, member) == ("KompasObject", "ksSystemPath"):
+            return self.system_path
         if iface != "ksDocument3D":
             raise NotImplementedError(f"фейк API5: {iface}.{member}")
         if member == "Open":
             path = str(args[0])
             self.opened.append(path)
             return bool(self.open_result)
+        if member == "AdditionFormatParam":
+            return _FakeAdditionParams()
+        if member == "SaveAsToAdditionFormat":
+            if not self.save_result:
+                return False
+            target = Path(str(args[0]))
+            code = int(args[1].format)
+            self.exported.append({"path": str(target), "format": code, "binary": bool(args[1].formatBinary)})
+            target.write_bytes(_STUB_STL if target.suffix.lower() == ".stl" else _STUB_STEP)
+            return True
         if member == "RasterFormatParam":
             return _FakeRasterParams()
         if member == "SaveAsToRasterFormat":
