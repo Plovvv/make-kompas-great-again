@@ -64,6 +64,8 @@ _PAGES = (("catalog", "Каталог", None), ("installed", "Установле
 
 
 class HubWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
+    show_result_bar = False
+
     def __init__(
         self,
         *,

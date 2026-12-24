@@ -121,16 +121,15 @@ class BomWindow(ModWindow):
         settings = getattr(self.ctx, "settings", None)
 
         # Сверху полоса сборки (поле, «Активный документ», «Файл…», «Собрать ведомость»), под ней на всю
-        # ширину вкладки с таблицами и журнал с подвижной границей между ними
+        # ширину вкладки с таблицами
         source = t.card(body)
         source.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
         self.params = source
         body.rowconfigure(0, weight=0)
         body.rowconfigure(1, weight=1)
 
-        self.right_split = Split(body, "vertical", key="bom.right", settings=settings)
-        self.right_split.grid(row=1, column=0, sticky="nsew")
-        changes_card = t.card(self.right_split)
+        changes_card = t.card(body)
+        changes_card.grid(row=1, column=0, sticky="nsew")
         changes_card.columnconfigure(0, weight=1)
         changes_card.rowconfigure(1, weight=1)
         top = ttk.Frame(changes_card, style="CardInner.TFrame", padding=0)
@@ -154,9 +153,6 @@ class BomWindow(ModWindow):
         sb = ttk.Scrollbar(changes_card, orient="vertical", command=self.changes_tree.yview)
         sb.grid(row=1, column=1, sticky="ns")
         self.changes_tree.configure(yscrollcommand=sb.set)
-        self.right_split.add_pane(changes_card, min_px=t.px(260), weight=4)
-
-        self.right_split.add_pane(self.build_log_card(self.right_split), min_px=t.px(90), weight=1)
 
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
 
@@ -208,7 +204,7 @@ class BomWindow(ModWindow):
 
     def _use_active(self) -> None:
         self.assembly_var.set("")
-        self.log("При сборе будет взята активная сборка КОМПАС.", tag="muted")
+        self.log("При сборе будет взята активная сборка КОМПАС.", tag="info")
 
     def _choose_assembly(self) -> None:
         path = filedialog.askopenfilename(
@@ -579,7 +575,7 @@ class BomWindow(ModWindow):
             return
         kind, path, bom, plans = values
         if not path:
-            ctx.log("Сохранение отменено.", tag="muted")
+            ctx.log("Сохранение отменено: файл не записан.", tag="info")
             return
         try:
             if kind == "csv":
@@ -593,7 +589,7 @@ class BomWindow(ModWindow):
             self.set_changes(preview.changes)
             plan = "\n".join(f"{change.kind}: {change.path}" for change in preview.changes)
             if not self.ask(f"Будет записан файл:\n{plan}", "Сохранить?"):
-                ctx.log("Сохранение отменено.", tag="muted")
+                ctx.log("Сохранение отменено: файл не записан.", tag="info")
                 return
             with ctx.session(title) as session:
                 export.save(session, path, data)

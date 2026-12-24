@@ -305,7 +305,7 @@ class ExportWindow(ModWindow):
         if not self.folder_var.get().strip():
             self.folder_var.set(str(listing.top.parent / "Экспорт"))
         for text in listing.warnings:
-            self.log(text)
+            self.log(text, tag="warn")
         parts = sum(1 for i in listing.items if i.kind == "part")
         self.log(f"{listing.top.name}: деталей {parts}, сборок {len(listing.items) - parts}.", tag="ok")
         self.notebook.select(0)
@@ -340,9 +340,9 @@ class ExportWindow(ModWindow):
         renamed = sum(j.renamed for j in jobs)
         self._changes_hint.configure(text=f"Файлов: {len(jobs) - skipped}")
         if renamed:
-            self.log(f"Одинаковых имён: {renamed}, к ним добавлен номер. Проверьте шаблон имени.")
+            self.log(f"Одинаковых имён: {renamed}, к ним добавлен номер. Проверьте шаблон имени.", tag="warn")
         if skipped:
-            self.log(f"Уже есть в папке: {skipped}. Они будут пропущены.")
+            self.log(f"Уже есть в папке: {skipped}. Они будут пропущены.", tag="warn")
         self.notebook.select(1)
         return jobs
 
@@ -363,7 +363,7 @@ class ExportWindow(ModWindow):
         overwrite = sum(j.status == "overwrite" for j in jobs)
         if overwrite and not self.ask(f"Будет перезаписано файлов: {overwrite}. Прежние можно вернуть откатом.",
                                       "Перезаписать?"):
-            self.log("Экспорт не запускался.", tag="muted")
+            self.log("Экспорт не запускался: файлы не менялись.", tag="info")
             return
         exporter = self.exporter_class(ctx.kompas())
         with ctx.session("Экспорт сборки") as session:
@@ -374,7 +374,8 @@ class ExportWindow(ModWindow):
 
     def _on_report(self, report: export.Report) -> None:
         head, *failed = report.lines()
-        self.log(head, tag="error" if failed else "muted" if report.cancelled else "ok")
+        tag = "warn" if failed and report.saved else "error" if failed else "info" if report.cancelled else "ok"
+        self.log(head, tag=tag)
         for line in failed:
             self.log(line, tag="error")
         self._clear_files()
@@ -392,7 +393,7 @@ class ExportWindow(ModWindow):
 
     def cancel(self) -> None:
         self.cancel_event.set()
-        self.log("Отмена: остановлюсь после текущего файла.", tag="muted")
+        self.log("Отмена: остановлюсь после текущего файла.", tag="info")
 
     def on_busy_changed(self, busy: bool) -> None:
         button = getattr(self, "cancel_btn", None)

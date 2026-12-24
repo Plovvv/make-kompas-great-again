@@ -32,6 +32,7 @@ from mkga.ui.base import com_thread
 from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.theme import LIGHT, Palette, palette_by_name
+from mkga.core.explain import explain
 from mkga.ui.window import ModWindow
 
 ALL_GROUPS = "Все разделы"
@@ -106,6 +107,8 @@ def _number(value: float) -> str:
 
 
 class MaterialsWindow(ModWindow):
+    show_result_bar = False        # итог пишется рядом с кнопкой (`result_label`)
+
     def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
         path = Path(ctx.data_dir) / "materials" / "library.json"
         first_run = not path.exists()
@@ -607,7 +610,7 @@ class MaterialsWindow(ModWindow):
             self.post("result", "ok", text, hint)
             self.post("target", read_target(kompas))
         except Exception as exc:  # noqa: BLE001 - понятная ошибка в окне
-            self._fail(ctx, f"Не удалось поставить материал: {exc}")
+            self._fail(ctx, f"Не удалось поставить материал. {explain(exc)}")
 
     def _apply_assembly(self, ctx, values) -> None:
         material, printing, path, part_of_name = values
@@ -686,7 +689,7 @@ class MaterialsWindow(ModWindow):
             self.post("result", "ok", text, hint.strip())
             self.post("target", read_target(kompas))
         except Exception as exc:  # noqa: BLE001 - ошибка показывается, окно живёт
-            self._fail(ctx, f"Не удалось поставить материал: {exc}")
+            self._fail(ctx, f"Не удалось поставить материал. {explain(exc)}")
 
     def _choose_assembly(self) -> None:
         path = filedialog.askopenfilename(parent=self.root, title="Сборка КОМПАС",
@@ -804,7 +807,7 @@ class MaterialsWindow(ModWindow):
         try:
             items, problems = M.parse_exchange(Path(path).read_text(encoding="utf-8-sig"))
         except (M.MaterialError, OSError, UnicodeError) as e:
-            self._show_result("error", f"Не удалось загрузить список: {e}", "")
+            self._show_result("error", f"Не удалось загрузить список. {explain(e)}", "")
             return
         plan = self.library.plan_import(items, problems)
         for text in plan.problems:
@@ -830,7 +833,7 @@ class MaterialsWindow(ModWindow):
             with self.ctx.session("Экспорт библиотеки материалов") as session:
                 session.write_bytes(path, data)
         except Exception as exc:  # noqa: BLE001 - ошибка записи показывается, окно живёт
-            self._show_result("error", f"Не удалось сохранить файл: {exc}", "")
+            self._show_result("error", f"Не удалось сохранить файл. {explain(exc)}", "")
             return
         self._show_result("ok", f"Сохранено материалов: {len(items)}.", path)
 

@@ -99,9 +99,7 @@ class VisibilityWindow(WindowBase):
         ttk.Checkbutton(card, text="Окно поверх остальных", variable=self.topmost_var, style="Card.TCheckbutton",
                         command=self._save_settings).grid(row=11, column=0, sticky="w", pady=(t.pad_small, 0))
 
-        log_card = self.build_log_card(root, height=4)
-        self.log_text.configure(width=40)          # иначе поле журнала диктует ширину маленького окна
-        log_card.grid(row=2, column=0, sticky="nsew", padx=t.pad, pady=t.pad)
+        self.build_footer(root).grid(row=2, column=0, sticky="ew")
         self._set_enabled(None)
 
     def _button(self, parent, row: int, text: str, style: str, mode: str | None) -> ttk.Button:
@@ -233,7 +231,7 @@ class VisibilityWindow(WindowBase):
                 shown = f", показано: {result.shown}" if result.shown else ""
                 ctx.log(f"Скрыто: {result.hidden} из {result.total}{shown}.", tag="ok")
             elif not result.failed:
-                ctx.log("Менять нечего: вид уже такой.", tag="muted")
+                ctx.log("Менять нечего: вид уже такой.", tag="info")
             self._report(ctx, result)
 
         self.run_in_background(action, "Видимость")
@@ -264,7 +262,7 @@ class VisibilityWindow(WindowBase):
     def close(self) -> bool:
         if self._busy:
             # поток действия мог выключить перерисовку окна КОМПАС: дать ему закончить и включить обратно
-            self.log("Идёт смена видимости: закройте окно, когда она закончится.", tag="muted")
+            self.log("Идёт смена видимости: закройте окно, когда она закончится.", tag="info")
             return False
         if self._poll_id is not None and not self._closing:
             try:
