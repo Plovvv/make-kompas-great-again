@@ -1,4 +1,4 @@
-"""Живая проверка мода «Свои материалы» (M10) на запущенном КОМПАС. НЕ ЗАПУСКАЛАСЬ (23.12.2026).
+"""Живая проверка мода «Свои материалы» (M10) на запущенном КОМПАС. Пока не запускалась.
 
     MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_materials -v
 
@@ -90,6 +90,46 @@ class LiveMaterialsTests(unittest.TestCase):
             self.assertAlmostEqual(other, 1600, places=2)
             result = printmass.estimate_part(part, 1.25, printmass.PrintSettings())
             self.assertAlmostEqual(result.printed_g, 3.54, places=2)
+
+    def test_printed_and_back_to_solid(self):
+        """Оценка печати пишется эффективной плотностью; повторная установка без печати возвращает обычную массу."""
+        from mkga.core import materials as M
+        from mkga.core import printmass
+        from mkga.core.model3d import Part
+        petg = next(m for m in M.SEED if m.name.startswith("PETG (PolyLite"))
+        with Part.new(self.k) as part:
+            with part.sketch("XOY") as sk:
+                sk.rectangle(0, 0, 20, 20)
+            part.extrude(sk, 20)
+            solid = M.apply_to_open_part(self.k, part.doc, petg)["mass_after_g"]
+            printed = M.apply_to_open_part(self.k, part.doc, petg, printmass.PrintSettings())["mass_after_g"]
+            self.assertAlmostEqual(solid, 10.0, places=1)
+            self.assertAlmostEqual(printed, 3.54, places=2)
+            self.assertAlmostEqual(part.volume_mm3, 8000.0, delta=1.0)
+            back = M.apply_to_open_part(self.k, part.doc, petg)["mass_after_g"]
+            self.assertAlmostEqual(back, solid, places=3)
+
+    def test_assembly_printed_parts_on_copies(self):
+        """Своя плотность у каждой детали сборки; файлы сборки не меняются (только копии)."""
+        from mkga.core import assembly_bulk as bulk
+        from mkga.core import printmass
+        found = bulk.walk(self.k, self.result.path)
+        chosen = list(found.parts.values())
+        stamps = {i.path: i.path.read_bytes() for i in chosen}
+        settings = printmass.PrintSettings()
+        estimates = []
+
+        def density(part):
+            estimates.append(printmass.estimate_part(part, 1.25, settings))
+            return estimates[-1].effective_density
+
+        done, skipped = bulk.build_material_copies(self.k, self.tmp / "work", chosen, "PETG", density)
+        self.assertEqual(len(done), len(chosen), skipped)
+        for (_info, _data, report, _stamp), estimate in zip(done, estimates):
+            print(estimate.text(), report["mass_after_g"])
+            self.assertAlmostEqual(report["mass_after_g"] / estimate.printed_g, 1.0, delta=2e-3)
+        for path, data in stamps.items():
+            self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == "__main__":
