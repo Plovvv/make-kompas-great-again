@@ -218,25 +218,49 @@ class WindowTests(unittest.TestCase):
         self.win = MaterialsWindow(ctx, palette=DARK)
         self.addCleanup(self.win.close)
 
-    def test_seed_save_search(self):
-        w = self.win
-        w._add_seed()
-        self.assertEqual(len(w.tree.get_children()), len(M.SEED))
-        w.vars["name"].set("Мой пластик")
-        w.vars["density"].set("1,15")
-        w.vars["group"].set("Пластики")
-        w._save()
-        self.assertEqual(w.library.get("мой пластик").density, 1.15)
-        w.search_var.set("пластик")
-        w.root.update()
-        self.assertIn("мой пластик", w.tree.get_children())
-        w.vars["density"].set("abc")
-        w._save()                                          # ошибка в журнал, библиотека цела
-        self.assertEqual(w.library.get("мой пластик").density, 1.15)
+    def _select(self, prefix):
+        key = next(i for i in self.win.tree.get_children() if i.startswith(prefix))
+        self.win._select(key)
 
-    def test_print_estimate_and_apply(self):
+    def test_first_run_has_materials_and_points_to_first_step(self):
+        w = self.win
+        self.assertEqual(len(w.tree.get_children()), len(M.SEED))
+        self.assertIn("откройте в КОМПАС", w.target_label.cget("text"))
+        self.assertIn("disabled", w.apply_button.state())
+        self._select("petg (polylite")
+        self.assertIn("disabled", w.apply_button.state())       # материал есть, детали нет
+
+    def test_deleted_seed_stays_deleted(self):
+        from mkga_materials.ui import MaterialsWindow
+        w = self.win
+        w.library.remove("Алюминий 6061-T6")
+        again = MaterialsWindow(w.ctx)
+        self.addCleanup(again.close)
+        self.assertIsNone(again.library.get("Алюминий 6061-T6"))
+
+    def test_own_material_dialog(self):
+        from mkga_materials.ui import MaterialDialog
+        w = self.win
+        dialog = MaterialDialog(w, None)
+        dialog.vars["name"].set("Мой пластик")
+        dialog.vars["density"].set("abc")
+        dialog.save()                                          # ошибка в окошке, оно не закрывается
+        self.assertIn("не число", dialog.error.cget("text"))
+        dialog.vars["density"].set("1,15")
+        dialog.save()
+        self.assertEqual(w.library.get("мой пластик").density, 1.15)
+        self.assertEqual(w.tree.selection(), ("мой пластик",))
+        w._star()
+        self.assertTrue(w.library.get("мой пластик").favorite)
+        self.assertEqual(w.tree.get_children()[0], "мой пластик")
+        with mock.patch("mkga_materials.ui.messagebox.askyesno", return_value=True):
+            w._delete()
+        self.assertIsNone(w.library.get("мой пластик"))
+
+    def test_steps_for_part_with_print(self):
         from mkga.core.fake import FakePlanarFace
         from mkga.core.model3d import Part
+        from mkga_materials.ui import read_target
 
         class Face(FakePlanarFace):
             def GetArea(self, *args):
@@ -247,21 +271,35 @@ class WindowTests(unittest.TestCase):
         part = Part.new(kompas)
         part.top.fake_volume_mm3 = 8000.0
         w = self.win
-        lines = []
-        w.ctx.log = lambda text, **_kw: lines.append(text)
+        w.ctx.log = lambda *_a, **_kw: None
         w.ctx.kompas = lambda: kompas
-        material = M.Material("PETG", 1.25)
-        path = "mkga_materials.ui.document_path"
-        active = mock.patch("mkga_materials.ui.active_document", return_value=part.doc)
-        active.start()
-        self.addCleanup(active.stop)
-        with mock.patch(path, return_value="деталь.m3d"), mock.patch.object(Part, "faces", lambda _s: faces):
-            w._estimate_open(w.ctx, (material, w._print_settings()))
-            self.assertIn("3,54", lines[-1])
-            self.assertFalse(part.top.Material == "PETG")
-            w.use_print_var.set(True)
-            w._apply_open(w.ctx, (material, *w._printing_for_apply()))
+        for patcher in (mock.patch("mkga_materials.ui.active_document", return_value=part.doc),
+                        mock.patch.object(Part, "faces", lambda _s: faces)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        target = read_target(kompas)
+        self.assertEqual(target.kind, "part")
+        w._show_target(target)
+        self._select("petg (polylite")
+        self.assertEqual(w.apply_button.cget("text"), "Поставить на эту деталь")
+        self.assertNotIn("disabled", w.apply_button.state())
+        self.assertIn("10,0 г", w.forecast_label.cget("text"))
+        w.use_print_var.set(True)
+        self.assertIn("3,54 г", w.forecast_label.cget("text"))
+        material = w.library.get("PETG (PolyLite PETG)")
+        values = (material, w._print_settings(), target.path, target.title)
+        w._apply_part(w.ctx, values)
         self.assertAlmostEqual(float(part.top.Density), 1.25 * 2832 / 8000)
         w.print_vars["infill"].set("abc")
-        self.assertEqual(w._printing_for_apply(), (None, False))
+        self.assertIn("disabled", w.apply_button.state())
+        w.print_vars["infill"].set("15")
+        w._apply_part(w.ctx, (material, None, "другая.m3d", "другая.m3d"))     # открыто уже другое
+        self.assertAlmostEqual(float(part.top.Density), 1.25 * 2832 / 8000)
 
+    def test_assembly_button(self):
+        from mkga_materials.ui import Target
+        w = self.win
+        w._show_target(Target("assembly", "Узел.a3d", "Узел.a3d"))
+        self._select("petg (polylite")
+        self.assertEqual(w.apply_button.cget("text"), "Поставить на все детали сборки")
+        self.assertIn("КАЖДАЯ", w.target_hint.cget("text"))
