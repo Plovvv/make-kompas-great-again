@@ -244,11 +244,20 @@ class WindowBase:
         self._queue.put(("status", text))
 
     def ask(self, message: str, question: str = "Продолжить?") -> bool:
-        """Вопрос пользователю из рабочего потока: диалог показывается в главном потоке."""
+        """Вопрос «да/нет»; диалог всегда показывается в главном потоке.
+
+        Из обработчика кнопки (главный поток) диалог открывается сразу: ждать здесь события из очереди нельзя,
+        очередь разбирает этот же поток, и окно зависло бы навсегда.
+        """
+        if threading.current_thread() is threading.main_thread():
+            return self._ask_now(message, question)
         event, box = threading.Event(), {}
         self._queue.put(("ask", message, question, event, box))
         event.wait()
         return bool(box.get("yes"))
+
+    def _ask_now(self, message: str, question: str) -> bool:
+        return bool(messagebox.askyesno("Подтверждение", f"{message}\n\n{question}", parent=self.root))
 
     def run_in_background(self, fn: Callable[[ModContext], object], title: str = "") -> None:
         """Выполнить fn(ctx) в рабочем потоке: COM подготовлен, окно не зависает, ошибки в журнале."""
@@ -473,7 +482,7 @@ class WindowBase:
         elif kind == "ask":
             _, message, question, event, box = item
             try:
-                box["yes"] = messagebox.askyesno("Подтверждение", f"{message}\n\n{question}", parent=self.root)
+                box["yes"] = self._ask_now(message, question)
             finally:
                 event.set()  # рабочий поток не должен зависнуть, даже если диалог не удалось показать
         elif kind == "done":

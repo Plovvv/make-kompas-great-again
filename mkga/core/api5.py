@@ -217,6 +217,22 @@ def _key(path: str | Path) -> str:
         return str(path).casefold()
 
 
+def find_open(kompas, path: str | Path):
+    """Уже открытый в КОМПАСе документ этого файла или None. Документ чужой: его не закрывают и не сохраняют."""
+    target = _key(path)
+    try:
+        with com_errors("чтение списка открытых документов"):
+            docs = kompas.app7.Documents
+            items = [docs.Item(i) for i in range(int(docs.Count))]
+    except (AttributeError, TypeError, ValueError):
+        return None
+    for doc in items:
+        opened = document_path(doc)
+        if opened is not None and _key(opened) == target:
+            return doc
+    return None
+
+
 def is_open(kompas, path: str | Path) -> bool:
     """Открыт ли этот файл в КОМПАСе (видимо или скрыто).
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
-from mkga.core import assembly, assembly_bulk, materials as M
+from mkga.core import assembly, assembly_bulk, materials as M, printmass
 from mkga.core.fake import make_fake_kompas
 from mkga.core.safe_io import BackupStore
 from tests.test_assembly import small_recipe
@@ -96,7 +98,132 @@ class DnsTests(unittest.TestCase):
         self.assertEqual(M.dns_names(self.SAMPLE), {"сталь", "алюминий"})
 
 
+class PrintMassTests(unittest.TestCase):
+    def test_estimate(self):
+        settings = printmass.PrintSettings(infill=15, wall=0.8, top_bottom=0.8)
+        # куб 20 мм: оболочка 2400 мм² × 0,8 = 1920, внутри 6080 × 15 % = 912
+        e = printmass.estimate(8000, 800, 1600, 1.25, settings)
+        self.assertAlmostEqual(e.material_mm3, 1920 + 912)
+        self.assertAlmostEqual(e.solid_g, 10.0)
+        self.assertAlmostEqual(e.printed_g, 3.54)
+        self.assertAlmostEqual(e.effective_density, 1.25 * 2832 / 8000)
+        # тонкая деталь: оболочка не больше объёма
+        self.assertAlmostEqual(printmass.estimate(100, 1000, 0, 1.25, settings).printed_g, 0.125)
+        full = printmass.estimate(8000, 800, 1600, 1.25, printmass.PrintSettings(infill=100))
+        self.assertAlmostEqual(full.printed_g, full.solid_g)
+        for bad in (printmass.PrintSettings(infill=101), printmass.PrintSettings(wall=-1),
+                    printmass.PrintSettings(axis="W")):
+            with self.assertRaises(printmass.PrintError):
+                printmass.estimate(8000, 800, 1600, 1.25, bad)
+        with self.assertRaises(printmass.PrintError):
+            printmass.estimate(8000, 0, 0, 1.25, settings)
+
+    def test_split_areas_by_axis_and_open_part(self):
+        from mkga.core.fake import FakePlanarFace
+        from mkga.core.model3d import Part
+
+        class Face(FakePlanarFace):
+            def __init__(self, normal, area):
+                super().__init__((0.0, 0.0, 0.0), normal)
+                self.area = area
+
+            def GetArea(self, *args):
+                return self.area
+
+        kompas = make_fake_kompas((25, 0, 5, 0))
+        with Part.new(kompas) as part:
+            part.top.fake_volume_mm3 = 8000.0
+            faces = [Face((0, 0, 1), 400), Face((0, 0, -1), 400), Face((1, 0, 0), 1600)]
+            part.faces = lambda: faces
+            self.assertEqual(printmass.split_areas(part, "Z"), (800, 1600))
+            self.assertEqual(printmass.split_areas(part, "X"), (1600, 800))
+            with mock.patch.object(Part, "faces", lambda self: faces):
+                report = M.apply_to_open_part(kompas, part.doc, M.Material("PETG", 1.25),
+                                              printmass.PrintSettings())
+            self.assertAlmostEqual(report["mass_after_g"], 3.54)
+            self.assertEqual(part.top.Material, "PETG")
+
+    def test_assembly_density_per_part(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            kompas = make_fake_kompas((25, 0, 5, 0))
+            folder = tmp / "p"
+            folder.mkdir()
+            store = BackupStore(tmp / "backups", trash=lambda p: p.unlink())
+            with store.begin("test", "сборка") as session:
+                result = assembly.build(small_recipe(), kompas, folder, session, "Сборка")
+            chosen = list(assembly_bulk.walk(kompas, result.path).parts.values())
+            seen = []
+
+            def density(part):
+                seen.append(part)
+                return 0.5
+
+            done, _skipped = assembly_bulk.build_material_copies(kompas, tmp / "work", chosen, "PETG", density)
+            self.assertEqual(len(seen), len(done))
+            self.assertEqual(len(done), len(chosen))
+
+
+class OpenAssemblyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.kompas = make_fake_kompas((25, 0, 5, 0))
+        folder = self.tmp / "p"
+        folder.mkdir()
+        self.store = BackupStore(self.tmp / "backups", trash=lambda p: p.unlink())
+        with self.store.begin("test", "сборка") as session:
+            self.result = assembly.build(small_recipe(), self.kompas, folder, session, "Сборка")
+        self.files = [i.path for i in assembly_bulk.walk(self.kompas, self.result.path).parts.values()]
+
+    def _docs(self):
+        docs = self.kompas.app7.Documents
+        return [docs.Item(i) for i in range(docs.Count)]
+
+    def test_closed_for_writing_and_reopened(self):
+        doc = self.kompas.open_document(self.result.path)
+        items = assembly_bulk.open_assemblies_using(self.kompas, self.files)
+        self.assertEqual([(i.path.name, i.changed) for i in items], [(self.result.path.name, False)])
+        with self.assertRaises(RuntimeError):
+            with assembly_bulk.closed_while_writing(self.kompas, items):
+                self.assertNotIn(doc, self._docs())
+                raise RuntimeError("запись не удалась")
+        self.assertEqual(len(self._docs()), 1)                      # открыта снова и после ошибки
+        self.assertEqual(assembly_bulk.open_assemblies_using(self.kompas, [self.tmp / "чужая.m3d"]), [])
+
+    def test_unsaved_changes_block_writing_until_saved(self):
+        doc = self.kompas.open_document(self.result.path)
+        doc.Changed = True
+        items = assembly_bulk.open_assemblies_using(self.kompas, self.files)
+        with self.assertRaises(Exception):
+            with assembly_bulk.closed_while_writing(self.kompas, items):
+                self.fail("писать нельзя")
+        self.assertIn(doc, self._docs())
+        with self.store.begin("test", "сохранение") as session:
+            assembly_bulk.save_open_assembly(session, items[0], self.files)
+        self.assertFalse(doc.Changed)
+        with assembly_bulk.closed_while_writing(self.kompas, items):
+            pass
+
+
 class ApplyTests(unittest.TestCase):
+    def test_walk_reads_open_assembly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            kompas = make_fake_kompas((25, 0, 5, 0))
+            folder = tmp / "p"
+            folder.mkdir()
+            store = BackupStore(tmp / "backups", trash=lambda p: p.unlink())
+            with store.begin("test", "сборка") as session:
+                result = assembly.build(small_recipe(), kompas, folder, session, "Сборка")
+            closed = assembly_bulk.walk(kompas, result.path)
+            kompas.open_document(result.path)
+            opened = assembly_bulk.walk(kompas, result.path)
+            self.assertEqual(opened.errors, [])
+            self.assertTrue(opened.parts)
+            self.assertEqual(sorted(opened.parts), sorted(closed.parts))
+
     def test_open_part_and_assembly(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -151,18 +278,139 @@ class WindowTests(unittest.TestCase):
         self.win = MaterialsWindow(ctx, palette=DARK)
         self.addCleanup(self.win.close)
 
-    def test_seed_save_search(self):
+    def _select(self, prefix):
+        key = next(i for i in self.win.tree.get_children() if i.startswith(prefix))
+        self.win._select(key)
+
+    def test_delete_button_does_not_freeze(self):
+        """Вопрос «Удалить?» задаётся из главного потока: раньше окно ждало само себя и зависало (24.12.2026)."""
         w = self.win
-        w._add_seed()
+        for answer, left in ((False, len(M.SEED)), (True, len(M.SEED) - 1)):
+            self._select("petg (polylite")
+            w.root.update()
+            # ожидание события в главном потоке было бы вечным: пусть тест падает, а не висит
+            with mock.patch.object(threading.Event, "wait", side_effect=AssertionError("главный поток ждёт сам себя")):
+                with mock.patch("tkinter.messagebox.askyesno", return_value=answer) as ask:
+                    w._delete()
+            ask.assert_called_once()
+            self.assertEqual(len(w.library.items()), left)
+
+    def test_first_run_has_materials_and_points_to_first_step(self):
+        w = self.win
         self.assertEqual(len(w.tree.get_children()), len(M.SEED))
-        w.vars["name"].set("Мой пластик")
-        w.vars["density"].set("1,15")
-        w.vars["group"].set("Пластики")
-        w._save()
+        self.assertIn("откройте в КОМПАС", w.target_label.cget("text"))
+        self.assertIn("disabled", w.apply_button.state())
+        self._select("petg (polylite")
+        self.assertIn("disabled", w.apply_button.state())       # материал есть, детали нет
+
+    def test_deleted_seed_stays_deleted(self):
+        from mkga_materials.ui import MaterialsWindow
+        w = self.win
+        w.library.remove("Алюминий 6061-T6")
+        again = MaterialsWindow(w.ctx)
+        self.addCleanup(again.close)
+        self.assertIsNone(again.library.get("Алюминий 6061-T6"))
+
+    def test_own_material_dialog(self):
+        from mkga_materials.ui import MaterialDialog
+        w = self.win
+        dialog = MaterialDialog(w, None)
+        dialog.vars["name"].set("Мой пластик")
+        dialog.vars["density"].set("abc")
+        dialog.save()                                          # ошибка в окошке, оно не закрывается
+        self.assertIn("не число", dialog.error.cget("text"))
+        dialog.vars["density"].set("1,15")
+        dialog.save()
         self.assertEqual(w.library.get("мой пластик").density, 1.15)
-        w.search_var.set("пластик")
-        w.root.update()
-        self.assertIn("мой пластик", w.tree.get_children())
-        w.vars["density"].set("abc")
-        w._save()                                          # ошибка в журнал, библиотека цела
-        self.assertEqual(w.library.get("мой пластик").density, 1.15)
+        self.assertEqual(w.tree.selection(), ("мой пластик",))
+        w._star()
+        self.assertTrue(w.library.get("мой пластик").favorite)
+        self.assertEqual(w.tree.get_children()[0], "мой пластик")
+        with mock.patch("mkga_materials.ui.messagebox.askyesno", return_value=True):
+            w._delete()
+        self.assertIsNone(w.library.get("мой пластик"))
+
+    def test_steps_for_part_with_print(self):
+        from mkga.core.fake import FakePlanarFace
+        from mkga.core.model3d import Part
+        from mkga_materials.ui import read_target
+
+        class Face(FakePlanarFace):
+            def GetArea(self, *args):
+                return 400.0
+
+        faces = [Face((0, 0, 0), n) for n in ((0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))]
+        kompas = make_fake_kompas((25, 0, 5, 0))
+        part = Part.new(kompas)
+        part.top.fake_volume_mm3 = 8000.0
+        w = self.win
+        w.ctx.log = lambda *_a, **_kw: None
+        w.ctx.kompas = lambda: kompas
+        for patcher in (mock.patch("mkga_materials.ui.active_document", return_value=part.doc),
+                        mock.patch.object(Part, "faces", lambda _s: faces)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        target = read_target(kompas)
+        self.assertEqual(target.kind, "part")
+        w._show_target(target)
+        self._select("petg (polylite")
+        self.assertEqual(w.apply_button.cget("text"), "Поставить на эту деталь")
+        self.assertNotIn("disabled", w.apply_button.state())
+        self.assertIn("10,0 г", w.forecast_label.cget("text"))
+        w.use_print_var.set(True)
+        self.assertEqual(w.side_box.winfo_manager(), "")        # сторона на столе спрятана под «Подробнее»
+        w._toggle_side()
+        self.assertEqual(w.side_box.winfo_manager(), "grid")
+        self.assertIn("3,54 г", w.forecast_label.cget("text"))
+        material = w.library.get("PETG (PolyLite PETG)")
+        values = (material, w._print_settings(), target.path, target.title)
+        w._apply_part(w.ctx, values)
+        self.assertAlmostEqual(float(part.top.Density), 1.25 * 2832 / 8000)
+        w.print_vars["infill"].set("abc")
+        self.assertIn("disabled", w.apply_button.state())
+        w.print_vars["infill"].set("15")
+        w._apply_part(w.ctx, (material, None, "другая.m3d", "другая.m3d"))     # открыто уже другое
+        self.assertAlmostEqual(float(part.top.Density), 1.25 * 2832 / 8000)
+
+    def test_apply_to_open_assembly_with_unsaved_changes(self):
+        kompas = make_fake_kompas((25, 0, 5, 0))
+        folder = Path(self._tmp.name) / "p"
+        folder.mkdir()
+        w = self.win
+        w.ctx.log = lambda *_a, **_kw: None
+        w.ctx.kompas = lambda: kompas
+        with w.ctx.session("сборка") as session:
+            result = assembly.build(small_recipe(), kompas, folder, session, "Сборка")
+        files = [i.path for i in assembly_bulk.walk(kompas, result.path).parts.values()]
+        written = []
+        from mkga.core.safe_io import Session
+        original = Session.write_bytes
+        patcher = mock.patch.object(Session, "write_bytes",
+                                    lambda s, p, d: written.append(Path(p).name) or original(s, p, d))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        doc = kompas.open_document(result.path)
+        doc.Changed = True
+        material = w.library.get("PETG (PolyLite PETG)")
+        values = (material, None, str(result.path), "")
+        asked = []
+        w.ask = lambda question, *_a: asked.append(question) and False
+        w._apply_assembly(w.ctx, values)                                  # отказ: ничего не сохранено и не записано
+        self.assertEqual(len(asked), 1)
+        self.assertIn("несохранённые изменения", asked[0])
+        self.assertTrue(doc.Changed)
+        self.assertEqual(written, [])
+        w.ask = lambda *_a: True
+        w._apply_assembly(w.ctx, values)
+        self.assertEqual(sorted(written), sorted(p.name for p in files))
+        opened = assembly_bulk.open_assemblies_using(kompas, files)
+        self.assertEqual([o.changed for o in opened], [False])
+        self.assertIsNot(opened[0].doc, doc)                              # сборку закрыли и открыли снова
+
+    def test_assembly_button(self):
+        from mkga_materials.ui import Target
+        w = self.win
+        w._show_target(Target("assembly", "Узел.a3d", "Узел.a3d"))
+        self._select("petg (polylite")
+        self.assertEqual(w.apply_button.cget("text"), "Поставить на все детали сборки")
+        self.assertIn("КАЖДАЯ", w.target_hint.cget("text"))
