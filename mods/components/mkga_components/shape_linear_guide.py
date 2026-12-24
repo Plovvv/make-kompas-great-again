@@ -295,26 +295,22 @@ def _block_build(part, dims: Mapping[str, float], length: float | None) -> None:
 
 # --- чертежи -----------------------------------------------------------------------------------------
 def draw_linear_rail(dims: Mapping[str, float], length: float | None = None):
-    """Рельс: вид сбоку с отверстиями и вид сверху с зенковкой (длинный рельс рисуется укороченным)."""
+    """Рельс: вид сбоку с отверстиями и вид сверху с зенковкой (все отверстия, кроме крайних, в разрыве)."""
     from .drawing import (Circle, HIDDEN, Line, THIN, _center_h, _finish, _rect, dim_h, dim_v, num)
 
     wr, hr, big_d, h, d, pitch, e = (dims[x] for x in ("WR", "HR", "D", "h", "d", "P", "E"))
     real_l = float(length or 1000.0)
-    shown = min(real_l, max(4.0 * hr, 2.0 * e + pitch))
-    gap = 0.12 * max(shown, hr, wr)
-    text = 0.025 * max(shown, hr, wr) + 0.3
+    shown = real_l                                 # длинный рельс укорачивает с разрывом `layout`
+    gap = 0.12 * max(4.0 * hr, hr, wr)
+    text = 0.025 * max(4.0 * hr, hr, wr) + 0.3
     holes = _rail_holes(dims, real_l)
+    seen = holes if len(holes) <= 3 else holes[:2] + holes[-1:]      # остальные отверстия уходят в разрыв
     prims: list = []
     # вид сбоку: прямоугольник HR × shown, отверстия невидимыми линиями
     prims += _rect(0.0, 0.0, shown, -hr)
-    for z in holes:
-        if z + big_d / 2.0 > shown:
-            continue
+    for z in seen:
         prims += [Line(z - d / 2.0, 0.0, z - d / 2.0, -hr, HIDDEN), Line(z + d / 2.0, 0.0, z + d / 2.0, -hr, HIDDEN),
                   Line(z - big_d / 2.0, -h, z + big_d / 2.0, -h, HIDDEN)]
-    if shown < real_l:
-        x = shown * 0.55
-        prims += [Line(x - 0.3 * hr, 0.0, x, -0.2 * hr, THIN), Line(x, -0.2 * hr, x + 0.3 * hr, -hr, THIN)]
     _center_h(prims, -gap * 0.4, shown + gap * 0.4, -hr / 2.0)
     dim_h(prims, 0.0, shown, -hr, -hr - gap, f"l {num(real_l)}", text)
     dim_v(prims, -hr, 0.0, shown, shown + gap, f"HR {num(hr)}", text)
@@ -328,9 +324,7 @@ def draw_linear_rail(dims: Mapping[str, float], length: float | None = None):
     # вид сверху: полоса WR и окружности D/d
     top0 = side[1] - gap * 1.0 - wr
     prims += _rect(0.0, top0, shown, top0 + wr)
-    for z in holes:
-        if z + big_d / 2.0 > shown:
-            continue
+    for z in seen:
         prims += [Circle(z, top0 + wr / 2.0, big_d / 2.0), Circle(z, top0 + wr / 2.0, d / 2.0, THIN)]
     _center_h(prims, -gap * 0.4, shown + gap * 0.4, top0 + wr / 2.0)
     dim_v(prims, top0, top0 + wr, shown, shown + gap, f"WR {num(wr)}", text)

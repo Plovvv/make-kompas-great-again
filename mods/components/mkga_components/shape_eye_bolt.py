@@ -92,7 +92,7 @@ def _eye_build(part, dims: Mapping[str, float], length: float | None = None) -> 
 
 def draw_eye_bolt(dims: Mapping[str, float], length: float | None = None):
     """Упрощённый вид сбоку: кольцо, бурт, шейка и стержень с условной резьбой."""
-    from .drawing import Circle, Line, THIN, dim_h, dim_v, num, _center_h, _center_v, _finish, _poly
+    from .drawing import Circle, Line, THIN, dim_in, dim_h, dim_v, num, _center_h, _center_v, _finish, _poly
     d, d2, d3, d4, e, l, m = (dims[k] for k in ("d", "d2", "d3", "d4", "e", "l", "m"))
     p, h = dims["P"], _eye_h(dims)
     support = _support_y(dims)
@@ -120,12 +120,13 @@ def draw_eye_bolt(dims: Mapping[str, float], length: float | None = None):
     _center_h(prims, -r_out - gap * 0.6, r_out + gap * 0.6, 0.0)
 
     dim_h(prims, -r_out, r_out, top, top + gap, f"d3 {num(d3)}", text)
-    dim_h(prims, -r_in, r_in, 0.0, -r_in / 2.0, f"d4 {num(d4)}", text)
-    dim_h(prims, r_in, r_out, 0.0, r_in / 2.0, f"k {num(dims['k'])}", text)
+    dim_in(prims, -r_in, r_in, 0.0, f"d4 {num(d4)}", -1)
+    dim_in(prims, r_in, r_out, 0.0, f"k {num(dims['k'])}")
     dim_v(prims, support, top, -r_out, -r_out - gap, f"h {num(h)}", text)
     dim_v(prims, support - e, support, -r_col, -r_col - gap, f"e {num(e)}", text)
     dim_v(prims, support - e - l, support - e, r_sh, r_sh + gap, f"l {num(l)}", text)
-    dim_h(prims, -r_neck, r_neck, support, support + gap * 0.4, f"m {num(m)}", text)
+    neck_y = (bottom + support) / 2.0 if _neck_length(dims) > 1e-12 else support
+    dim_in(prims, -r_neck, r_neck, neck_y, f"m {num(m)}", -1)
     dim_h(prims, -r_col, r_col, support - e, support - e - gap * 0.7, f"d2 {num(d2)}", text)
     dim_h(prims, -r_sh + p, r_sh - p, support - e - l, support - e - l - gap * 0.7, f"d {num(d)}", text)
     side = (-r_out - gap * 3.6, support - e - l - gap * 2.2, r_out + gap * 3.6, top + gap * 1.8)

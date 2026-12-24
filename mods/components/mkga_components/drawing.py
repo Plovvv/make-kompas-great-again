@@ -17,6 +17,7 @@ from . import profile_section as _ps
 
 # виды линий
 OUTLINE, THIN, CENTER, HIDDEN, DIM = "outline", "thin", "center", "hidden", "dim"
+FILL = "fill"                                      # Poly без контура (боковые грани на общем виде)
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,18 @@ class Text:
 
 
 @dataclass(frozen=True)
+class Dim(Text):
+    """Размер: что между чем измерено и с какой стороны вида. Линии и место надписи выбирает `layout`."""
+
+    vertical: bool = False
+    a: float = 0.0            # начало и конец вдоль измеряемой оси
+    b: float = 0.0
+    feature: float = 0.0      # координата точки детали по другой оси
+    line: float = 0.0         # где размер хотел бы стоять; важна только сторона относительно feature
+    inside: int = 0           # ±1: без выносных, линия прямо по детали (кольцо, диаметр отверстия); куда вынести число
+
+
+@dataclass(frozen=True)
 class Drawing:
     prims: tuple
     width: float
@@ -73,6 +86,7 @@ class Drawing:
     x0: float
     y0: float
     caption: tuple[tuple[str, str], ...] = ()    # (подпись вида, где) для подсказки
+    regions: tuple = ()                          # прямоугольники видов (x0, y0, x1, y1): по ним `layout` делит чертёж
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
@@ -84,32 +98,21 @@ def num(x: float) -> str:
 
 
 # --- размерные линии -----------------------------------------------------------------------------------
-def _arrows_and_line(prims: list, x1: float, y1: float, x2: float, y2: float, ext: float) -> None:
-    prims.append(Line(x1, y1, x2, y2, DIM))
-    length = math.hypot(x2 - x1, y2 - y1) or 1.0
-    ux, uy = (x2 - x1) / length, (y2 - y1) / length
-    prims.append(Arrow(x1, y1, ux, uy))
-    prims.append(Arrow(x2, y2, -ux, -uy))
-
-
 def dim_h(prims: list, x1: float, x2: float, y_feature: float, y_dim: float, label: str, text_gap: float) -> None:
-    """Горизонтальный размер между x1 и x2; выносные линии от y_feature до y_dim."""
-    sign = 1.0 if y_dim >= y_feature else -1.0
-    over = 0.6 * sign
-    prims.append(Line(x1, y_feature + 0.4 * sign, x1, y_dim + over, DIM))
-    prims.append(Line(x2, y_feature + 0.4 * sign, x2, y_dim + over, DIM))
-    _arrows_and_line(prims, x1, y_dim, x2, y_dim, 0)
-    prims.append(Text((x1 + x2) / 2, y_dim + text_gap * sign, label, "s" if sign > 0 else "n"))
+    """Горизонтальный размер между x1 и x2 у точек y_feature; y_dim выше или ниже y_feature задаёт сторону вида."""
+    prims.append(Dim((x1 + x2) / 2, y_dim, label, "s", DIM, False, x1, x2, y_feature, y_dim))
+
+
+def dim_in(prims: list, x1: float, x2: float, y: float, label: str, side: int = 1) -> None:
+    """Горизонтальный размер прямо по детали на высоте y, без выносных линий: для отверстия кольца и его стенки, где
+    вынесенный за контур размер тянул бы выносные через всю деталь. Число стоит между стрелками, а если не помещается,
+    на продолжении линии за видом: side = 1 справа, -1 слева."""
+    prims.append(Dim((x1 + x2) / 2, y, label, "s", DIM, False, x1, x2, y, y, 1 if side >= 0 else -1))
 
 
 def dim_v(prims: list, y1: float, y2: float, x_feature: float, x_dim: float, label: str, text_gap: float) -> None:
-    """Вертикальный размер между y1 и y2; подпись слева или справа от линии."""
-    sign = 1.0 if x_dim >= x_feature else -1.0
-    over = 0.6 * sign
-    prims.append(Line(x_feature + 0.4 * sign, y1, x_dim + over, y1, DIM))
-    prims.append(Line(x_feature + 0.4 * sign, y2, x_dim + over, y2, DIM))
-    _arrows_and_line(prims, x_dim, y1, x_dim, y2, 0)
-    prims.append(Text(x_dim + text_gap * sign, (y1 + y2) / 2, label, "w" if sign > 0 else "e"))
+    """Вертикальный размер между y1 и y2; x_dim правее или левее x_feature задаёт сторону вида."""
+    prims.append(Dim(x_dim, (y1 + y2) / 2, label, "w", DIM, True, y1, y2, x_feature, x_dim))
 
 
 def _center_h(prims, x1, x2, y):
@@ -133,12 +136,20 @@ def _poly(points, kind=OUTLINE, close=True) -> list[Line]:
     return [Line(*points[i], *points[(i + 1) % n], kind) for i in range(last)]
 
 
+SECTION = "#C4C7CB"          # заливка разрезанного материала: по ней видно, где металл, а где отверстие
+
+
+def _wall(points) -> list[Poly]:
+    """Стенка в разрезе по оси."""
+    return [Poly(tuple(points), SECTION)]
+
+
 def _finish(prims: list, regions: list[tuple[float, float, float, float]], caption=()) -> Drawing:
     xs0 = min(r[0] for r in regions)
     ys0 = min(r[1] for r in regions)
     xs1 = max(r[2] for r in regions)
     ys1 = max(r[3] for r in regions)
-    return Drawing(tuple(prims), xs1 - xs0, ys1 - ys0, xs0, ys0, tuple(caption))
+    return Drawing(tuple(prims), xs1 - xs0, ys1 - ys0, xs0, ys0, tuple(caption), tuple(tuple(r) for r in regions))
 
 
 # --- чертежи форм --------------------------------------------------------------------------------------
@@ -255,7 +266,7 @@ def draw_spring_washer(dims: Mapping[str, float], length: float | None = None) -
     text = 0.03 * d2 + 0.3
     prims: list = []
     for sign in (-1, 1):
-        prims += _poly([(sign * r_in, 0), (sign * r_out, 0), (sign * r_out, -s), (sign * r_in, -s)])
+        prims += _wall([(sign * r_in, 0), (sign * r_out, 0), (sign * r_out, -s), (sign * r_in, -s)])
     prims += [Line(-r_in, 0, r_in, 0, THIN), Line(-r_in, -s, r_in, -s, THIN)]
     _center_v(prims, 0, gap * 0.5, -s - gap * 0.5)
     dim_h(prims, -r_out, r_out, 0, gap, f"d2 {num(d2)}", text)
@@ -285,7 +296,7 @@ def draw_washer(dims: Mapping[str, float], length: float | None = None) -> Drawi
     # вид сбоку (разрез по оси): два прямоугольника стенок
     for sign in (-1, 1):
         x_in, x_out = sign * d1 / 2, sign * d2 / 2
-        prims += _poly([(x_in, 0), (x_out, 0), (x_out, -h), (x_in, -h)])
+        prims += _wall([(x_in, 0), (x_out, 0), (x_out, -h), (x_in, -h)])
     prims += [Line(-d1 / 2, 0, d1 / 2, 0, THIN), Line(-d1 / 2, -h, d1 / 2, -h, THIN)]
     _center_v(prims, 0, gap * 0.5, -h - gap * 0.5)
     dim_h(prims, -d2 / 2, d2 / 2, 0, gap, f"d2 {num(d2)}", text)
@@ -710,6 +721,8 @@ def draw_t_bolt(dims: Mapping[str, float], length: float | None = None) -> Drawi
     text = 0.03 * max(total, hl) + 0.3
     prims: list = [Poly(tuple((u, y - hh) for u, y in _tbolt_points(dims)), "#C4C7CB")]    # верх головки на y = 0
     prims += _rect(-d / 2, -hh - big_l, d / 2, -hh - hb)                                   # стержень под шейкой
+    minor = (d - 1.082532 * dims["P"]) / 2.0                                               # резьба условно
+    prims += [Line(-minor, -hh - big_l, -minor, -hh - hb, THIN), Line(minor, -hh - big_l, minor, -hh - hb, THIN)]
     _center_v(prims, 0.0, gap * 0.4, -total - gap * 0.4)
     dim_h(prims, -hl / 2, hl / 2, 0.0, gap, f"hl {num(hl)}", text)
     dim_v(prims, -hh, 0.0, hl / 2, hl / 2 + gap, f"hh {num(hh)}", text)
@@ -838,6 +851,9 @@ def draw_leveling_foot(dims: Mapping[str, float], length: float | None = None) -
     foot_top = -(big_l - dims["hp"] - dims["hc"])
     corner = s_ / math.sqrt(3.0)
     prims.append(Poly(((-corner, foot_top), (corner, foot_top), (corner, foot_top + m), (-corner, foot_top + m)), "#C4C7CB"))
+    minor = (d - 1.082532 * dims["P"]) / 2.0                        # резьба стержня условно
+    top_of_nut = foot_top + m
+    prims += [Line(-minor, 0.0, -minor, top_of_nut, THIN), Line(minor, 0.0, minor, top_of_nut, THIN)]
     _center_v(prims, 0.0, gap * 0.4, -big_l - gap * 0.4)
     dim_h(prims, -big_f / 2.0, big_f / 2.0, -big_l, -big_l - gap, f"F {num(big_f)}", text)
     dim_v(prims, -big_l, 0.0, big_f / 2.0, big_f / 2.0 + gap, f"L {num(big_l)}", text)
@@ -878,22 +894,25 @@ def draw_pulley(dims: Mapping[str, float], length: float | None = None) -> Drawi
 
 
 def draw_lead_screw(dims: Mapping[str, float], length: float | None = None) -> Drawing:
-    """Трапецеидальный винт: вид сбоку; длинный винт рисуется укороченным с линией обрыва (размер L настоящий)."""
-    d = dims["d"]
+    """Трапецеидальный винт: вид сбоку с витками у торцов; длинную середину укорачивает с разрывом `layout`."""
+    d, p = dims["d"], dims["P"]
     big_l = float(length or 100.0)
-    shown = min(big_l, 12.0 * d)
     gap = 0.9 * d
     text = 0.3 * d
-    prims: list = []
-    prims += _rect(0.0, -d / 2.0, shown, d / 2.0)
-    if shown < big_l:                                           # линия обрыва: зигзаг в двух местах
-        x = shown * 0.55
-        prims += [Line(x - 0.3 * d, d / 2.0, x, -0.2 * d, THIN), Line(x, -0.2 * d, x + 0.3 * d, d / 2.0 - d, THIN)]
-    _center_h(prims, -gap * 0.4, shown + gap * 0.4, 0.0)
-    dim_h(prims, 0.0, shown, d / 2.0, d / 2.0 + gap, f"L {num(big_l)}", text)
-    dim_v(prims, -d / 2.0, d / 2.0, shown, shown + gap, f"Tr{num(d)}", text)
-    region = (-gap * 0.6, -d / 2.0 - gap * 0.6, shown + gap * 3.0, d / 2.0 + gap * 1.8)
-    return _finish(prims, [region], (("Вид сбоку", "шаг резьбы P " + num(dims["P"])),))
+    r, minor = d / 2.0, (d - p) / 2.0
+    prims: list = _rect(0.0, -r, big_l, r)
+    prims += [Line(0.0, -minor, big_l, -minor, THIN), Line(0.0, minor, big_l, minor, THIN)]
+    zone = min(2.5 * d, big_l / 2.0)
+    for start in (0.0, big_l - zone):                           # витки: наклонные линии с шагом P
+        x = start
+        while x + p / 2.0 <= start + zone + 1e-9:
+            prims.append(Line(x, -r, x + p / 2.0, r, OUTLINE))
+            x += p
+    _center_h(prims, -gap * 0.4, big_l + gap * 0.4, 0.0)
+    dim_h(prims, 0.0, big_l, r, r + gap, f"L {num(big_l)}", text)
+    dim_v(prims, -r, r, big_l, big_l + gap, f"Tr{num(d)}", text)
+    region = (-gap * 0.6, -r - gap * 0.6, big_l + gap * 3.0, r + gap * 1.8)
+    return _finish(prims, [region], (("Вид сбоку", "шаг резьбы P " + num(p)),))
 
 
 def draw_roller_wheel(dims: Mapping[str, float], length: float | None = None) -> Drawing:
@@ -1027,84 +1046,107 @@ _SVG_STYLE = {OUTLINE: ("#1B1F27", 1.6, ""), THIN: ("#667085", 0.8, ""), CENTER:
               HIDDEN: ("#667085", 0.8, "4 3"), DIM: ("#2563EB", 0.8, "")}
 
 
-def to_svg(drawing: Drawing, width_px: int = 760) -> str:
-    """Чертёж как SVG-текст (для проверки глазами и для документации)."""
-    x0, y0, x1, y1 = drawing.bounds
-    margin = 0.04 * max(drawing.width, drawing.height)
-    w, h = drawing.width + 2 * margin, drawing.height + 2 * margin
-    scale = width_px / w
-    sx = lambda x: (x - x0 + margin) * scale
-    sy = lambda y: (y1 - y + margin) * scale
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{int(h * scale)}">',
+def to_svg(drawing: Drawing, width_px: int = 760, height_px: int | None = None) -> str:
+    """Чертёж как SVG-текст (для проверки глазами и для документации); расстановка та же, что в окне."""
+    MASK, Label, layout = _layout.MASK, _layout.Label, _layout.layout
+    if height_px is None:
+        height_px = int(width_px * 0.62)
+    placed = layout(drawing, width_px, height_px)
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}">',
            '<rect width="100%" height="100%" fill="white"/>']
-    for pr in drawing.prims:
+    for pr in placed.prims:
         if isinstance(pr, Line):
             color, wd, dash = _SVG_STYLE[pr.kind]
             d = f' stroke-dasharray="{dash}"' if dash else ""
-            out.append(f'<line x1="{sx(pr.x1):.1f}" y1="{sy(pr.y1):.1f}" x2="{sx(pr.x2):.1f}" y2="{sy(pr.y2):.1f}" '
-                       f'stroke="{color}" stroke-width="{wd * 1.5}"{d}/>')
+            out.append(f'<line x1="{pr.x1:.1f}" y1="{pr.y1:.1f}" x2="{pr.x2:.1f}" y2="{pr.y2:.1f}" '
+                       f'stroke="{color}" stroke-width="{wd}"{d}/>')
         elif isinstance(pr, Poly):
-            color, wd, dash = _SVG_STYLE[pr.kind]
-            pts = " ".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in pr.points)
-            fill = "white" if pr.hole else (pr.fill or "none")
-            out.append(f'<polygon points="{pts}" fill="{fill}" stroke="{color}" stroke-width="{wd * 1.5}"/>')
+            color, wd, _ = (pr.fill, 0.8, "") if pr.kind == FILL else _SVG_STYLE[pr.kind]
+            pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in pr.points)
+            fill = "white" if pr.hole or pr.fill == MASK else (pr.fill or "none")
+            stroke = "none" if pr.fill == MASK else color
+            out.append(f'<polygon points="{pts}" fill="{fill}" stroke="{stroke}" stroke-width="{wd}"/>')
         elif isinstance(pr, Circle):
             color, wd, dash = _SVG_STYLE[pr.kind]
-            out.append(f'<circle cx="{sx(pr.cx):.1f}" cy="{sy(pr.cy):.1f}" r="{pr.r * scale:.1f}" fill="none" '
-                       f'stroke="{color}" stroke-width="{wd * 1.5}"/>')
+            d = f' stroke-dasharray="{dash}"' if dash else ""
+            out.append(f'<circle cx="{pr.cx:.1f}" cy="{pr.cy:.1f}" r="{pr.r:.1f}" fill="none" '
+                       f'stroke="{color}" stroke-width="{wd}"{d}/>')
         elif isinstance(pr, Arrow):
-            a = 0.016 * max(drawing.width, drawing.height)
-            nx, ny = -pr.dy, pr.dx
-            p1 = (pr.x + pr.dx * a * 1.6 + nx * a * 0.45, pr.y + pr.dy * a * 1.6 + ny * a * 0.45)
-            p2 = (pr.x + pr.dx * a * 1.6 - nx * a * 0.45, pr.y + pr.dy * a * 1.6 - ny * a * 0.45)
-            pts = " ".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in ((pr.x, pr.y), p1, p2))
+            pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in _arrow_points(pr, 1.0))
             out.append(f'<polygon points="{pts}" fill="#2563EB"/>')
-        elif isinstance(pr, Text):
-            anchor = {"s": "middle", "n": "middle", "w": "start", "e": "end"}[pr.anchor]
-            base = {"s": "baseline", "n": "hanging", "w": "middle", "e": "middle"}[pr.anchor]
-            out.append(f'<text x="{sx(pr.x):.1f}" y="{sy(pr.y):.1f}" font-size="14" font-family="Segoe UI, sans-serif" '
-                       f'fill="#2563EB" text-anchor="{anchor}" dominant-baseline="{base}">{pr.text}</text>')
+        elif isinstance(pr, Label):
+            turn = f' transform="rotate(-90 {pr.x:.1f} {pr.y:.1f})"' if pr.angle else ""
+            out.append(f'<text x="{pr.x:.1f}" y="{pr.y:.1f}" font-size="12" font-family="Segoe UI, sans-serif" '
+                       f'fill="#2563EB" text-anchor="middle" dominant-baseline="central"{turn}>{pr.text}</text>')
     out.append("</svg>")
     return "\n".join(out)
 
 
-def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, dpi_scale: float = 1.0) -> None:
-    """Нарисовать чертёж на Canvas с учётом палитры темы; масштаб подбирается под размер холста."""
+def _arrow_points(pr: Arrow, unit: float) -> list[tuple[float, float]]:
+    a, half = 8.0 * unit, 2.6 * unit
+    nx, ny = -pr.dy, pr.dx
+    return [(pr.x, pr.y), (pr.x + pr.dx * a + nx * half, pr.y + pr.dy * a + ny * half),
+            (pr.x + pr.dx * a - nx * half, pr.y + pr.dy * a - ny * half)]
+
+
+def render_tk(canvas, drawing: Drawing, palette, font, width: int, height: int, dpi_scale: float = 1.0,
+              picture=None) -> str:
+    """Нарисовать чертёж на Canvas с учётом палитры темы; расстановку под размер холста делает `layout`.
+
+    picture: `pictures.Picture` с общим видом детали; ему отводится место справа или снизу. Возвращается,
+    где он нарисован («справа», «снизу» или пусто, если места нет или картинки нет).
+    """
+    from tkinter import font as tkfont
+
+    MASK, Label, layout = _layout.MASK, _layout.Label, _layout.layout
+
     canvas.delete("all")
-    x0, y0, x1, y1 = drawing.bounds
-    margin_px = 26 * dpi_scale        # место под подписи размеров: в пикселях, не в миллиметрах
-    scale = max(0.01, min((width - 2 * margin_px) / drawing.width, (height - 2 * margin_px) / drawing.height))
-    ox = (width - drawing.width * scale) / 2
-    oy = (height - drawing.height * scale) / 2
-    sx = lambda x: ox + (x - x0) * scale
-    sy = lambda y: oy + (y1 - y) * scale
+    metrics = tkfont.Font(root=canvas, font=font)
+    line_height = metrics.metrics("linespace")
+    def measure(text):
+        return metrics.measure(text), line_height
+
+    placed, where = None, ""
+    if picture is not None:
+        for side, area, spot in _pictures.places(width, height, dpi_scale):
+            attempt = layout(drawing, *area, measure, dpi_scale)
+            if placed is None or attempt.scale > placed.scale:
+                placed, where, box = attempt, side, spot
+    if placed is None:
+        placed = layout(drawing, width, height, measure, dpi_scale)
+    else:
+        left, top, right, bottom = box
+        image = picture.photo(canvas, right - left, bottom - top)
+        canvas.create_image((left + right) / 2, (top + bottom) / 2, image=image, anchor="center", tags=("general-view",))
     style = {OUTLINE: (palette.text, 2.0 * dpi_scale, None), THIN: (palette.muted, 1.0 * dpi_scale, None),
              CENTER: (palette.muted, 1.0 * dpi_scale, (10, 3, 2, 3)), HIDDEN: (palette.muted, 1.0 * dpi_scale, (5, 4)),
              DIM: (palette.accent, 1.0 * dpi_scale, None)}
-    arrow = 0.016 * max(drawing.width, drawing.height)
-    for pr in drawing.prims:
+    for pr in placed.prims:
         if isinstance(pr, Line):
             color, wd, dash = style[pr.kind]
             kw = {"dash": dash} if dash else {}
-            canvas.create_line(sx(pr.x1), sy(pr.y1), sx(pr.x2), sy(pr.y2), fill=color, width=wd, **kw)
+            canvas.create_line(pr.x1, pr.y1, pr.x2, pr.y2, fill=color, width=wd, **kw)
         elif isinstance(pr, Poly):
-            color, wd, _ = style[pr.kind]
-            coords = [c for x, y in pr.points for c in (sx(x), sy(y))]
-            canvas.create_polygon(coords, fill=palette.surface if pr.hole else (pr.fill or ""), outline=color, width=wd)
+            color, wd, _ = (pr.fill, 1, None) if pr.kind == FILL else style[pr.kind]
+            coords = [c for point in pr.points for c in point]
+            fill = palette.surface if pr.hole or pr.fill == MASK else (pr.fill or "")
+            canvas.create_polygon(coords, fill=fill, outline="" if pr.fill == MASK else color, width=wd)
         elif isinstance(pr, Circle):
-            color, wd, _ = style[pr.kind]
-            r = pr.r * scale
-            canvas.create_oval(sx(pr.cx) - r, sy(pr.cy) - r, sx(pr.cx) + r, sy(pr.cy) + r, outline=color, width=wd)
+            color, wd, dash = style[pr.kind]
+            kw = {"dash": dash} if dash else {}
+            canvas.create_oval(pr.cx - pr.r, pr.cy - pr.r, pr.cx + pr.r, pr.cy + pr.r, outline=color, width=wd, **kw)
         elif isinstance(pr, Arrow):
-            nx, ny = -pr.dy, pr.dx
-            a = arrow
-            pts = [(pr.x, pr.y),
-                   (pr.x + pr.dx * a * 1.6 + nx * a * 0.45, pr.y + pr.dy * a * 1.6 + ny * a * 0.45),
-                   (pr.x + pr.dx * a * 1.6 - nx * a * 0.45, pr.y + pr.dy * a * 1.6 - ny * a * 0.45)]
-            canvas.create_polygon([c for x, y in pts for c in (sx(x), sy(y))], fill=palette.accent, outline="")
-        elif isinstance(pr, Text):
-            canvas.create_text(sx(pr.x), sy(pr.y), text=pr.text, anchor=pr.anchor, fill=palette.accent, font=font)
+            pts = _arrow_points(pr, dpi_scale)
+            canvas.create_polygon([c for p in pts for c in p], fill=palette.accent, outline="")
+        elif isinstance(pr, Label):
+            canvas.create_text(pr.x, pr.y, text=pr.text, anchor="center", angle=pr.angle, fill=palette.accent,
+                               font=font, tags=("dim-text",))
+    return where
 
+
+# расстановка берётся вместе с этим модулем: при повторной загрузке мода классы примитивов должны быть одни и те же
+from . import layout as _layout  # noqa: E402
+from . import pictures as _pictures  # noqa: E402
 
 # --- чертежи форм из отдельных модулей (C04): их регистрирует shapes._load_extra; импорт shapes здесь, чтобы чертежи были
 # и тогда, когда первым импортирован drawing ------------------------------------------------------------------------

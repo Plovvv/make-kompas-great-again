@@ -121,8 +121,7 @@ class StudCatalogTests(unittest.TestCase):
         std = catalog().standards["din-976"]
         texts = [p.text for p in drawing.draw(std.shape, std.dims("M8"), 100).prims
                  if isinstance(p, drawing.Text)]
-        self.assertIn("d 8", texts)
-        self.assertIn("P 1,25", texts)
+        self.assertIn("M8×1,25", texts)            # диаметр и шаг у резьбы, отдельного размера шага нет
         self.assertIn("l 100", texts)
 
 
