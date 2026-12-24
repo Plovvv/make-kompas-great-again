@@ -1131,6 +1131,21 @@ class SmallScreenTests(unittest.TestCase):
                     self.assertLessEqual(req_h, int(h * 0.92), std_id)
                     self.assertGreaterEqual((min_w, min_h), (req_w, req_h), std_id)
 
+    def test_tight_window_gives_the_drawing_room(self):
+        """В низком окне расшифровка уезжает в «Параметры», чертёж получает высоту, числа не налезают."""
+        win = self.open_window("1366x768@100")
+        win._select_standard("din-315")
+        win.root.geometry("1100x700")
+        for _ in range(30):                 # границы колонок встают по таймеру
+            win.root.update()
+            time.sleep(0.05)
+        self.assertTrue(win._tight)
+        self.assertFalse(win.legend_frame.winfo_ismapped())
+        self.assertGreaterEqual(win.canvas.winfo_width(), 420)
+        self.assertGreaterEqual(win.canvas.winfo_height(), 208)
+        self.assertTrue(win.canvas.find_withtag("general-view"), "общий вид помещается")
+        self.assertTrue(win.legend_tight.winfo_children())
+
     def test_cards_are_not_clipped_at_the_minimum_size(self):
         for screen in ("1366x768@100", "1920x1080@125"):
             with self.subTest(screen=screen):

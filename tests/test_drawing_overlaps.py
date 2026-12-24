@@ -17,7 +17,8 @@ from mkga_components import drawing, layout, pictures  # noqa: E402
 from mkga_components.catalog import load_catalog  # noqa: E402
 
 DATA = REPO / "mods" / "components" / "data"
-CANVASES = ((320, 240, 1.0), (440, 320, 1.0), (640, 480, 2.0), (880, 640, 2.0))     # ширина, высота, масштаб экрана
+CANVASES = ((320, 240, 1.0), (440, 320, 1.0), (640, 480, 2.0), (880, 640, 2.0),     # ширина, высота, масштаб экрана
+            (420, 208, 1.0), (522, 275, 1.0))   # холст в тесном окне: наименьшее 1000x625 и 1100x700
 
 
 def extreme_cases():

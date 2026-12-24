@@ -56,6 +56,8 @@ def default_folder() -> Path:
     return docs if docs.is_dir() else Path.home()
 
 
+TIGHT_HEIGHT = 760          # страница ниже этого (в пикселях при 100 %): тесное окно, чертежу отдаётся всё место
+
 class ComponentsWindow(WindowBase):
     def __init__(self, ctx, catalog: Catalog, *, version: str = "", palette: Palette = LIGHT,
                  user_dir: Path | None = None, builtin_dir: Path | None = None, names_file: Path | None = None,
@@ -72,6 +74,8 @@ class ComponentsWindow(WindowBase):
         self._saved_open: set[str] = set()      # какие группы дерева раскрыты пользователем (по умолчанию все свёрнуты)
         self._built_with_search = False
         self._redraw_job: str | None = None
+        self._tight = False
+        self._legend_args: tuple | None = None
         self.register("created", self._on_created)
         self.register("open_path", self._open_path)
 
@@ -175,6 +179,7 @@ class ComponentsWindow(WindowBase):
         rows.add_pane(log_card, min_px=t.px(60), weight=0)
         self.columns_split = columns
         self.rows_split = rows
+        self.page.bind("<Configure>", self._fit_drawing, add="+")
         self._top_row = top
 
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
@@ -280,6 +285,7 @@ class ComponentsWindow(WindowBase):
         ttk.Label(card, text="Параметры", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
         head_buttons = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         head_buttons.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.px(4), 0))
+        self._head_buttons = head_buttons
         self.std_title = ttk.Label(card, style="Card.TLabel", wraplength=wrap, justify="left")
         self.std_title.grid(row=2, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
         self.std_aliases = ttk.Label(card, style="Card.Small.Muted.TLabel", wraplength=wrap, justify="left")
@@ -297,6 +303,14 @@ class ComponentsWindow(WindowBase):
         self.length_box.bind("<KeyRelease>", lambda e: self._params_changed())
         self.class_box.bind("<<ComboboxSelected>>", lambda e: self._params_changed())
 
+        # тесное окно: кнопка «Размеры» и расшифровка чертежа живут здесь (см. _fit_drawing)
+        self.dims_btn_tight = ttk.Button(card, text="Размеры ▸", style="Card.Ghost.TButton", command=self._toggle_dims)
+        self.dims_btn_tight.grid(row=8, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        self.dims_btn_tight.grid_remove()
+        self._buttons.append(self.dims_btn_tight)
+        self.legend_tight = ttk.Frame(card, style="CardInner.TFrame", padding=0)
+        self.legend_tight.grid(row=40, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
+        self.legend_tight.grid_remove()
         self.std_verified = ttk.Label(card, style="Card.TLabel", wraplength=wrap, justify="left")
         self.std_verified.grid(row=9, column=0, columnspan=2, sticky="w", pady=(t.pad, 0))
         # T13: источник мелкой ссылкой под строкой сверки (вместо кнопки «Источник…» в ряду); в один клик
@@ -344,6 +358,8 @@ class ComponentsWindow(WindowBase):
         self._buttons.append(self.dims_btn)
         self.views_hint = ttk.Label(top, style="Card.Small.Muted.TLabel")
         self.views_hint.grid(row=1, column=0, columnspan=2, sticky="w")
+        self._drawing_top = top
+        self._drawing_card, self._drawing_padding = card, card.cget("padding")
         self.canvas = tk.Canvas(card, background=self.theme.palette.surface, highlightthickness=0, borderwidth=0,
                                 width=t.px(320), height=t.px(120))   # запрашиваемый размер мал: чертёж растягивается по месту, а не распирает окно
         self.canvas.grid(row=1, column=0, sticky="nsew", pady=(t.pad_small, 0))
@@ -353,6 +369,32 @@ class ComponentsWindow(WindowBase):
         for col in (1, 3):
             self.legend_frame.columnconfigure(col, weight=1)
         return card
+
+    def _fit_drawing(self, _event=None) -> None:
+        """Тесное окно (ниже TIGHT_HEIGHT): высота и ширина отдаются чертежу, чтобы числа не налезали друг на друга.
+
+        Расшифровка и кнопка «Размеры» переезжают в прокручиваемые «Параметры», колонки слева сужаются.
+        """
+        tight = 1 < self.page.winfo_height() < self.theme.px(TIGHT_HEIGHT)
+        if tight == self._tight:
+            return
+        self._tight = tight
+        self._drawing_card.configure(padding=self.theme.px(4) if tight else self._drawing_padding)
+        for widget in (self._drawing_top, self.legend_frame):
+            widget.grid_remove() if tight else widget.grid()
+        for widget in (self.dims_btn_tight, self.legend_tight):
+            widget.grid() if tight else widget.grid_remove()
+        t = self.theme
+        for button in self._head_buttons.pack_slaves():             # узкие «Параметры»: кнопки и тексты в столбик
+            button.pack_configure(side="top" if tight else "left", anchor="w")
+        self._head_buttons.grid_configure(row=13 if tight else 1)    # сначала типоразмер, кнопки имён ниже
+        for label in (self.std_title, self.std_aliases, self.length_hint, self.std_verified, self.std_source):
+            label.configure(wraplength=t.px(225 if tight else 340))
+        wide = screen_size(self.root)[0] >= t.px(1500)
+        self.tree.column("#0", width=t.px(190 if tight else 310 if wide else 262))
+        self.tree.configure(height=self.tree.cget("height"))          # Tk пересчитывает запрошенную ширину не сразу
+        self.page.after(60, self._resplit)
+        self._fill_legend()
 
     def _build_create_card(self, parent) -> ttk.Frame:
         t = self.theme
@@ -1494,7 +1536,8 @@ class ComponentsWindow(WindowBase):
     def _update_dims_button(self) -> None:
         changed = len(self._dim_changes())
         mark = f" (изменено: {changed})" if changed else ""
-        self.dims_btn.configure(text=f"Размеры{mark} {'▾' if self.dims_open else '▸'}")
+        for button in (self.dims_btn, self.dims_btn_tight):
+            button.configure(text=f"Размеры{mark} {'▾' if self.dims_open else '▸'}")
 
     def _rebuild_dim_fields(self, std: Standard, size: str) -> None:
         """Поля размеров для типоразмера со значениями таблицы (правки прежнего типоразмера сбрасываются)."""
@@ -1731,22 +1774,48 @@ class ComponentsWindow(WindowBase):
 
     def _fill_dims(self, std: Standard, size: str, length: float | None, dims: dict | None = None) -> None:
         """Расшифровка размеров под чертёжом: «буква = значение» и что это, в две колонки (свои значения цветом)."""
-        for child in self.legend_frame.winfo_children():
-            child.destroy()
         dims = std.dims(size) if dims is None else dims
         table = std.dims(size)
+        self._legend_args = (std, dims, length, table)
+        self._fill_legend()
+
+    def _resplit(self, again: int = 8) -> None:
+        """Границы колонок заново по тому, что нужно их содержимому.
+
+        Запрошенная ширина прокручиваемых «Параметров» обновляется не сразу, поэтому пересчёт повторяется.
+        """
+        if self._closing:
+            return
+        self.dims_scroll.refresh()
+        self.page.update_idletasks()
+        self.columns_split.refresh_request()
+        if again:
+            self.page.after(120, self._resplit, again - 1)
+
+    def _fill_legend(self) -> None:
+        """Расшифровка под чертежом (две пары колонок) или, в тесном окне, в «Параметрах» (одна)."""
+        for frame in (self.legend_frame, self.legend_tight):
+            for child in frame.winfo_children():
+                child.destroy()
+        if self._legend_args is None:
+            return
+        std, dims, length, table = self._legend_args
+        frame = self.legend_tight if self._tight else self.legend_frame
         changed = {k for k, v in dims.items() if k in table and v != table[k]}
         keys = {letter: key for letter, _m, key in drawing.LEGENDS.get(std.shape, [])}
         rows = drawing.legend(std.shape, dims, length)
-        per_col = (len(rows) + 1) // 2
+        per_col = len(rows) if self._tight else (len(rows) + 1) // 2
         for i, (sym, meaning, value) in enumerate(rows):
             col, row = (0, i) if i < per_col else (2, i - per_col)
-            label = ttk.Label(self.legend_frame, text=f"{sym} = {value}", style="Card.TLabel")
+            label = ttk.Label(frame, text=f"{sym} = {value}", style="Card.TLabel")
             if keys.get(sym) in changed:
                 label.configure(foreground=self.theme.palette.error)
             label.grid(row=row, column=col, sticky="w", padx=(0, self.theme.pad_small))
-            ttk.Label(self.legend_frame, text=meaning, style="Card.Small.Muted.TLabel").grid(
+            ttk.Label(frame, text=meaning, style="Card.Small.Muted.TLabel",
+                      wraplength=self.theme.px(150) if self._tight else 0).grid(
                 row=row, column=col + 1, sticky="w", padx=(0, self.theme.pad))
+        if self._tight:                     # у стандартов «Параметры» разной ширины: остальное место чертежу
+            self.page.after(150, self._resplit, 2)
 
     def _schedule_redraw(self) -> None:
         if self._redraw_job is not None:
