@@ -62,7 +62,7 @@ class RecSketch:
 
     def arc(self, cx, cy, radius, start_deg, end_deg):
         sweep = (end_deg - start_deg) % 360.0 or 360.0          # против часовой от start к end
-        steps = max(4, int(math.ceil(ARC_STEPS * sweep / 360.0)))
+        steps = max(4, int(math.ceil(ARC_STEPS * sweep / 360.0 - 1e-6)))   # ровный угол: без лишнего шага из-за libm
         pts = [(cx + radius * math.cos(math.radians(start_deg + sweep * i / steps)),
                 cy + radius * math.sin(math.radians(start_deg + sweep * i / steps))) for i in range(steps + 1)]
         for (x1, y1), (x2, y2) in zip(pts, pts[1:]):

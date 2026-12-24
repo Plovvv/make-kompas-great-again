@@ -593,6 +593,11 @@ class CustomPartsTests(unittest.TestCase):
 
 
 @unittest.skipUnless(display_available(), "нет дисплея для tkinter")
+def legend_of(window):
+    """Расшифровка там, где окно её сейчас показывает (в низком окне это «Параметры»)."""
+    return window.legend_tight if window._tight else window.legend_frame
+
+
 class WindowTests(unittest.TestCase):
     def setUp(self):
         from mkga_components.ui import ComponentsWindow
@@ -637,7 +642,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(w._request().overrides, {"dk": 14.5})
         self.assertTrue(w.title_var.get().endswith(NONSTANDARD_MARK))
         self.assertIn("изменено: 1", w.dims_btn.cget("text"))
-        legend = [c.cget("text") for c in w.legend_frame.winfo_children()]
+        legend = [c.cget("text") for c in legend_of(w).winfo_children()]
         self.assertIn("dk = 14,5", " | ".join(legend).replace(".", ","))
         self.assertEqual(w.dims_error_var.get(), "")
         w.mark_var.set(False)
@@ -979,7 +984,7 @@ class WindowTests(unittest.TestCase):
         w._select_standard("din-912")
         self.pump(30)
         self.assertGreater(len(w.canvas.find_all()), 20)
-        self.assertGreater(len(w.legend_frame.winfo_children()), 8)
+        self.assertGreater(len(legend_of(w).winfo_children()), 8)
 
     def test_create_runs_in_background_and_writes_the_file(self):
         from mkga.core.model3d import Part
