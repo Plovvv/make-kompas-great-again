@@ -189,6 +189,9 @@ class WindowBase:
         if with_button:
             button = ttk.Button(parent, text=self.label("Проверить", "refresh"), style="Ghost.TButton",
                                 command=self.check_kompas)
+            if self.theme.design is not None:
+                button.configure(text="Проверить", compound="left",
+                                 image=self.theme.ui_icon("refresh-cw", self.theme.palette.muted, gap=6))
             self._buttons.append(button)
         return self._kompas_label, button
 

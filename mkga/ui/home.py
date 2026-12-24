@@ -109,6 +109,16 @@ class HomePage(ttk.Frame):
         self._build_detail()
 
     # --- построение -------------------------------------------------------------------------
+    def _decorate(self, button: ttk.Button, icon: str, color: str | None = None, *, text: str | None = None,
+                  filled: bool = False) -> None:
+        """В новом оформлении заменить символ или добавить линейный значок к кнопке."""
+        t = self.theme
+        if t.design is None:
+            return
+        shown = str(button.cget("text")) if text is None else text
+        photo = t.ui_icon(icon, color, 16, filled=filled, gap=6 if shown else 0)
+        button.configure(image=photo, text=shown, compound="left" if shown else "image")
+
     def _icon_label(self, glyph: str, text: str) -> str:
         icon = self.theme.icon(glyph)
         return f"{icon}  {text}" if icon else text
@@ -118,7 +128,8 @@ class HomePage(ttk.Frame):
         head = self.head = ttk.Frame(self)      # хаб добавляет сюда плашку КОМПАС (колонки 1 и 2)
         head.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
         head.columnconfigure(0, weight=1)
-        ttk.Label(head, text="Главная", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(head, text="Главная" if t.design is None else "Мои моды", style="Title.TLabel").grid(
+            row=0, column=0, sticky="w")
         self.bell_button = ttk.Button(head, text=self._icon_label(_BELL, "Уведомления"), style="Ghost.TButton", width=0,
                                       command=self._show_notices)
         self.bell_button.grid(row=0, column=5, padx=(t.pad_small, 0))
@@ -138,6 +149,14 @@ class HomePage(ttk.Frame):
                                       command=lambda: self.more_menu().popup_under(self.more_button))
         self.more_button.grid(row=0, column=4, padx=(t.pad_small, 0))
         self.more_button.grid_remove()
+        if t.design is not None:
+            muted = t.palette.muted
+            for title, icon in zip((title for _key, title in SERVICES), ("layout-grid", "history", "scroll-text")):
+                self._decorate(self.links[title], icon, muted)
+            self._decorate(self.bell_button, "bell", muted)
+            self.settings_button.configure(style="Icon.TButton")
+            self._decorate(self.settings_button, "settings", muted, text="")
+            Tooltip(self.settings_button, "Настройки", click=False)
         head.bind("<Configure>", self.fit_head, add="+")
 
     def fit_head(self, _event=None) -> None:
@@ -163,7 +182,9 @@ class HomePage(ttk.Frame):
 
     def _build_banner(self) -> None:
         t = self.theme
-        card = self.banner_card = ttk.Frame(self, style="Selected.Card.TFrame", padding=t.pad_small)
+        soft = t.design is not None
+        card = self.banner_card = ttk.Frame(self, style="Banner.TFrame" if soft else "Selected.Card.TFrame",
+                                            padding=t.pad_small)
         card.grid(row=1, column=0, sticky="ew", pady=(0, t.pad_small))
         card.columnconfigure(1, weight=1)
         ttk.Label(card, text="⬆", style="Card.Title.TLabel", foreground=t.palette.accent).grid(
@@ -177,6 +198,14 @@ class HomePage(ttk.Frame):
         self.banner_update.grid(row=0, column=3, padx=(t.pad_small, 0))
         self.banner_close = ttk.Button(card, text="✕", style="Card.Tool.TButton", command=lambda: self.on_skip_hub())
         self.banner_close.grid(row=0, column=4, padx=(t.pad_small, 0))
+        if soft:
+            arrow = card.grid_slaves(row=0, column=0)[0]
+            arrow.configure(text="", image=t.ui_icon("circle-arrow-up", t.palette.accent, 22), style="Banner.TLabel")
+            self.banner_label.configure(style="Banner.TLabel")
+            self.banner_news.configure(style="Banner.Ghost.TButton")
+            self.banner_update.configure(style="Banner.Primary.TButton")
+            self.banner_close.configure(style="Banner.Ghost.TButton")
+            self._decorate(self.banner_close, "x", t.palette.muted, text="")
         card.grid_remove()
 
     def _build_list(self) -> None:
@@ -219,6 +248,10 @@ class HomePage(ttk.Frame):
         Tooltip(self.grid_button, "Плитками", click=False)
         Tooltip(self.list_button, "Строками", click=False)
         bar.bind("<Configure>", self._on_toolbar, add="+")
+        if t.design is not None:
+            self._decorate(self.check_button, "refresh-cw", t.palette.muted, text="")
+            self.search_entry.configure(width=18)
+            self._hint.configure(image=t.ui_icon("search", t.palette.muted, 14, gap=6), compound="left")
         self._mark_toggles()
 
         self.scroll = ScrollFrame(page)
@@ -362,9 +395,16 @@ class HomePage(ttk.Frame):
 
     def _mark_toggles(self) -> None:
         for button, active in ((self.all_button, not self.favorites_only), (self.favorites_button, self.favorites_only)):
-            button.configure(style="Primary.TButton" if active else "TButton")
+            on = "Primary.TButton" if self.theme.design is None else "Selected.TButton"
+            button.configure(style=on if active else "TButton")
         for button, active in ((self.grid_button, self.view == "grid"), (self.list_button, self.view == "list")):
-            button.configure(style="ToolPrimary.TButton" if active else "Tool.TButton")
+            on = "ToolPrimary.TButton" if self.theme.design is None else "ToolSelected.TButton"
+            button.configure(style=on if active else "Tool.TButton")
+        if self.theme.design is not None:
+            for button, icon, active in ((self.grid_button, "layout-grid", self.view == "grid"),
+                                         (self.list_button, "rows-3", self.view == "list")):
+                color = self.theme.look.selected.text if active else self.theme.palette.muted
+                self._decorate(button, icon, color, text="")
 
     def _on_search(self) -> None:
         if self.search_var.get():
@@ -444,6 +484,9 @@ class HomePage(ttk.Frame):
         return list(self._widgets)
 
     def _photo(self, card: home_model.ModCard, size: int) -> tk.PhotoImage | None:
+        t = self.theme
+        if t.design is not None:
+            return t.mod_tile(card.mod_id, size)
         choice = card.icon if isinstance(card.icon, mod_icon.IconChoice) else mod_icon.IconChoice(mod_icon.BADGE,
                                                                                                     card.mod_id)
         try:
@@ -506,6 +549,18 @@ class HomePage(ttk.Frame):
                           command=lambda: self._toggle_favorite(mod_id))
         more = ttk.Button(parent, text="⋯", style="Card.Tool.TButton")
         more.configure(command=lambda: self._menu_at(more, mod_id))
+        t = self.theme
+        if t.design is not None:
+            for button in main:
+                if str(button.cget("text")) != "Открыть":
+                    button.configure(style="Card.Soft.TButton")
+                    self._decorate(button, "download", t.look.soft.text)
+            for button in (star, more):
+                button.configure(style="Card.Icon.TButton")
+            # подпись остаётся в кнопке (по ней кнопки ищут), но видно только значок
+            star.configure(image=t.ui_icon("star", t.look.star if card.favorite else t.palette.muted,
+                                           filled=card.favorite), compound="image")
+            more.configure(image=t.ui_icon("ellipsis", t.palette.muted), compound="image")
         return main, [star, more]
 
     def _build_tile(self, card: home_model.ModCard, width: int) -> ttk.Frame:
@@ -514,6 +569,8 @@ class HomePage(ttk.Frame):
         tile.card = card  # type: ignore[attr-defined]
         tile.columnconfigure(0, weight=1)
         inner = width - 2 * (t.pad_small + t.px(4))
+        if t.design is not None:
+            inner -= t.px(12 if t.design.shadow else 6)
 
         top = ttk.Frame(tile, style="CardInner.TFrame")
         top.grid(row=0, column=0, sticky="ew")
@@ -522,9 +579,14 @@ class HomePage(ttk.Frame):
                             style="Card.Small.Accent.TLabel" if card.has_update else "Card.Small.Muted.TLabel")
         version.grid(row=0, column=0, sticky="w")
         if card.url:
-            self._link(top, "GitHub ↗", lambda: self.on_open_url(card.url)).grid(row=0, column=1, sticky="e")
+            link = self._link(top, "GitHub ↗", lambda: self.on_open_url(card.url))
+            if t.design is not None:
+                link.configure(foreground=t.palette.muted)
+            link.grid(row=0, column=1, sticky="e")
         tk.Frame(tile, height=1, background=t.palette.border, borderwidth=0).grid(
             row=1, column=0, sticky="ew", pady=(t.px(6), t.pad_small))
+        if t.design is not None:       # без разделителя и шапки: значок сверху, версия уходит вниз
+            tile.grid_slaves(row=1, column=0)[0].grid_remove()
 
         title = ttk.Frame(tile, style="CardInner.TFrame")
         title.grid(row=2, column=0, sticky="ew")
@@ -563,7 +625,7 @@ class HomePage(ttk.Frame):
         main, tools = self._action_buttons(actions, card)
         for column, button in enumerate(main):
             actions.columnconfigure(column, weight=1, uniform="main")
-            button.grid(row=0, column=column, sticky="ew", padx=(0, t.px(4)))
+            button.grid(row=0, column=column, sticky="nsew" if t.design else "ew", padx=(0, t.px(4)))
         for column, button in enumerate(tools, start=len(main)):
             button.grid(row=0, column=column, padx=(0 if column == len(main) else t.px(4), 0))
         tile.buttons = {str(b.cget("text")): b for b in (*main, *tools)}  # type: ignore[attr-defined]

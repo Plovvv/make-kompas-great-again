@@ -908,6 +908,8 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
     def _tab_icon(self, tab: Tab):
         if tab.kind != MOD:
             return None
+        if self.theme.design is not None:
+            return self.theme.mod_tile(tab.target, self.theme.px(16))
         try:
             choice = mod_icon.choose_icon(self.mods_dir / tab.target, tab.target)
             return self.icon_photo(choice, self.theme.px(16))

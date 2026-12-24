@@ -180,7 +180,7 @@ class MaterialsWindow(ModWindow):
         card = t.card(parent)
         card.columnconfigure(0, weight=1)
         card.rowconfigure(2, weight=1)
-        ttk.Label(card, text="2. Выберите материал", style="Card.Heading.TLabel").grid(
+        t.step_heading(card, 2, "Выберите материал").grid(
             row=0, column=0, columnspan=2, sticky="w")
         bar = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
@@ -210,15 +210,21 @@ class MaterialsWindow(ModWindow):
             row=0, column=0, sticky="ew")
         self.more_button = ttk.Button(row, text="Ещё…", style="Card.TButton", command=self._more)
         self.more_button.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
+        if t.design is not None:
+            for button, icon, label in zip(row.grid_slaves(row=0)[::-1], ("plus", "ellipsis"),
+                                           ("Свой материал", "Ещё")):
+                button.configure(text=label, image=t.ui_icon(icon, t.palette.text, gap=6), compound="left")
         return card
 
     def _build_target(self, parent) -> ttk.Frame:
         t = self.theme
         card = t.card(parent)
         card.columnconfigure(0, weight=1)
-        ttk.Label(card, text="1. Что открыто в КОМПАС", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        t.step_heading(card, 1, "Что открыто в КОМПАС").grid(row=0, column=0, sticky="w")
         self.refresh_button = ttk.Button(card, text=self.label("Обновить", "refresh"), style="Card.Ghost.TButton",
                                          command=self._refresh_clicked)
+        if t.design is not None:
+            self.refresh_button.configure(image=t.ui_icon("refresh-cw", t.palette.muted, gap=6), compound="left")
         self.refresh_button.grid(row=0, column=1, sticky="e")
         self.target_label = ttk.Label(card, style="Card.TLabel", justify="left")
         self.target_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
@@ -247,7 +253,7 @@ class MaterialsWindow(ModWindow):
         third = t.card(column)
         third.grid(row=0, column=0, sticky="ew")
         third.columnconfigure(0, weight=1)
-        ttk.Label(third, text="3. Поставьте материал", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        t.step_heading(third, 3, "Поставьте материал").grid(row=0, column=0, sticky="w")
         self.choice_label = ttk.Label(third, style="Card.TLabel", wraplength=wrap, justify="left")
         self.choice_label.grid(row=1, column=0, sticky="w", pady=(t.pad_small, 0))
 
