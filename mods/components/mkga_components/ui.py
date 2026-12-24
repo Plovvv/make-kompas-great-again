@@ -808,9 +808,7 @@ class ComponentsWindow(WindowBase):
         if std_set is None or not std_set.items:
             self.log("Сначала выберите набор крепежа.", tag="error")
             return
-        folder = self._ready_folder()
-        if folder is None:
-            return
+        folder_text = self.folder_var.get()          # переменные окна читает только главный поток
         slot_mode = self._slot_mode
         swap = self._swap_planes
 
@@ -822,6 +820,9 @@ class ComponentsWindow(WindowBase):
                 return
             if getattr(doc, "DocumentType", None) != C.ksDocumentAssembly:
                 self.log("Активный документ не сборка: набор ставится только в открытую сборку.", tag="error")
+                return
+            folder = self._ready_folder(folder_text)   # вопрос про папку только когда есть куда ставить
+            if folder is None:
                 return
             top = doc.TopPart
             raw = selection.selected_raw(doc)
@@ -1884,10 +1885,10 @@ class ComponentsWindow(WindowBase):
                        file_stem=self.file_var.get() if self._manual_file else None,
                        title=self.title_var.get() if self._manual_title else None)
 
-    def _ready_folder(self) -> Path | None:
+    def _ready_folder(self, text: str | None = None) -> Path | None:
         """Папка для деталей, в которую можно писать. Если её удалили или переместили, предлагает создать заново;
         None: действие запускать нечего, человеку уже сказано почему."""
-        text = self.folder_var.get().strip()
+        text = (self.folder_var.get() if text is None else text).strip()
         if not text:
             self.log("Не выбрана папка для деталей. Нажмите «Папка…» и выберите её.", tag="error")
             return None

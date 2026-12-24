@@ -130,6 +130,15 @@ class OverlayWindowTests(unittest.TestCase):
         self.assertTrue(self.app.handle_command({"cmd": "return_mod", "mod": "alpha"}))
         self.assertEqual(self.tabs(), ["alpha"])
 
+    def test_repeated_return_keeps_a_single_tab(self):
+        window = self.app.main_window
+        window.pop_out(self.open_tab().id)
+        for _ in range(3):                                     # «Вернуть в хаб» и повторное «Открыть»
+            self.app.handle_command({"cmd": "return_mod", "mod": "alpha"})
+        window.open_mod("alpha")
+        window.open_mod_tab("alpha")
+        self.assertEqual(self.tabs(), ["alpha"])
+
     def test_closed_window_is_started_again(self):
         window = self.app.main_window
         window.open_mod("alpha")

@@ -1020,6 +1020,16 @@ class WindowTests(unittest.TestCase):
         self.assertIn("Выберите другую папку", w.result_bar.text.replace("выберите", "Выберите"))
         self.assertFalse((self.tmp / "нет").exists())
 
+    def test_set_placement_checks_the_assembly_before_asking_about_folder(self):
+        w = self.win
+        w._selected_set = mock.Mock(items=[object()])
+        w.folder_var.set(str(self.tmp / "нет"))
+        with mock.patch("mkga.ui.base.messagebox.askyesno", return_value=True) as ask:
+            w._place_selected()
+            w.wait_idle(5)
+        self.assertFalse(ask.called)
+        self.assertFalse((self.tmp / "нет").exists())
+
     def test_template_and_reload_add_a_user_standard(self):
         w = self.win
         w._select_standard("din-934")
