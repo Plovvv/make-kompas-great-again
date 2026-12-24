@@ -82,10 +82,19 @@ function CleanUp {
 if ($CleanupOnly) { CleanUp; exit 0 }
 if ($NewFile -eq "") { Fail "не задан -NewFile" }
 if ($pidset.Count -eq 0) { Fail "КОМПАС не запущен" }
+Log ("наблюдатель запущен, жду окно до " + $Seconds + " с; процессы КОМПАС: " + ($pidset -join ","))
 $end = (Get-Date).AddSeconds($Seconds)
 $found = $null
 while ((Get-Date) -lt $end -and $found -eq $null) { $found = FindDialog; if ($found -eq $null) { Start-Sleep -Milliseconds 300 } }
-if ($found -eq $null) { Fail "окно «Не прочитан файл компонента» не появилось" }
+if ($found -eq $null) {
+    # диагностика: что есть на экране у КОМПАС (окна и их прямые потомки до 2 уровней), чтобы понять, куда делось окно
+    foreach ($w in (Tops)) {
+        Log ("окно КОМПАС: '" + $w.Current.Name + "' класс=" + $w.Current.ClassName + " на экране=" + (-not $w.Current.IsOffscreen))
+        $kids = $w.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($k in $kids) { Log ("   потомок: '" + $k.Current.Name + "' класс=" + $k.Current.ClassName + " id=" + $k.Current.AutomationId) }
+    }
+    Fail "окно «Не прочитан файл компонента» не появилось"
+}
 $win = $found.win
 Log "окно найдено"
 try {
