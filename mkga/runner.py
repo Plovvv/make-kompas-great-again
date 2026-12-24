@@ -177,6 +177,10 @@ def run_mod_dir(
     if ctx.tested_versions is None:
         ctx.tested_versions = manifest.kompas_versions
     ctx.data_dir.mkdir(parents=True, exist_ok=True)
+    if manifest.window:
+        from .overlay import command_window
+        if command_window(ctx.data_dir, "show"):     # окно мода уже открыто: второе не нужно
+            return None
 
     entry = mod_dir / manifest.entry
     module_name = f"mkga_mod_{manifest.id.replace('-', '_')}"

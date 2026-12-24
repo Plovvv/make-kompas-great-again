@@ -169,11 +169,27 @@ class Library:
         self.path = Path(path)
         self._items: dict[str, Material] = {}
         self.load_note = ""
+        self._stamp: tuple | None = None
         self.load()
 
     # --- чтение и запись ---
+    def _file_stamp(self) -> tuple | None:
+        try:
+            found = self.path.stat()
+        except OSError:
+            return None
+        return found.st_mtime_ns, found.st_size
+
+    def reload_if_changed(self) -> bool:
+        """Перечитать, если файл переписали: мод открыт в двух местах (две вкладки, вкладка и окно)."""
+        if self._file_stamp() == self._stamp:
+            return False
+        self.load()
+        return True
+
     def load(self) -> None:
         self._items = {}
+        self._stamp = self._file_stamp()
         if not self.path.is_file():
             return
         try:
@@ -195,6 +211,7 @@ class Library:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                 f.write(to_json(self.items()))
             os.replace(tmp, self.path)
+            self._stamp = self._file_stamp()
         except BaseException:
             with _suppress_os():
                 os.unlink(tmp)
@@ -219,6 +236,7 @@ class Library:
     # --- правка ---
     def upsert(self, material: Material, *, replace_name: str | None = None) -> Material:
         """Добавить или заменить; `replace_name` задают при переименовании."""
+        self.reload_if_changed()
         checked = validate(material)
         if replace_name is not None:
             old = replace_name.strip().casefold()
@@ -230,6 +248,7 @@ class Library:
         return checked
 
     def remove(self, name: str) -> bool:
+        self.reload_if_changed()
         removed = self._items.pop(name.strip().casefold(), None) is not None
         if removed:
             self.save()
@@ -237,6 +256,7 @@ class Library:
 
     # --- импорт ---
     def plan_import(self, incoming: Iterable[Material], problems: Iterable[str] = ()) -> ImportPlan:
+        self.reload_if_changed()
         plan = ImportPlan(problems=list(problems))
         seen: set[str] = set()
         for m in incoming:

@@ -100,3 +100,28 @@ def settle():
 doc.select_objects(items[5]); vw.poll(); settle(); vw.hide_button.invoke(); settle()
 doc.select_objects(*items[47:51]); vw.poll(); settle()
 grab(root, "visibility"); vw.close()
+
+# «Свои материалы»: вкладка хаба с кнопкой «Открыть поверх КОМПАС» и своё маленькое окно
+from mkga.ui import overlay as overlay_ui
+sys.path.insert(0, str(ROOT/"mods"/"materials"))
+from mkga_materials import ui as materials_ui
+
+materials_ui.MaterialsWindow.refresh_target = lambda self: None        # КОМПАС здесь нет
+demo = materials_ui.Target("part", "Кронштейн.m3d", "Кронштейн.m3d", material="Сталь 10", mass_g=412.0,
+                           volume_mm3=52500.0)
+def fill(win_):
+    win_._show_target(demo); win_._select("PETG (PolyLite PETG)")
+
+shutil.copytree(ROOT/"mods"/"materials", mods/"materials", ignore=shutil.ignore_patterns("__pycache__"))
+app = browser.BrowserApp(registry="demo", mods_dir=mods, theme_name=theme, tabs_path=tmp/"tabs2.json",
+    data_root=tmp/"data", fake_kompas=True, launcher=lambda *a, **k: None, loader=lambda _s: [], start_watchdog=False,
+    bundled=[], store=BackupStore(tmp/"backups2", trash=lambda p: p.unlink()))
+app.start(); win = app.main_window; root = win.root
+root.geometry("1400x900+0+0")
+tab = win.open_mod("materials"); pump(20); fill(win._tab_mods[tab.id]); pump(); grab(root, "materials")
+app.close()
+ctx = ModContext(mod_dir=ROOT/"mods"/"materials", data_dir=tmp/"materials", mod_id="materials")
+mw = materials_ui.MaterialsWindow(ctx, palette=DARK if theme == "dark" else LIGHT)
+mw.overlay = overlay_ui.Overlay(mw, serve=False); mw.fit_min_size(); root = mw.root; root.geometry("+40+10")
+pump(); fill(mw); pump(); grab(root, "materials-window")
+mw.close()
