@@ -35,6 +35,7 @@ from mkga.ui.theme import LIGHT, Palette
 from mkga.ui.window import ModWindow
 
 ALL_GROUPS = "Все разделы"
+SEED_NOTE = "Добавлено готовых материалов"
 PRINT_FIELDS = (("infill", "Заполнение, %"), ("wall", "Толщина стенок, мм"), ("top_bottom", "Крышки и дно, мм"))
 # какая ось детали смотрит вверх -> как это называется для человека (плоскости как в дереве КОМПАС)
 SIDES = {"Z": "плоскостью XY (так деталь ляжет в слайсере из STL)", "Y": "плоскостью ZX (горизонтальная в КОМПАС)",
@@ -364,6 +365,7 @@ class MaterialsWindow(ModWindow):
             self.refresh_target()
 
     def _refresh_clicked(self) -> None:
+        self._forget_seed_note()
         self._file_assembly = ""
         self.refresh_target()
 
@@ -455,6 +457,11 @@ class MaterialsWindow(ModWindow):
         super()._set_busy(busy)
         if not self._busy:
             self._update_action()
+
+    def _forget_seed_note(self) -> None:
+        """«Добавлено готовых материалов» относится к одному действию: после следующего убрать."""
+        if str(self.result_label.cget("text")).startswith(SEED_NOTE):
+            self._show_result("ok", "", "")
 
     def _show_result(self, kind: str, text: str, hint: str) -> None:
         self.result_label.configure(text=text, style="Materials.Error.TLabel" if kind == "error"
@@ -600,6 +607,7 @@ class MaterialsWindow(ModWindow):
 
     # --- список материалов ------------------------------------------------------------------------
     def _refresh(self) -> None:
+        self._forget_seed_note()
         self.group_box.configure(values=[ALL_GROUPS, *self.library.groups()])
         self.tree.delete(*self.tree.get_children())
         group = "" if self.group_var.get() == ALL_GROUPS else self.group_var.get()
@@ -692,7 +700,8 @@ class MaterialsWindow(ModWindow):
         plan = self.library.plan_import(M.SEED)
         self.library.apply_import(plan)
         self._refresh()
-        self._show_result("ok", f"Добавлено готовых материалов: {len(plan.add)}.", "")
+        if plan.add:
+            self._show_result("ok", f"{SEED_NOTE}: {len(plan.add)}.", "")
 
     def _import(self) -> None:
         path = filedialog.askopenfilename(parent=self.root, title="Загрузить список материалов",

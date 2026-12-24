@@ -67,6 +67,15 @@ class VisibilityWindow(WindowBase):
         def label(row, var, style, pady=0):
             item = ttk.Label(card, textvariable=var, style=style, wraplength=wrap, justify="left")
             item.grid(row=row, column=0, sticky="w", pady=pady)
+
+            def show(*_args) -> None:       # пустая подпись не должна оставлять дыру между кнопками
+                if var.get():
+                    item.grid()
+                else:
+                    item.grid_remove()
+
+            var.trace_add("write", show)
+            show()
             return item
 
         label(0, self.doc_var, "Card.Heading.TLabel")
@@ -98,7 +107,7 @@ class VisibilityWindow(WindowBase):
     def _button(self, parent, row: int, text: str, style: str, mode: str | None) -> ttk.Button:
         command = self.restore if mode is None else (lambda: self.hide(mode))
         button = ttk.Button(parent, text=text, style=style, command=command)
-        button.grid(row=row, column=0, sticky="ew")
+        button.grid(row=row, column=0, sticky="ew", pady=(0, self.theme.px(2)))
         return button
 
     # --- настройки и положение окна ---------------------------------------------------------------
