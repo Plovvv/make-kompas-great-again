@@ -9,6 +9,7 @@ from __future__ import annotations
 import gc
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -160,7 +161,7 @@ class UpdateSettingsTests(unittest.TestCase):
         self.assertEqual(ops.checks, 1)
         self.assertIsNotNone(win._update_release)
         self.assertTrue(any("Обновить до" in text for text in self.button_texts(win.root)))
-        self.assertIn("9.9.9", self.app.updates_text or "")
+        self.assertEqual(self.app.update_release.version, "9.9.9")
 
     def test_check_button_reports_latest_version(self):
         ops = FakeOps(None)
@@ -230,16 +231,16 @@ class HomeModUpdatesTests(unittest.TestCase):
     def test_home_shows_mod_updates_and_button_updates_them(self):
         win = self.make([self.bundled("alpha", "Альфа", "1.1.0"), self.bundled("beta", "Бета", "1.0.0")])
         page = self.home(win)
-        text = str(page.updates_label.cget("text"))
-        self.assertIn("Альфа 1.0.0 → 1.1.0", text)
-        self.assertNotIn("Бета", text)
-        self.assertTrue(page.updates_row.winfo_manager())
+        self.assertEqual(page.card("alpha").version_text, "1.0.0 → 1.1.0")
+        self.assertFalse(page.card("beta").has_update)
+        self.assertEqual(page.update_all_button.cget("text"), "Обновить все (1)")
+        self.assertTrue(page.update_all_button.winfo_manager())
         installed = []
         with mock.patch.object(win, "ask", return_value=True), \
                 mock.patch.object(win, "_plan_entry", return_value=[]), \
                 mock.patch.object(win, "_install_entry", side_effect=lambda ctx, e: installed.append(e.id)), \
                 mock.patch.object(win, "open_service") as opened:
-            win._home_update()
+            page.update_all_button.invoke()
             for _ in range(200):
                 win.root.update()
                 win._pump()
@@ -256,20 +257,52 @@ class HomeModUpdatesTests(unittest.TestCase):
         with mock.patch.object(win, "ask", return_value=False), \
                 mock.patch.object(win, "_plan_entry", return_value=[]), \
                 mock.patch.object(win, "_install_entry", side_effect=lambda ctx, e: installed.append(e.id)):
-            win._home_update()
+            win._update_mods_from_home()
             for _ in range(50):
                 win.root.update()
                 win._pump()
         self.assertEqual(installed, [])
 
-    def test_no_updates_hides_line_and_button_opens_catalog(self):
+    def test_no_updates_hides_button_and_notices(self):
         win = self.make([self.bundled("alpha", "Альфа", "1.0.0")])
         page = self.home(win)
-        self.assertFalse(page.updates_row.winfo_manager())
-        with mock.patch.object(win, "open_service") as opened:
-            win._home_update()
-        opened.assert_called_once_with("catalog")
+        self.assertFalse(page.update_all_button.winfo_manager())
+        self.assertEqual(page.notices, [])
+        self.assertIsNone(page.banner)
 
+    def test_footer_takes_space_on_home_only_when_it_says_something(self):
+        win = self.make([])
+        self.assertFalse(win.footer.winfo_manager())
+        for text, shown in (("Установка: ошибка", True), ("Готово", False)):
+            win.set_status(text)
+            end = time.time() + 5
+            while bool(win.footer.winfo_manager()) != shown and time.time() < end:
+                win.root.update()
+                time.sleep(0.02)
+            self.assertEqual(bool(win.footer.winfo_manager()), shown, text)
+
+    def test_favorite_and_open_are_remembered(self):
+        win = self.make([])
+        page = self.home(win)
+        page.card_widgets[1].buttons["☆"].invoke()
+        self.assertEqual(self.app.home_state["pinned"], ["beta"])
+        self.assertEqual([c.mod_id for c in page.visible_cards()], ["beta", "alpha"])
+        with mock.patch.object(self.app, "_target_window") as target, mock.patch.object(self.app, "raise_window"):
+            page.card_widgets[0].buttons["Открыть"].invoke()
+        target.return_value.open_mod.assert_called_once_with("beta")
+        self.assertEqual(self.app.home_state["opens"], {"beta": 1})
+
+    def test_hub_update_banner_and_release_notes(self):
+        win = self.make([])
+        win._show_update(make_release())
+        page = self.home(win)
+        self.assertIn("9.9.9", page.banner_label.cget("text"))
+        self.assertTrue(page.banner_card.winfo_manager())
+        page.banner_news.invoke()
+        self.assertIn("Обновить и перезапустить", page.detail_buttons)
+        page.back_button.invoke()
+        page.banner_close.invoke()
+        self.assertFalse(page.banner_card.winfo_manager())
 
 if __name__ == "__main__":
     unittest.main()

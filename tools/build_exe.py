@@ -95,7 +95,8 @@ def build(clean: bool) -> Path:
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(ROOT / name, folder / name)
     from mkga.bundled import write_bundle
-    bundled = write_bundle([ROOT / "mods" / name for name in BUNDLED_MODS], folder / "bundled")
+    bundled = write_bundle([ROOT / "mods" / name for name in BUNDLED_MODS], folder / "bundled",
+                           changelog=(ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), root=ROOT)
     print("Моды в поставке:", ", ".join(f"{b.id} {b.version}" for b in bundled))
     (folder / "README.txt").write_text(
         "MKGA (MAKE KOMPAS GREAT AGAIN): неофициальный хаб модов для КОМПАС-3D. Проект не связан с АСКОН.\n\n"

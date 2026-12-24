@@ -1,31 +1,59 @@
-"""Окно мода «Свои материалы» на :class:`mkga.ui.window.ModWindow`.
+"""Окно мода «Свои материалы»: три шага.
 
-Слева список библиотеки с поиском, справа карточка материала и применение: к активной детали
-(только в памяти КОМПАС, файл не пишется) и к деталям сборки (на копиях, предпросмотр,
-запись через ``ctx.session`` с откатом). Библиотека лежит в папке данных мода (``ctx.data_dir``).
+1. Что открыто в КОМПАС (деталь или сборка), к этому и применится материал.
+2. Выбор материала из своего списка.
+3. Одна главная кнопка с понятным действием и масса «было → станет».
+
+Открытая деталь меняется только в памяти КОМПАС (файл не пишется). Детали сборки меняются на копиях, запись
+в файлы после подтверждения и через ``ctx.session`` с откатом. Всё редкое убрано в меню «Ещё».
 """
 
 from __future__ import annotations
 
+import contextlib
+import re
 import tempfile
-import uuid
+import threading
 import tkinter as tk
+import uuid
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from mkga.core import assembly_bulk as bulk
+from mkga.core import constants as C
 from mkga.core import materials as M
+from mkga.core import printmass as P
 from mkga.core.api5 import document_path
+from mkga.core.model3d import Part
 from mkga.release_stage import label as stage_label
+from mkga.ui.base import com_thread
+from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
 from mkga.ui.theme import LIGHT, Palette
 from mkga.ui.window import ModWindow
 
-ALL_GROUPS = "Все группы"
-FIELDS = (("name", "Наименование (как в штампе)"), ("density", "Плотность, г/см³"), ("group", "Группа"),
-          ("source", "Источник плотности"), ("note", "Заметка"), ("hatch", "Штриховка (номер стиля)"),
-          ("color", "Цвет детали #RRGGBB"))
+ALL_GROUPS = "Все разделы"
+PRINT_FIELDS = (("infill", "Заполнение, %"), ("wall", "Толщина стенок, мм"), ("top_bottom", "Крышки и дно, мм"))
+# какая ось детали смотрит вверх -> как это называется для человека (плоскости как в дереве КОМПАС)
+SIDES = {"Z": "плоскостью XY (так деталь ляжет в слайсере из STL)", "Y": "плоскостью ZX (горизонтальная в КОМПАС)",
+         "X": "плоскостью ZY (боковая)"}
+SEED_VERSION = 2            # растёт, когда в готовый список добавлены материалы: они один раз дописываются людям
+
+
+@dataclass
+class Target:
+    """Что сейчас открыто в КОМПАС (или выбранный файл сборки)."""
+
+    kind: str                              # "part", "assembly", "other", "none", "no_kompas"
+    title: str = ""
+    path: str = ""
+    material: str = ""
+    mass_g: float | None = None
+    volume_mm3: float = 0.0
+    areas: dict = field(default_factory=dict)     # ось -> (горизонтальные грани, остальные), мм²
+    note: str = ""
 
 
 def active_document(kompas):
@@ -35,82 +63,138 @@ def active_document(kompas):
         return None
 
 
-def active_assembly_path(kompas) -> str | None:
+def read_target(kompas) -> Target:
+    """Прочитать открытый документ (рабочий поток). Ничего не меняет."""
     doc = active_document(kompas)
-    path = document_path(doc) if doc is not None else None
-    return str(path) if path and str(path).lower().endswith(".a3d") else None
+    if doc is None:
+        return Target("none")
+    path = str(document_path(doc) or "")
+    try:
+        kind = doc.DocumentType
+    except Exception:  # noqa: BLE001
+        kind = None
+    title = Path(path).name if path else str(getattr(doc, "Name", "") or "без имени")
+    if kind == C.ksDocumentAssembly or path.lower().endswith(".a3d"):
+        return Target("assembly", title, path, note="" if path else "Сначала сохраните сборку в КОМПАС.")
+    if not (kind == C.ksDocumentPart or path.lower().endswith(".m3d")):
+        return Target("other", title)
+    part = Part.existing(kompas, doc)
+    target = Target("part", title, path, material=str(getattr(part.top, "Material", "") or ""))
+    try:
+        target.mass_g = part.mass_g
+        target.volume_mm3 = part.volume_mm3
+        target.areas = {axis: P.split_areas(part, axis) for axis in P.AXES}
+    except Exception:  # noqa: BLE001 - пустая деталь: массы и граней нет, материал поставить всё равно можно
+        target.areas = {}
+    return target
+
+
+def mass_text(value) -> str:
+    if value is None:
+        return "—"
+    if value >= 1000:
+        return f"{value / 1000:.2f} кг".replace(".", ",")
+    return (f"{value:.2f}" if value < 10 else f"{value:.1f}").replace(".", ",") + " г"
+
+
+def _number(value: float) -> str:
+    return f"{value:g}".replace(".", ",")
 
 
 class MaterialsWindow(ModWindow):
     def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
-        self.library = M.Library(Path(ctx.data_dir) / "materials" / "library.json")
-        self._editing: str | None = None
+        path = Path(ctx.data_dir) / "materials" / "library.json"
+        first_run = not path.exists()
+        self.library = M.Library(path)
+        self.target = Target("none")
+        self._selected: str | None = None
+        self._file_assembly = ""
+        self._reading = False
         super().__init__(ctx, "Свои материалы", version=version or _manifest_version(ctx),
-                         size=(1180, 760), palette=palette, parent=parent)
+                         size=(1080, 800), palette=palette, parent=parent)
+        self.register("target", self._show_target)
+        self.register("result", self._show_result)
+        self._seed_library(first_run)
         self._refresh()
+        self._show_target(self.target)
         if self.library.load_note:
-            self.log(self.library.load_note, tag="error")
+            self._show_result("error", self.library.load_note, "")
+        self._away = False
+        self.root.bind("<FocusOut>", lambda _e: self.root.after(150, self._check_away), add="+")
+        self.root.bind("<FocusIn>", self._on_focus, add="+")
+        self.root.after(200, self.refresh_target)
+
+    def _setting(self, key, default):
+        settings = getattr(self.ctx, "settings", None)
+        return settings.get(key, default) if settings else default
+
+    def _remember(self, key, value) -> None:
+        settings = getattr(self.ctx, "settings", None)
+        if settings:
+            settings.set(key, value)
+
+    def _seed_library(self, first_run: bool) -> None:
+        """Готовый список материалов: при первом запуске целиком, после обновления только новые."""
+        if not first_run and self._setting("seed_version", 1) >= SEED_VERSION:
+            return
+        self.library.apply_import(self.library.plan_import(M.SEED))
+        self._remember("seed_version", SEED_VERSION)
 
     # --- каркас ---------------------------------------------------------------------------------
     def _build(self, title: str, version: str) -> None:
-        t, root = self.theme, self.page
+        t, root, p = self.theme, self.page, self.theme.palette
+        style = ttk.Style(self.root)
+        small = style.lookup("Card.Small.Muted.TLabel", "font")
+        style.configure("Materials.Ok.TLabel", background=p.surface, foreground=p.ok, font=t.font_heading)
+        style.configure("Materials.Error.TLabel", background=p.surface, foreground=p.error)
+        style.configure("Materials.Small.TLabel", background=p.surface, foreground=p.muted, font=small)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
         header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(0, weight=1)
         ttk.Label(header, text=title, style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(header, text="Поставьте материал своей детали, и КОМПАС посчитает её массу.",
+                  style="Muted.TLabel").grid(row=1, column=0, sticky="w")
         ttk.Label(header, text=f"Версия мода {stage_label(version)}" if version else "",
-                  style="Small.Muted.TLabel").grid(row=1, column=0, sticky="w")
-        ttk.Label(header, text="Выберите материал, поставьте его детали или деталям сборки. Файлы меняются только "
-                  "после предпросмотра и с откатом.", style="Small.Muted.TLabel", wraplength=t.px(900),
-                  justify="left").grid(row=2, column=0, columnspan=3, sticky="w", pady=(t.pad_small, 0))
-        pill, check = self.build_kompas_pill(header)
-        pill.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, t.pad_small))
-        check.grid(row=0, column=2, rowspan=2, sticky="e")
+                  style="Small.Muted.TLabel").grid(row=0, column=1, sticky="e")
 
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
         body.columnconfigure(0, weight=1)
-        body.rowconfigure(0, weight=1)
-        self.columns = Split(body, "horizontal", key="materials.columns", settings=getattr(self.ctx, "settings", None))
-        self.columns.grid(row=0, column=0, sticky="nsew")
-        self.columns.add_pane(self._build_list(self.columns), min_px=t.px(360), weight=1)
-        right = Split(self.columns, "vertical", key="materials.right", settings=getattr(self.ctx, "settings", None))
-        right.add_pane(self._build_form(right), min_px=t.px(300), weight=6)
-        right.add_pane(self.build_log_card(right), min_px=t.px(90), weight=1)
-        self.columns.add_pane(right, min_px=t.px(420), weight=2)
-        self.right_split = right
+        body.rowconfigure(1, weight=1)
+        self._build_target(body).grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))   # шаг 1: сверху
+        self.columns = Split(body, "horizontal", key="materials.steps", settings=getattr(self.ctx, "settings", None))
+        self.columns.grid(row=1, column=0, sticky="nsew")
+        self.columns.add_pane(self._build_list(self.columns), min_px=t.px(340), weight=2)
+        self.columns.add_pane(self._build_steps(self.columns), min_px=t.px(420), weight=3)
         self.build_footer(root).grid(row=2, column=0, sticky="ew")
 
         self.search_var.trace_add("write", lambda *_: self._refresh())
         self.group_var.trace_add("write", lambda *_: self._refresh())
-        self.add_action("Поставить открытой детали", self._apply_open, primary=True, icon="play",
-                        params=self._current_material)
-        self.add_action("Предпросмотр для сборки", self._apply_assembly, icon="view",
-                        params=lambda: self._assembly_values(False))
-        self.add_action("Применить к сборке", self._apply_assembly, icon="save",
-                        params=lambda: self._assembly_values(True))
+        for var in (self.axis_var, self.use_print_var, *self.print_vars.values()):
+            var.trace_add("write", lambda *_: self._show_result("ok", "", ""))
 
     def _build_list(self, parent) -> ttk.Frame:
         t = self.theme
         card = t.card(parent)
         card.columnconfigure(0, weight=1)
         card.rowconfigure(2, weight=1)
-        ttk.Label(card, text="Библиотека", style="Card.Heading.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(card, text="2. Выберите материал", style="Card.Heading.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w")
         bar = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, t.pad_small))
         bar.columnconfigure(0, weight=1)
         self.search_var = tk.StringVar()
         self.group_var = tk.StringVar(value=ALL_GROUPS)
-        ttk.Label(bar, text="Поиск", style="Card.Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(bar, text="Группа", style="Card.Small.Muted.TLabel").grid(row=0, column=1, sticky="w",
+        ttk.Label(bar, text="Поиск по названию", style="Card.Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(bar, text="Раздел", style="Card.Small.Muted.TLabel").grid(row=0, column=1, sticky="w",
                                                                               padx=(t.pad_small, 0))
         ttk.Entry(bar, textvariable=self.search_var, style="Card.TEntry").grid(row=1, column=0, sticky="ew")
-        self.group_box = ttk.Combobox(bar, textvariable=self.group_var, state="readonly", width=14)
+        self.group_box = ttk.Combobox(bar, textvariable=self.group_var, state="readonly", width=13)
         self.group_box.grid(row=1, column=1, padx=(t.pad_small, 0))
-        self.tree = ttk.Treeview(card, columns=("name", "density", "group"), show="headings", selectmode="browse")
-        for col, text, width in (("name", "МАТЕРИАЛ", 200), ("density", "г/см³", 70), ("group", "ГРУППА", 110)):
+        self.tree = ttk.Treeview(card, columns=("name", "density"), show="headings", selectmode="browse", height=6)
+        for col, text, width in (("name", "МАТЕРИАЛ", 240), ("density", "г/см³", 70)):
             self.tree.heading(col, text=text, anchor="w")
             self.tree.column(col, width=t.px(width), stretch=col == "name")
         self.tree.grid(row=2, column=0, sticky="nsew")
@@ -118,139 +202,507 @@ class MaterialsWindow(ModWindow):
         sb.grid(row=2, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
+        self.tree.bind("<Double-1>", lambda _e: self._edit())
         row = ttk.Frame(card, style="CardInner.TFrame", padding=0)
         row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(t.pad_small, 0))
         row.columnconfigure((0, 1), weight=1, uniform="lib")
-        ttk.Button(row, text="Добавить стартовый набор", style="Card.TButton", command=self._add_seed).grid(
-            row=0, column=0, columnspan=2, sticky="ew")
-        for i, (text, fn) in enumerate((("Импорт…", self._import), ("Экспорт…", self._export))):
-            ttk.Button(row, text=text, style="Card.TButton", command=fn).grid(
-                row=1, column=i, sticky="ew", padx=(0 if i == 0 else t.pad_small, 0), pady=(t.pad_small, 0))
+        ttk.Button(row, text="Свой материал", style="Card.TButton", command=self._new).grid(
+            row=0, column=0, sticky="ew")
+        self.more_button = ttk.Button(row, text="Ещё…", style="Card.TButton", command=self._more)
+        self.more_button.grid(row=0, column=1, sticky="ew", padx=(t.pad_small, 0))
         return card
 
-    def _build_form(self, parent) -> ttk.Frame:
+    def _build_target(self, parent) -> ttk.Frame:
         t = self.theme
-        outer = t.card(parent)
-        outer.columnconfigure(0, weight=1)
-        outer.rowconfigure(0, weight=1)
-        scroll = ScrollFrame(outer, style="CardInner.TFrame")
-        scroll.grid(row=0, column=0, sticky="nsew")
-        card = scroll.inner
-        card.columnconfigure(1, weight=1)
-        ttk.Label(card, text="Материал", style="Card.Heading.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        card = t.card(parent)
         card.columnconfigure(0, weight=1)
-        self.vars = {key: tk.StringVar() for key, _ in FIELDS}
-        for i, (key, label) in enumerate(FIELDS):
-            ttk.Label(card, text=label, style="Card.Small.Muted.TLabel").grid(
-                row=1 + 2 * i, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
-            if key == "group":
-                widget = ttk.Combobox(card, textvariable=self.vars[key], values=list(M.GROUPS))
-            else:
-                widget = ttk.Entry(card, textvariable=self.vars[key], style="Card.TEntry")
-            widget.grid(row=2 + 2 * i, column=0, columnspan=2, sticky="ew")
-        row = 2 * len(FIELDS) + 1
-        buttons = ttk.Frame(outer, style="CardInner.TFrame", padding=0)       # вне прокрутки: всегда на виду
-        buttons.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
-        for i, (text, fn) in enumerate((("Новый", self._new), ("Сохранить", self._save), ("★", self._star),
-                                         ("Удалить", self._delete))):
-            buttons.columnconfigure(i, weight=1, uniform="form")
-            ttk.Button(buttons, text=text, style="Card.TButton", command=fn).grid(
-                row=0, column=i, sticky="ew", padx=(0 if i == 0 else t.pad_small, 0))
-        ttk.Separator(card).grid(row=row + 1, column=0, columnspan=2, sticky="ew", pady=t.pad_small)
-        ttk.Label(card, text="Сборка .a3d (пусто: активная)", style="Card.Small.Muted.TLabel").grid(
-            row=row + 2, column=0, columnspan=2, sticky="w")
-        self.asm_var = tk.StringVar()
-        self.filter_var = tk.StringVar()
-        entry = ttk.Frame(card, style="CardInner.TFrame", padding=0)
-        entry.grid(row=row + 3, column=0, columnspan=2, sticky="ew")
-        entry.columnconfigure(0, weight=1)
-        ttk.Entry(entry, textvariable=self.asm_var, style="Card.TEntry").grid(row=0, column=0, sticky="ew")
-        ttk.Button(entry, text="Файл…", style="Card.TButton", command=self._choose_assembly).grid(
-            row=0, column=1, padx=(t.pad_small, 0))
-        ttk.Label(card, text="Только детали по имени (регулярное выражение)", style="Card.Small.Muted.TLabel").grid(
-            row=row + 4, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
-        ttk.Entry(card, textvariable=self.filter_var, style="Card.TEntry").grid(
-            row=row + 5, column=0, columnspan=2, sticky="ew")
-        return outer
+        ttk.Label(card, text="1. Что открыто в КОМПАС", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        self.refresh_button = ttk.Button(card, text=self.label("Обновить", "refresh"), style="Card.Ghost.TButton",
+                                         command=self._refresh_clicked)
+        self.refresh_button.grid(row=0, column=1, sticky="e")
+        self.target_label = ttk.Label(card, style="Card.TLabel", justify="left")
+        self.target_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        self.target_hint = ttk.Label(card, style="Materials.Small.TLabel", justify="left")
+        self.target_hint.grid(row=2, column=0, columnspan=2, sticky="w")
 
-    # --- список и форма ---------------------------------------------------------------------------
+        def rewrap(event) -> None:
+            for label in (self.target_label, self.target_hint):
+                label.configure(wraplength=max(t.px(200), event.width - 2 * t.pad - t.px(12)))
+
+        card.bind("<Configure>", rewrap, add="+")
+        return card
+
+    def _build_steps(self, parent) -> ttk.Frame:
+        t = self.theme
+        holder = ttk.Frame(parent)
+        holder.columnconfigure(0, weight=1)
+        holder.rowconfigure(0, weight=1)
+        scroll = ScrollFrame(holder)
+        scroll.grid(row=0, column=0, sticky="nsew")
+        self.scroll = scroll
+        column = scroll.inner
+        column.columnconfigure(0, weight=1)
+        wrap = t.px(520)
+
+        third = t.card(column)
+        third.grid(row=0, column=0, sticky="ew")
+        third.columnconfigure(0, weight=1)
+        ttk.Label(third, text="3. Поставьте материал", style="Card.Heading.TLabel").grid(row=0, column=0, sticky="w")
+        self.choice_label = ttk.Label(third, style="Card.TLabel", wraplength=wrap, justify="left")
+        self.choice_label.grid(row=1, column=0, sticky="w", pady=(t.pad_small, 0))
+
+        self.filter_box = ttk.Frame(third, style="CardInner.TFrame", padding=0)
+        self.filter_box.grid(row=2, column=0, sticky="ew", pady=(t.pad_small, 0))
+        self.filter_box.columnconfigure(0, weight=1)
+        self.filter_var = tk.StringVar()
+        ttk.Label(self.filter_box, text="Только деталям, в названии которых есть (пусто: всем)",
+                  style="Card.Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Entry(self.filter_box, textvariable=self.filter_var, style="Card.TEntry").grid(row=1, column=0,
+                                                                                            sticky="ew")
+
+        defaults = P.PrintSettings()
+        self.print_vars = {key: tk.StringVar(value=_number(float(self._setting(f"print.{key}", getattr(defaults, key)))))
+                           for key, _ in PRINT_FIELDS}
+        self.axis_var = tk.StringVar(value=self._setting("print.axis", defaults.axis))
+        self.use_print_var = tk.BooleanVar(value=bool(self._setting("print.use", False)))
+        ttk.Checkbutton(third, text="Деталь будет напечатана на 3D-принтере (внутри не сплошная)",
+                        variable=self.use_print_var, style="Card.TCheckbutton").grid(
+            row=3, column=0, sticky="w", pady=(t.pad_small, 0))
+        self.print_box = ttk.Frame(third, style="CardInner.TFrame", padding=0)
+        self.print_box.grid(row=4, column=0, sticky="ew", pady=(t.px(6), 0))
+        for i, (key, label) in enumerate(PRINT_FIELDS):
+            r, c = 2 * (i // 2), i % 2
+            self.print_box.columnconfigure(c, weight=1, uniform="print")
+            pad = (t.pad_small if c else 0, 0)
+            ttk.Label(self.print_box, text=label, style="Card.Small.Muted.TLabel").grid(
+                row=r, column=c, sticky="w", padx=pad, pady=(t.px(4) if r else 0, 0))
+            widget = ttk.Entry(self.print_box, textvariable=self.print_vars[key], style="Card.TEntry", width=10)
+            widget.grid(row=r + 1, column=c, sticky="ew", padx=pad)
+        self.print_note = ttk.Label(self.print_box, text="Возьмите те же числа, что в слайсере. Это оценка: точную "
+                                    "массу даст слайсер.", style="Materials.Small.TLabel", wraplength=wrap,
+                                    justify="left")
+        self.print_note.grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(t.px(4), 0))
+
+        self.side_button = ttk.Button(self.print_box, text="Подробнее…", style="Card.Ghost.TButton",
+                                      command=self._toggle_side)
+        self.side_button.grid(row=3, column=1, sticky="sw", padx=(t.pad_small, 0))
+        self.side_box = ttk.Frame(self.print_box, style="CardInner.TFrame", padding=0)
+        self.side_box.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(t.px(4), 0))
+        self.side_box.columnconfigure(0, weight=1)
+        ttk.Label(self.side_box, text="Какой стороной деталь стоит на столе принтера",
+                  style="Card.Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.side_var = tk.StringVar(value=SIDES.get(self.axis_var.get(), SIDES["Z"]))
+        side = ttk.Combobox(self.side_box, textvariable=self.side_var, values=list(SIDES.values()), state="readonly")
+        side.grid(row=1, column=0, sticky="ew")
+        side.bind("<<ComboboxSelected>>", lambda _e: self.axis_var.set(
+            next(axis for axis, text in SIDES.items() if text == self.side_var.get())))
+        if self.axis_var.get() == "Z":
+            self.side_box.grid_remove()
+
+        self.forecast_label = ttk.Label(third, style="Card.Heading.TLabel", wraplength=wrap, justify="left")
+        self.forecast_label.grid(row=5, column=0, sticky="w", pady=(t.pad, t.pad_small))
+        self.apply_button = ttk.Button(third, style="Card.Primary.TButton", command=self._apply)
+        self.apply_button.grid(row=6, column=0, sticky="ew")
+        self._buttons.append(self.apply_button)
+        self.result_label = ttk.Label(third, style="Materials.Ok.TLabel", wraplength=wrap, justify="left")
+        self.result_label.grid(row=7, column=0, sticky="w", pady=(t.pad, 0))
+        self.result_hint = ttk.Label(third, style="Materials.Small.TLabel", wraplength=wrap, justify="left")
+        self.result_hint.grid(row=8, column=0, sticky="w")
+
+        texts = (self.choice_label, self.print_note, self.forecast_label,
+                 self.result_label, self.result_hint)
+
+        def rewrap(event) -> None:
+            for label in texts:
+                label.configure(wraplength=max(t.px(200), event.width - 2 * t.pad - t.px(12)))
+
+        column.bind("<Configure>", rewrap, add="+")
+        self.log_card = self.build_log_card(column)       # подробности: скрыты, открываются из «Ещё»
+        self.log_card.grid(row=1, column=0, sticky="ew", pady=(t.pad_small, 0))
+        self.log_card.grid_remove()
+        return holder
+
+    def _toggle_side(self) -> None:
+        if self.side_box.winfo_manager():
+            self.side_box.grid_remove()
+        else:
+            self.side_box.grid()
+
+    # --- что открыто ----------------------------------------------------------------------------
+    def refresh_target(self) -> None:
+        """Прочитать открытый документ в отдельном потоке (кнопки не блокируются)."""
+        if self._closing or self._busy or self._reading:
+            return
+        self._reading = True
+
+        def work() -> None:
+            with com_thread():
+                try:
+                    self._read(self.ctx)
+                finally:
+                    self.ctx.reset_kompas()
+                    self._reading = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _read(self, ctx) -> None:
+        try:
+            target = read_target(ctx.kompas())
+        except Exception as exc:  # noqa: BLE001 - КОМПАС не запущен или занят
+            target = Target("no_kompas", note=str(exc))
+        self.post("target", target)
+
+    def _check_away(self) -> None:
+        with contextlib.suppress(tk.TclError, KeyError):
+            if not self._closing and self.root.focus_get() is None:
+                self._away = True              # человек ушёл в другую программу
+
+    def _on_focus(self, _event) -> None:
+        if self._away:                         # вернулись из КОМПАС в окно: там могли открыть другое
+            self._away = False
+            self.refresh_target()
+
+    def _refresh_clicked(self) -> None:
+        self._file_assembly = ""
+        self.refresh_target()
+
+    def _show_target(self, target: Target) -> None:
+        if self._file_assembly:
+            target = Target("assembly", Path(self._file_assembly).name, self._file_assembly)
+        if (target.kind, target.path, target.title) != (self.target.kind, self.target.path, self.target.title):
+            self._show_result("ok", "", "")
+        self.target = target
+        hint = ""
+        if target.kind == "part":
+            text = f"Деталь «{target.title}»"
+            hint = f"Сейчас: материал «{target.material or 'не задан'}», масса {mass_text(target.mass_g)}."
+        elif target.kind == "assembly":
+            text = f"Сборка «{target.title}»"
+            hint = target.note or ("Сборка состоит из нескольких деталей. Выбранный материал получит КАЖДАЯ её "
+                                   "деталь. Перед записью покажем, сколько их, и спросим.")
+        elif target.kind == "other":
+            text = f"Открыт «{target.title}»: это не деталь и не сборка."
+            hint = "Откройте 3D-деталь или сборку, потом вернитесь в это окно."
+        elif target.kind == "no_kompas":
+            text = "КОМПАС не найден."
+            hint = "Запустите КОМПАС, откройте деталь и нажмите «Обновить»."
+        else:
+            text = "Начните отсюда: откройте в КОМПАС деталь или сборку."
+            hint = "Потом вернитесь в это окно: оно само увидит, что открыто."
+        self.target_label.configure(text=text)
+        self.target_hint.configure(text=hint)
+        self._update_action()
+
+    def _print_settings(self) -> P.PrintSettings | None:
+        try:
+            values = {key: M.parse_number(var.get()) for key, var in self.print_vars.items()}
+            return P.PrintSettings(axis=self.axis_var.get(), **values).validate()
+        except (M.MaterialError, P.PrintError):
+            return None
+
+    def _update_action(self) -> None:
+        """Подпись и доступность главной кнопки и прогноз массы по выбранному."""
+        material = self.library.get(self._selected) if self._selected else None
+        target = self.target
+        printed = bool(self.use_print_var.get())
+        if printed:
+            self.print_box.grid()
+        else:
+            self.print_box.grid_remove()
+        if target.kind == "assembly":
+            self.filter_box.grid()
+        else:
+            self.filter_box.grid_remove()
+        self.choice_label.configure(text=f"{material.name}, {_number(material.density)} г/см³" if material
+                                    else "Сначала выберите материал в списке слева.")
+        settings = self._print_settings() if printed else None
+        forecast = ""
+        if printed and settings is None:
+            forecast = "Проверьте числа для 3D-печати: заполнение от 0 до 100, толщины в миллиметрах."
+        elif material and target.kind == "part" and target.volume_mm3 > 0:
+            mass = target.volume_mm3 * material.density / 1000.0
+            if settings is not None:
+                try:
+                    estimate = P.estimate(target.volume_mm3, *target.areas[settings.axis], material.density, settings)
+                    forecast = (f"Масса станет около {mass_text(estimate.printed_g)} "
+                                f"(сплошная была бы {mass_text(estimate.solid_g)}).")
+                except (P.PrintError, KeyError):
+                    forecast = ""
+            else:
+                forecast = f"Масса станет {mass_text(mass)}."
+        self.forecast_label.configure(text=forecast)
+        if forecast and not self.result_label.cget("text"):
+            self.forecast_label.grid()
+        else:
+            self.forecast_label.grid_remove()
+            self.apply_button.grid_configure(pady=(self.theme.pad, 0))
+        if target.kind == "assembly":
+            text = "Поставить на все детали сборки"
+        elif target.kind == "part":
+            text = "Поставить на эту деталь"
+        else:
+            text = "Откройте деталь или сборку в КОМПАС"
+        ready = (material is not None and target.kind in ("part", "assembly") and not target.note
+                 and (not printed or settings is not None))
+        if self.forecast_label.winfo_manager():
+            self.apply_button.grid_configure(pady=0)
+        self.apply_button.configure(text=text)
+        self.apply_button.state(["!disabled"] if ready and not self._busy else ["disabled"])
+        self.scroll.refresh()
+
+    def _set_busy(self, busy: bool) -> None:
+        super()._set_busy(busy)
+        if not self._busy:
+            self._update_action()
+
+    def _show_result(self, kind: str, text: str, hint: str) -> None:
+        self.result_label.configure(text=text, style="Materials.Error.TLabel" if kind == "error"
+                                    else "Materials.Ok.TLabel")
+        self.result_hint.configure(text=hint)
+        self._update_action()
+
+    def _fail(self, ctx, text: str) -> None:
+        ctx.log(text, tag="error")
+        self.post("result", "error", text, "")
+
+    # --- применение -----------------------------------------------------------------------------
+    def _apply(self) -> None:
+        material = self.library.get(self._selected) if self._selected else None
+        if material is None or self.target.kind not in ("part", "assembly"):
+            return
+        printing = None
+        if self.use_print_var.get():
+            printing = self._print_settings()
+            if printing is None:
+                return
+            for key in ("infill", "wall", "top_bottom", "axis"):
+                self._remember(f"print.{key}", getattr(printing, key))
+        self._remember("print.use", bool(self.use_print_var.get()))
+        self._show_result("ok", "", "")
+        if self.target.kind == "part":
+            values = (material, printing, self.target.path, self.target.title)
+            self.run_in_background(lambda ctx: self._apply_part(ctx, values), "Ставлю материал")
+        else:
+            values = (material, printing, self.target.path, self.filter_var.get().strip())
+            self.run_in_background(lambda ctx: self._apply_assembly(ctx, values), "Готовлю детали сборки")
+
+    def _apply_part(self, ctx, values) -> None:
+        material, printing, path, title = values
+        try:
+            kompas = ctx.kompas()
+            doc = active_document(kompas)
+            now = read_target(kompas)
+            if doc is None or now.kind != "part" or (now.path, now.title) != (path, title):
+                self.post("target", now)
+                self._fail(ctx, "В КОМПАС открыто уже другое. Проверьте шаг 1 и нажмите кнопку ещё раз.")
+                return
+            report = M.apply_to_open_part(kompas, doc, material, printing)
+            estimate = report["estimate"]
+            text = (f"Готово: масса была {mass_text(report['mass_before_g'])}, стала "
+                    f"{mass_text(report['mass_after_g'])}.")
+            hint = "Сохраните деталь в КОМПАС. Чтобы отменить, закройте её без сохранения."
+            if estimate:
+                hint += (" Изменили форму: нажмите кнопку ещё раз. Нужна сплошная масса: снимите галочку и "
+                         "нажмите снова.")
+                ctx.log(f"{estimate.text()}; в деталь записана плотность {estimate.effective_density:.3f} г/см³.")
+            ctx.log(f"«{material.name}»: {text}", tag="ok")
+            self.post("result", "ok", text, hint)
+            self.post("target", read_target(kompas))
+        except Exception as exc:  # noqa: BLE001 - понятная ошибка в окне
+            self._fail(ctx, f"Не удалось поставить материал: {exc}")
+
+    def _apply_assembly(self, ctx, values) -> None:
+        material, printing, path, part_of_name = values
+        work = Path(tempfile.gettempdir()) / f"mkga-materials-{uuid.uuid4().hex[:10]}"   # build_material_copies сама убирает
+        try:
+            kompas = ctx.kompas()
+            found = bulk.walk(kompas, path)
+            chosen = bulk.select(found.parts.values(), name=re.escape(part_of_name) if part_of_name else None)
+            if not chosen:
+                unread = found.errors + [f"{i.path.name}: {i.error}" for i in found.parts.values() if i.error]
+                if unread:
+                    self._fail(ctx, "Не получилось прочитать детали сборки: " + "; ".join(unread[:3]))
+                else:
+                    self._fail(ctx, "Нет деталей с таким названием." if part_of_name else
+                               "В сборке не нашлось деталей.")
+                return
+            files = [info.path for info in chosen if not info.error]
+            opened = bulk.open_assemblies_using(kompas, files)
+            unsaved = [item for item in opened if item.changed]
+            density = material.density if printing is None else (
+                lambda part: P.estimate_part(part, material.density, printing).effective_density)
+            done, skipped = bulk.build_material_copies(kompas, work, chosen, material.name, density)
+            for info, _data, report, _stamp in done:
+                ctx.log(f"«{info.name}» × {info.quantity}: {report['old_material'] or '—'} → {material.name}, "
+                        f"масса {mass_text(report['mass_before_g'])} → {mass_text(report['mass_after_g'])}",
+                        tag="muted")
+            problems = skipped + found.errors
+            for text in problems:
+                ctx.log(f"Пропущено: {text}", tag="error")
+            if not done:
+                self._fail(ctx, "Менять нечего: " + "; ".join(problems[:3]) if problems else "Менять нечего.")
+                return
+            before = sum((r["mass_before_g"] or 0) * i.quantity for i, _d, r, _s in done)
+            after = sum((r["mass_after_g"] or 0) * i.quantity for i, _d, r, _s in done)
+            question = (f"Материал «{material.name}» получат деталей: {len(done)}. Их общая масса: "
+                        f"{mass_text(before)} → {mass_text(after)}.\nФайлы деталей будут перезаписаны; вернуть "
+                        "можно в хабе MKGA, раздел «История изменений».")
+            if unsaved:
+                names = ", ".join(f"«{item.path.name}»" for item in unsaved)
+                question += (f"\nВ открытой сборке {names} есть несохранённые изменения: перед записью она сохранится. "
+                             "Если отказаться, ничего не сохранится и не изменится.")
+            if opened:
+                question += "\nОткрытая сборка на несколько секунд закроется и откроется уже с новым материалом."
+            if problems:
+                question += f"\nНе получится изменить: {len(problems)} ({'; '.join(problems[:3])})."
+            if not self.ask(question, "Записать?"):
+                self.post("result", "ok", "Отменено: ничего не сохранялось и не менялось.", "")
+                return
+            for info, _d, _r, stamp in done:
+                now = info.path.stat()
+                if (now.st_mtime_ns, now.st_size) != (stamp.st_mtime_ns, stamp.st_size):
+                    self._fail(ctx, f"Файл {info.path.name} изменился, пока шла подготовка: нажмите ещё раз.")
+                    return
+            opened = bulk.open_assemblies_using(kompas, files)      # пока спрашивали, могли открыть ещё или изменить
+            unsaved = [item for item in opened if item.changed]
+            if unsaved:
+                if "перед записью она сохранится" not in question:
+                    self._fail(ctx, "Пока шёл вопрос, в открытой сборке появились изменения: нажмите кнопку ещё раз.")
+                    return
+                with ctx.session("Сохранение сборки перед сменой материала") as session:
+                    for item in unsaved:
+                        bulk.save_open_assembly(session, item, files)
+                if any((i.path.stat().st_mtime_ns, i.path.stat().st_size) != (st.st_mtime_ns, st.st_size)
+                       for i, _d, _r, st in done):                  # сохранение сборки переписало и детали
+                    done, _skipped = bulk.build_material_copies(kompas, work.with_name(work.name + "-2"),
+                                                                [i for i, *_ in done], material.name, density)
+            with bulk.closed_while_writing(kompas, opened):
+                with ctx.session(f"Материал «{material.name}» для {len(done)} деталей") as session:
+                    for info, data, _r, _s in done:
+                        session.write_bytes(info.path, data)
+            text = f"Готово: деталей {len(done)}, общая масса была {mass_text(before)}, стала {mass_text(after)}."
+            ctx.log(text, tag="ok")
+            hint = "Открытая сборка уже показывает новый материал, работайте и сохраняйте как обычно." if opened else ""
+            if problems:
+                hint += f" Пропущено деталей: {len(problems)}."
+            self.post("result", "ok", text, hint.strip())
+            self.post("target", read_target(kompas))
+        except Exception as exc:  # noqa: BLE001 - ошибка показывается, окно живёт
+            self._fail(ctx, f"Не удалось поставить материал: {exc}")
+
+    def _choose_assembly(self) -> None:
+        path = filedialog.askopenfilename(parent=self.root, title="Сборка КОМПАС",
+                                          filetypes=[("Сборка КОМПАС", "*.a3d")])
+        if path:
+            self._file_assembly = str(Path(path))
+            self._show_target(self.target)
+
+    # --- список материалов ------------------------------------------------------------------------
     def _refresh(self) -> None:
         self.group_box.configure(values=[ALL_GROUPS, *self.library.groups()])
         self.tree.delete(*self.tree.get_children())
-        for m in self.library.search(self.search_var.get(), "" if self.group_var.get() == ALL_GROUPS else self.group_var.get()):
-            self.tree.insert("", "end", iid=m.key, values=(("★ " if m.favorite else "") + m.name,
-                                                           f"{m.density:g}".replace(".", ","), m.group))
+        group = "" if self.group_var.get() == ALL_GROUPS else self.group_var.get()
+        for m in sorted(self.library.search(self.search_var.get(), group), key=lambda m: not m.favorite):
+            self.tree.insert("", "end", iid=m.key,
+                             values=(("★ " if m.favorite else "") + m.name, _number(m.density)))
+        wanted = self._selected or self._setting("material", "")
+        if wanted and self.tree.exists(wanted.strip().casefold()):
+            self._select(wanted)
+        if self.library.get(self._selected or "") is None:
+            self._selected = None
+        self._update_action()
+
+    def _select(self, name: str) -> None:
+        key = name.strip().casefold()
+        self._selected = key
+        if self.tree.exists(key):
+            self.tree.selection_set(key)
+            self.tree.see(key)
+        self._update_action()
 
     def _on_select(self) -> None:
         sel = self.tree.selection()
-        m = self.library.get(sel[0]) if sel else None
-        if m is None:
-            return
-        self._editing = m.name
-        for key, _ in FIELDS:
-            value = getattr(m, key)
-            self.vars[key].set(f"{value:g}".replace(".", ",") if key == "density" else value)
+        if sel and sel[0] != self._selected:
+            self._selected = sel[0]
+            self._remember("material", sel[0])
+            self._show_result("ok", "", "")
+            self._update_action()
 
-    def _form_material(self) -> M.Material:
-        data = {key: var.get() for key, var in self.vars.items()}
-        old = self.library.get(self._editing) if self._editing else None
-        return M.validate(M.Material(favorite=bool(old and old.favorite), **data))
+    def _menu(self) -> PopupMenu:
+        current = self.library.get(self._selected) if self._selected else None
+        chosen = "normal" if current else "disabled"
+        menu = PopupMenu(self.root, self.theme)
+        menu.add_command(label="Выбрать сборку из файла…", command=self._choose_assembly)
+        menu.add_separator()
+        menu.add_command(label="Изменить выбранный…", command=self._edit, state=chosen)
+        menu.add_command(label="Убрать из избранного" if current and current.favorite else "В избранное (наверх)",
+                         command=self._star, state=chosen)
+        menu.add_command(label="Удалить из списка", command=self._delete, state=chosen)
+        menu.add_separator()
+        menu.add_command(label="Вернуть готовые материалы", command=self._add_seed)
+        menu.add_command(label="Загрузить список из файла…", command=self._import)
+        menu.add_command(label="Сохранить список в файл…", command=self._export)
+        menu.add_separator()
+        menu.add_command(label="Скрыть подробности" if self.log_card.winfo_manager() else "Показать подробности",
+                         command=self._toggle_log)
+        return menu
 
-    def _current_material(self) -> M.Material | None:
-        try:
-            return self._form_material()
-        except M.MaterialError as e:
-            self.log(str(e), tag="error")
-            return None
+    def _more(self) -> None:
+        self._menu().popup_under(self.more_button, upward=True)
+
+    def _toggle_log(self) -> None:
+        if self.log_card.winfo_manager():
+            self.log_card.grid_remove()
+        else:
+            self.log_card.grid()
+        self.scroll.refresh()
 
     def _new(self) -> None:
-        self._editing = None
-        self.tree.selection_remove(*self.tree.selection())
-        for var in self.vars.values():
-            var.set("")
-        self.vars["group"].set("Прочее")
+        MaterialDialog(self, None)
 
-    def _save(self) -> None:
-        try:
-            m = self.library.upsert(self._form_material(), replace_name=self._editing)
-        except M.MaterialError as e:
-            self.log(str(e), tag="error")
-            return
-        self._editing = m.name
+    def _edit(self) -> None:
+        current = self.library.get(self._selected) if self._selected else None
+        if current:
+            MaterialDialog(self, current)
+
+    def save_material(self, material: M.Material, *, replace_name: str | None = None) -> None:
+        saved = self.library.upsert(material, replace_name=replace_name)
+        self.search_var.set("")
+        self.group_var.set(ALL_GROUPS)
+        self._selected = saved.key
+        self._remember("material", saved.key)
         self._refresh()
-        self.log(f"Сохранено: «{m.name}», {m.density:g} г/см³.", tag="ok")
 
     def _star(self) -> None:
-        old = self.library.get(self._editing) if self._editing else None
-        if old is None:
-            self.log("Сначала сохраните материал.", tag="error")
-            return
-        self.library.upsert(M.Material(**{**old.as_dict(), "favorite": not old.favorite}))
-        self._refresh()
+        current = self.library.get(self._selected) if self._selected else None
+        if current:
+            self.library.upsert(replace(current, favorite=not current.favorite))
+            self._refresh()
 
     def _delete(self) -> None:
-        if self._editing and self.library.get(self._editing):
-            if self.ask(f"Удалить «{self._editing}» из библиотеки?", "Удалить?"):
-                self.library.remove(self._editing)
-                self._new()
-                self._refresh()
+        current = self.library.get(self._selected) if self._selected else None
+        if current and messagebox.askyesno("Удалить?", f"Убрать «{current.name}» из вашего списка? Детали, которым "
+                                           "он уже поставлен, не изменятся.", parent=self.root):
+            self.library.remove(current.name)
+            self._selected = None
+            self._refresh()
 
     def _add_seed(self) -> None:
         plan = self.library.plan_import(M.SEED)
         self.library.apply_import(plan)
         self._refresh()
-        self.log(f"Стартовый набор: {plan.summary()}. Источник плотности записан у каждого материала.", tag="ok")
+        self._show_result("ok", f"Добавлено готовых материалов: {len(plan.add)}.", "")
 
-    # --- обмен --------------------------------------------------------------------------------------
     def _import(self) -> None:
-        path = filedialog.askopenfilename(parent=self.root, title="Импорт материалов",
+        path = filedialog.askopenfilename(parent=self.root, title="Загрузить список материалов",
                                           filetypes=[("JSON или CSV", "*.json *.csv"), ("Все файлы", "*.*")])
         if not path:
             return
         try:
             items, problems = M.parse_exchange(Path(path).read_text(encoding="utf-8-sig"))
         except (M.MaterialError, OSError, UnicodeError) as e:
-            self.log(f"Импорт не удался: {e}", tag="error")
+            self._show_result("error", f"Не удалось загрузить список: {e}", "")
             return
         plan = self.library.plan_import(items, problems)
         for text in plan.problems:
@@ -258,15 +710,15 @@ class MaterialsWindow(ModWindow):
         overwrite = False
         if plan.conflicts:
             names = ", ".join(new.name for _old, new in plan.conflicts[:8])
-            overwrite = self.ask(f"{plan.summary()}.\nС тем же именем, но другими данными: {names}.\n"
-                                 "Заменить их данными из файла?", "Импорт")
+            overwrite = messagebox.askyesno("Загрузка списка", f"Эти материалы у вас уже есть, но с другими "
+                                            f"данными: {names}.\nЗаменить их данными из файла?", parent=self.root)
         count = self.library.apply_import(plan, overwrite=overwrite)
         self._refresh()
-        self.log(f"Импорт: {plan.summary()}; изменено записей: {count}.", tag="ok")
+        self._show_result("ok", f"Загружено материалов: {count}.", "")
 
     def _export(self) -> None:
-        types = [("JSON", "*.json"), ("CSV для Excel", "*.csv")]
-        path = filedialog.asksaveasfilename(parent=self.root, title="Экспорт материалов", filetypes=types,
+        types = [("Файл MKGA (JSON)", "*.json"), ("Таблица для Excel (CSV)", "*.csv")]
+        path = filedialog.asksaveasfilename(parent=self.root, title="Сохранить список материалов", filetypes=types,
                                             defaultextension=".json", initialfile="materials")
         if not path:
             return
@@ -276,98 +728,59 @@ class MaterialsWindow(ModWindow):
             with self.ctx.session("Экспорт библиотеки материалов") as session:
                 session.write_bytes(path, data)
         except Exception as exc:  # noqa: BLE001 - ошибка записи показывается, окно живёт
-            self.log(f"Не удалось сохранить файл: {exc}", tag="error")
+            self._show_result("error", f"Не удалось сохранить файл: {exc}", "")
             return
-        self.log(f"Экспортировано материалов: {len(items)} → {path}", tag="ok")
+        self._show_result("ok", f"Сохранено материалов: {len(items)}.", path)
 
-    def _choose_assembly(self) -> None:
-        path = filedialog.askopenfilename(parent=self.root, title="Сборка КОМПАС",
-                                          filetypes=[("Сборка КОМПАС", "*.a3d")])
-        if path:
-            self.asm_var.set(path)
 
-    def _show_changes(self, changes) -> None:
-        """В этом окне нет карточки «Изменения»: список файлов показываем в журнале (в базовом окне дерево)."""
-        if getattr(self, "changes_tree", None) is not None:
-            return super()._show_changes(changes)
-        for c in changes:
-            self.log(f"Файл: {Path(c.path).name} ({c.kind})", tag="muted")
+class MaterialDialog:
+    """Маленькое окно «свой материал»: название, плотность и откуда она."""
 
-    # --- применение (рабочий поток) ---------------------------------------------------------------
-    def _assembly_values(self, write: bool):
-        return (self._current_material(), self.asm_var.get().strip(), self.filter_var.get().strip(), write)
+    FIELDS = (("name", "Название (так будет в чертеже и спецификации)"), ("density", "Плотность, г/см³"),
+              ("group", "Раздел"), ("source", "Откуда плотность (паспорт, стандарт)"), ("note", "Заметка"))
 
-    def _apply_open(self, ctx, material) -> None:
-        if material is None:
-            ctx.log("Выберите или заполните материал.", tag="error")
-            return
+    def __init__(self, owner: MaterialsWindow, material: M.Material | None):
+        self.owner, self.material = owner, material
+        t = owner.theme
+        self.top = tk.Toplevel(owner.root)
+        self.top.title("Изменить материал" if material else "Свой материал")
+        self.top.configure(background=t.palette.surface)
+        self.top.transient(owner.root)
+        card = ttk.Frame(self.top, style="CardInner.TFrame", padding=t.pad)
+        card.pack(fill="both", expand=True)
+        card.columnconfigure((0, 1), weight=1, uniform="dlg")
+        self.vars = {}
+        for i, (key, label) in enumerate(self.FIELDS):
+            value = getattr(material, key) if material else ("Прочее" if key == "group" else "")
+            var = self.vars[key] = tk.StringVar(value=_number(value) if key == "density" and material else value)
+            ttk.Label(card, text=label, style="Card.Small.Muted.TLabel").grid(
+                row=2 * i, column=0, columnspan=2, sticky="w", pady=(t.px(6), 0))
+            if key == "group":
+                widget = ttk.Combobox(card, textvariable=var, values=owner.library.groups(), width=44)
+            else:
+                widget = ttk.Entry(card, textvariable=var, style="Card.TEntry", width=46)
+            widget.grid(row=2 * i + 1, column=0, columnspan=2, sticky="ew")
+        self.error = ttk.Label(card, style="Materials.Error.TLabel", wraplength=t.px(420), justify="left")
+        self.error.grid(row=20, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        ttk.Button(card, text="Отмена", style="Card.TButton", command=self.top.destroy).grid(
+            row=21, column=0, sticky="ew")
+        ttk.Button(card, text="Сохранить", style="Card.Primary.TButton", command=self.save).grid(
+            row=21, column=1, sticky="ew", padx=(t.pad_small, 0))
+        self.top.bind("<Escape>", lambda _e: self.top.destroy())
+        self.top.bind("<Return>", lambda _e: self.save())
+        owner.dialog = self
+
+    def save(self) -> None:
+        data = {key: var.get() for key, var in self.vars.items()}
+        old = self.material
+        if old:                        # штриховка, цвет и избранное в окне не правятся, но не теряются
+            data.update(hatch=old.hatch, color=old.color, favorite=old.favorite)
         try:
-            kompas = ctx.kompas()
-            doc = active_document(kompas)
-            if doc is None or not str(document_path(doc) or "").lower().endswith(".m3d"):
-                ctx.log("Откройте деталь в КОМПАС: активный документ не деталь.", tag="error")
-                return
-            report = M.apply_to_open_part(kompas, doc, material)
-            ctx.log(f"«{material.name}» ({material.density:g} г/см³) поставлен открытой детали: было "
-                    f"«{report['old_material'] or '—'}», масса {_g(report['mass_before_g'])} → "
-                    f"{_g(report['mass_after_g'])}. Изменено в памяти КОМПАС: сохраните деталь сами, "
-                    "отмена: закрыть без сохранения.", tag="ok")
-        except Exception as exc:  # noqa: BLE001 - понятная ошибка в журнале
-            ctx.log(f"Не удалось поставить материал: {exc}", tag="error")
-
-    def _apply_assembly(self, ctx, values) -> None:
-        material, path, name_filter, write = values
-        if material is None:
-            ctx.log("Выберите или заполните материал.", tag="error")
+            self.owner.save_material(M.Material(**data), replace_name=old.name if old else None)
+        except M.MaterialError as e:
+            self.error.configure(text=str(e))
             return
-        work = Path(tempfile.gettempdir()) / f"mkga-materials-{uuid.uuid4().hex[:10]}"   # build_material_copies сама убирает
-        try:
-            kompas = ctx.kompas()
-            path = path or active_assembly_path(kompas)
-            if not path:
-                ctx.log("Нет активной сборки: выберите файл .a3d.", tag="error")
-                return
-            found = bulk.walk(kompas, path)
-            chosen = bulk.select(found.parts.values(), name=name_filter or None)
-            if not chosen:
-                ctx.log("Под фильтр не подошла ни одна деталь.", tag="error")
-                return
-            done, skipped = bulk.build_material_copies(kompas, work, chosen, material.name, material.density)
-            for info, _data, report, _stamp in done:
-                ctx.log(f"«{info.name}» × {info.quantity}: {report['old_material'] or '—'} → {material.name}, "
-                        f"масса {_g(report['mass_before_g'])} → {_g(report['mass_after_g'])}", tag="muted")
-            for text in skipped + found.errors:
-                ctx.log(f"Пропущено: {text}", tag="error")
-            if not done:
-                ctx.log("Менять нечего.", tag="muted")
-                return
-            with ctx.session(f"Материал «{material.name}» для {len(done)} деталей", dry_run=True) as preview:
-                for info, data, _r, _s in done:
-                    preview.write_bytes(info.path, data)
-            self.set_changes(preview.changes)
-            if not write:
-                ctx.log(f"Предпросмотр: изменится {len(done)} деталей. Нажмите «Применить к сборке».", tag="ok")
-                return
-            if not self.ask(f"Материал «{material.name}» получат деталей: {len(done)}. Откат одной кнопкой в "
-                            "«Истории изменений» хаба.", "Применить?"):
-                ctx.log("Применение отменено.", tag="muted")
-                return
-            for info, _d, _r, stamp in done:
-                now = info.path.stat()
-                if (now.st_mtime_ns, now.st_size) != (stamp.st_mtime_ns, stamp.st_size):
-                    ctx.log(f"Файл {info.path.name} изменился, пока шёл предпросмотр: повторите.", tag="error")
-                    return
-            with ctx.session(f"Материал «{material.name}» для {len(done)} деталей") as session:
-                for info, data, _r, _s in done:
-                    session.write_bytes(info.path, data)
-            self.set_changes(session.changes)
-            ctx.log(f"Материал «{material.name}» записан в деталей: {len(done)}.", tag="ok")
-        except Exception as exc:  # noqa: BLE001 - ошибка показывается, окно живёт
-            ctx.log(f"Не удалось применить материал: {exc}", tag="error")
-
-
-def _g(value) -> str:
-    return "—" if value is None else f"{value:.1f} г"
+        self.top.destroy()
 
 
 def _manifest_version(ctx) -> str:

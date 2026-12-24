@@ -278,23 +278,30 @@ class _suppress_os:
 
 # --- открытая деталь ---------------------------------------------------------------------------------
 
-def apply_to_open_part(kompas, doc, material: Material) -> dict:
+def apply_to_open_part(kompas, doc, material: Material, printing=None) -> dict:
     """Материал открытой детали ТОЛЬКО в памяти КОМПАС (файл не пишется): массы до и после.
+
+    С `printing` (:class:`mkga.core.printmass.PrintSettings`) в деталь пишется не плотность пластика, а эффективная
+    плотность напечатанной детали, чтобы масса в свойствах, штампе и спецификации учитывала заполнение.
+    В отчёте тогда есть `estimate`.
 
     Пользователь сам сохранит деталь, а отменит правку обычной отменой КОМПАС или закрытием без сохранения.
     """
+    from . import printmass
     from .kompas import KompasError
     from .model3d import Part
     part = Part.existing(kompas, doc)
     before = part.mass_g
     old = str(getattr(part.top, "Material", "") or "")
-    if not part.top.SetMaterial(material.name, float(material.density)):
+    estimate = printmass.estimate_part(part, float(material.density), printing) if printing is not None else None
+    density = estimate.effective_density if estimate else float(material.density)
+    if not part.top.SetMaterial(material.name, density):
         raise KompasError(f"КОМПАС не принял материал «{material.name}»")
     try:
         part.top.Update()
     except Exception:  # noqa: BLE001 - обновление не обязательно для записи свойства
         pass
-    return {"old_material": old, "mass_before_g": before, "mass_after_g": part.mass_g}
+    return {"old_material": old, "mass_before_g": before, "mass_after_g": part.mass_g, "estimate": estimate}
 
 
 # --- справочник плотностей КОМПАС (только разбор и сборка текста, файл не пишется) ----------------------
@@ -344,6 +351,14 @@ def _seed(name: str, density: float, group: str, source: str, note: str = "") ->
     return validate(Material(name=name, density=density, group=group, source=source, note=note))
 
 
+_SHOPIFY = "https://cdn.shopify.com/s/files/1/"
+
+
+def _polymaker(product: str, density, file: str) -> str:
+    value = density if isinstance(density, str) else f"{density:.2f}".replace(".", ",")
+    return f"Паспорт Polymaker {product}: {value} г/см³, ISO 1183 ({_SHOPIFY}0548/7299/7945/files/{file})"
+
+
 SEED: tuple[Material, ...] = (
     _seed("PLA (Ingeo 3D850)", 1.24, "3D-печать",
           "Паспорт NatureWorks Ingeo 3D850: 1,24 г/см³, ASTM D792 "
@@ -352,6 +367,38 @@ SEED: tuple[Material, ...] = (
     _seed("PETG (Eastar 6763)", 1.27, "3D-печать",
           "Паспорт Eastman Eastar 6763: 1,27 г/см³, ISO 1183 / ASTM D792 "
           "(https://sushengpolymer.com/media/pdf/iTs23c_Eastar-6763.pdf)"),
+    _seed("PLA (PolyLite PLA)", 1.17, "3D-печать", _polymaker("PolyLite PLA", 1.17, "PolyLite_PLA_TDS_EN_V5.4.pdf")),
+    _seed("PLA+ (PolyLite PLA Pro)", 1.23, "3D-печать",
+          _polymaker("PolyLite PLA Pro", 1.23, "Polylite_PLA_Pro_TDS_EN_V5.4.pdf")),
+    _seed("PLA-CF (PolyLite PLA-CF)", 1.29, "3D-печать",
+          _polymaker("PolyLite PLA-CF", 1.29, "PolyLite_PLA-CF_TDS_EN_V5.4.pdf"), "С углеродным волокном"),
+    _seed("PETG (PolyLite PETG)", 1.25, "3D-печать",
+          _polymaker("PolyLite PETG", 1.25, "PolyLite_PETG_TDS_EN_V5.4.pdf")),
+    _seed("ABS (PolyLite ABS)", 1.04, "3D-печать", _polymaker("PolyLite ABS", 1.04, "PolyLite_ABS_TDS_EN_V5.4.pdf")),
+    _seed("ABS-GF (Bambu ABS-GF)", 1.08, "3D-печать",
+          f"Паспорт Bambu ABS-GF: 1,08 г/см³, ISO 1183 ({_SHOPIFY}0574/3116/2995/files/"
+          "Bambu_ABS-GF_Technical_Data_Sheet.pdf)", "Со стекловолокном"),
+    _seed("ASA (PolyLite ASA)", 1.13, "3D-печать", _polymaker("PolyLite ASA", 1.13, "PolyLite_ASA_TDS_EN_V5.4.pdf"),
+          "Уличные детали; у других марок ASA плотность бывает около 1,07"),
+    _seed("PC (PolyLite PC)", 1.19, "3D-печать", _polymaker("PolyLite PC", 1.19, "PolyLite_PC_TDS_EN_V5.4.pdf")),
+    _seed("TPU 95A (PolyFlex TPU95)", 1.22, "3D-печать",
+          _polymaker("PolyFlex TPU95", "1,20-1,24", "PolyFlex_TPU95_TDS_EN_V5.4.pdf"),
+          "Гибкий; в паспорте диапазон 1,20-1,24, взята середина"),
+    _seed("Нейлон CoPA (PolyMide CoPA)", 1.12, "3D-печать",
+          _polymaker("PolyMide CoPA", 1.12, "PolyMide_CoPA_TDS_V5.4.pdf"), "Сополимер PA6 и PA66"),
+    _seed("PA12-CF (Fiberon PA12-CF10)", 1.06, "3D-печать",
+          _polymaker("Fiberon PA12-CF10", 1.06, "TDS_FIBERON_PA12-CF10_V1.1_EN.pdf"), "С углеродным волокном"),
+    _seed("PA12-GF30 (Fibrex)", 1.23, "3D-печать",
+          f"Паспорт FIBREX PA12 GF30: 1,23 г/см³, ISO 1183 ({_SHOPIFY}0625/4185/6821/files/"
+          "FIBREX_PA12_GF30_TDS_v1.0.pdf)", "Со стекловолокном"),
+    _seed("PVB (PolySmooth)", 1.10, "3D-печать", _polymaker("PolySmooth", 1.10, "PolySmooth_TDS_EN_V5.4.pdf")),
+    _seed("PMMA (rigid.ink)", 1.19, "3D-печать",
+          f"Паспорт rigid.ink PMMA: 1,19 г/см³, ISO 1183 ({_SHOPIFY}0714/6487/files/rigid.ink_PMMA.pdf)"),
+    _seed("PEEK (Thermax PEEK)", 1.30, "3D-печать",
+          f"Паспорт Thermax PEEK: 1,30 г/см³, ISO 1183 ({_SHOPIFY}0625/4185/6821/files/Themax_PEEK_TDS_v3.pdf)"),
+    _seed("PP (сополимер, листовой)", 0.905, "Пластики",
+          f"Паспорт Plastec Polypropylene: 905 кг/м³, ISO 1183 ({_SHOPIFY}0312/1912/2316/files/"
+          "Polypropylene-Datasheet.pdf)"),
     _seed("PA12 (Vestamid LX9012)", 1.01, "Пластики",
           "Паспорт Evonik Vestamid LX9012 nc: 1010 кг/м³, ISO 1183 (база materialdatacenter.com)",
           "Нейлон PA12; плотность у наполненных марок выше"),
@@ -362,8 +409,27 @@ SEED: tuple[Material, ...] = (
           "Паспорт DuPont Delrin 500P: 1,42 г/см³, ISO 1183 "
           "(https://salesplastics.com/wp-content/uploads/2025/09/DUPONT-Delrin®-500P.pdf)",
           "Гомополимер; у сополимера POM-C около 1,41"),
+    _seed("Алюминий 6082-T6", 2.70, "Металлы",
+          "Паспорт Aalco 6082-T6: 2,70 г/см³ (https://www.aalco.co.uk/datasheets/"
+          "Aluminium-Alloy_6082-T6~T651_148.ashx)"),
+    _seed("Алюминий 7075-T6", 2.81, "Металлы",
+          "Паспорт Clinton Aluminum по данным Alcoa: 2,81 г/см³ "
+          "(https://www.clintonaluminum.com/wp-content/uploads/2014/08/Grade-7075-Text-data.pdf)"),
+    _seed("Оргстекло (Plexiglas GS)", 1.19, "Пластики",
+          "Технические данные PLEXIGLAS GS/XT 211-1: 1,19 г/см³, ISO 1183 "
+          "(https://www.plexiglas.de/files/plexiglas-content/pdf/technische-informationen/211-1-PLEXIGLAS-GS-XT-EN.pdf)",
+          "Литой акрил PMMA"),
+    _seed("Фанера берёзовая (Riga Wood)", 0.715, "Дерево",
+          "Plywood Handbook, Latvijas Finieris: 670-760 кг/м³, EN 323 "
+          "(https://www.finieris.com/wp-content/uploads/2026/05/RigaWood_PlywoodHandbook.pdf)",
+          "Взята середина диапазона; зависит от влажности и толщины"),
+    _seed("Резина EPDM/SBR, листовая 65 ShA", 1.35, "Резина",
+          "Паспорт The Rubber Company RC0348: 1,35 (https://therubbercompany.com/wp-content/uploads/2022/10/"
+          "RC0348-Commercial-Grade-EPDM-Rubber-Sheet-Datasheet.pdf)",
+          "У разных смесей EPDM от 1,2 до 1,5: уточните у своей"),
     _seed("Алюминий 6061-T6", 2.70, "Металлы",
           "Типовое значение Aluminum Association, 2,7 г/см³ "
           "(https://www.aerospacemetals.com/wp-content/uploads/2023/06/Aluminum-6061-T6-6061-T651.pdf)"),
 )
-# Не добавлены (источник не найден или значения расходятся): ABS, Д16Т, AISI 304 и 316, нержавеющие по ГОСТ.
+# Не добавлены (источник не найден или значения расходятся): Д16Т, AISI 304 и 316, ПЭ, ПВХ, фторопласт (PTFE), МДФ.
+# Стали, латунь и бронзу по ГОСТ не дублируем: они есть в справочнике плотностей КОМПАС.

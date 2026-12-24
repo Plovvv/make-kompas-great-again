@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import assembly, inspect3d
-from .kompas import KompasError
+from .kompas import KompasError, com_errors
 
 MAX_DEPTH = 8
 MAX_PARTS = 300
@@ -67,7 +67,7 @@ def walk(kompas, path: str | Path, *, max_depth: int = MAX_DEPTH, read_props: bo
             result.errors.append(f"Слишком глубокая вложенность у {asm.name}: глубже {max_depth}")
             return
         try:
-            summary = summaries.get(_key(asm)) or assembly.summarize_assembly(kompas, asm)
+            summary = summaries.get(_key(asm)) or assembly.summarize_assembly(kompas, asm, use_open=True)
         except (KompasError, OSError) as e:
             result.errors.append(f"Не прочитана сборка {asm.name}: {e}")
             return
@@ -162,10 +162,11 @@ def mass_report(parts: Iterable[PartInfo]) -> dict:
     return {"total_g": total, "by_material": by_material, "unknown": unknown}
 
 
-def set_material_copy(kompas, session, src: Path, dst: Path, material: str, density: float) -> dict:
+def set_material_copy(kompas, session, src: Path, dst: Path, material: str, density) -> dict:
     """Задать материал детали-КОПИИ `src` и сохранить в `dst`; вернуть масса до и после.
 
     `src` должен быть копией во временной папке: исходный файл пользователя не открывается на запись.
+    `density` это число или функция от открытой детали (своя плотность у каждой: 3D-печать с заполнением).
     """
     from . import params3d
     from .model3d import Part
@@ -173,7 +174,8 @@ def set_material_copy(kompas, session, src: Path, dst: Path, material: str, dens
         part = Part.existing(kompas, doc)
         before = part.mass_g
         old = str(getattr(part.top, "Material", "") or "")
-        if not part.top.SetMaterial(material, float(density)):
+        value = density(part) if callable(density) else density
+        if not part.top.SetMaterial(material, float(value)):
             raise KompasError(f"КОМПАС не принял материал {material!r} для {src.name}")
         with contextlib.suppress(Exception):
             part.top.Update()
@@ -182,7 +184,7 @@ def set_material_copy(kompas, session, src: Path, dst: Path, material: str, dens
     return {"old_material": old, "mass_before_g": before, "mass_after_g": after}
 
 
-def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], material: str, density: float):
+def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], material: str, density):
     """Материал на КОПИЯХ деталей во временной папке `work`: ([(информация, байты, отчёт, штамп файла)], пропущено).
 
     Файлы пользователя не меняются; запись готовых байтов делает вызывающий через сессию отката.
@@ -194,7 +196,7 @@ def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], materi
         store = BackupStore(work / "backups")      # служебное хранилище во временной папке
         session = store.begin("materials", "Предпросмотр материала")
         for number, info in enumerate(chosen):
-            if info.mass_g is not None and info.material == material and \
+            if not callable(density) and info.mass_g is not None and info.material == material and \
                     info.density_g_cm3 is not None and abs(info.density_g_cm3 - density) < 1e-9:
                 skipped.append(f"{info.path.name}: материал уже такой")
                 continue
@@ -212,3 +214,73 @@ def build_material_copies(kompas, work: Path, chosen: Iterable[PartInfo], materi
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return done, skipped
+
+
+# --- сборки, открытые в КОМПАС, пока меняются файлы их деталей -------------------------------------------
+# Открытая сборка держит старые детали в памяти: сохранив её после записи, пользователь вернул бы старое в файлы.
+# Поэтому несохранённое сначала сохраняется (с согласия), сборка закрывается, файлы пишутся, сборка открывается снова.
+
+@dataclass
+class OpenAssembly:
+    doc: Any
+    path: Path
+    changed: bool                 # есть несохранённые изменения (если узнать нельзя, считаем, что есть)
+
+
+def open_assemblies_using(kompas, files: Iterable[Path]) -> list[OpenAssembly]:
+    """Открытые в КОМПАС сборки, в составе которых (и в подсборках) есть хотя бы один из файлов `files`."""
+    wanted = {_key(Path(f).resolve()) for f in files}
+    found = []
+    for doc in inspect3d._documents(kompas):
+        path = inspect3d.document_path(doc)
+        if path is None or path.suffix.lower() != ".a3d":
+            continue
+        walked = walk(kompas, path, read_props=False)
+        if walked.errors:
+            raise KompasError("Не прочитана открытая сборка: " + "; ".join(walked.errors[:3]))
+        if wanted & {_key(info.path.resolve()) for info in walked.parts.values()}:
+            found.append(OpenAssembly(doc, path, _changed(doc)))
+    return found
+
+
+def _changed(doc) -> bool:
+    try:
+        return bool(doc.Changed)
+    except Exception:  # noqa: BLE001 - свойство не читается: безопаснее считать, что изменения есть
+        return True
+
+
+def save_open_assembly(session, item: OpenAssembly, files: Iterable[Path]) -> None:
+    """Сохранить открытую сборку пользователя (по его согласию), со снимками её и файлов деталей для отката."""
+    session.track(item.path)
+    for path in files:
+        session.track(path)
+    with com_errors(f"сохранение {item.path.name}"):
+        ok = item.doc.Save()
+    if ok is False or _changed(item.doc):
+        raise KompasError(f"КОМПАС не сохранил {item.path.name}: сохраните сборку сами и повторите")
+    item.changed = False
+
+
+@contextlib.contextmanager
+def closed_while_writing(kompas, items: list[OpenAssembly]):
+    """Закрыть сборки без несохранённых изменений на время записи файлов и открыть снова (и при ошибке тоже)."""
+    if any(_changed(item.doc) for item in items):
+        raise KompasError("В открытой сборке есть несохранённые изменения: ничего не записано, повторите")
+    active = inspect3d._active_document(kompas)
+    active_path = inspect3d.document_path(active) if active is not None else None
+    closed: list[OpenAssembly] = []
+    try:
+        for item in items:
+            with com_errors(f"закрытие {item.path.name}"):
+                item.doc.Close(0)            # изменений нет: закрытие ничего не теряет
+            closed.append(item)
+        yield
+    finally:
+        reopened = {}
+        for item in closed:
+            reopened[_key(item.path)] = kompas.open_document(item.path)
+        if active_path is not None and _key(active_path) in reopened:
+            with contextlib.suppress(Exception):
+                reopened[_key(active_path)].Active = True
+

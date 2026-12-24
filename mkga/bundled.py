@@ -34,6 +34,8 @@ class BundledMod:
     tags: tuple[str, ...]
     path: Path
     sha256: str
+    updated: str = ""                                  # дата последнего изменения мода (ГГГГ-ММ-ДД), если известна
+    changes: tuple[tuple[str, str], ...] = ()          # «что нового»: (версия, текст) из CHANGELOG, новые первыми
 
     @property
     def tag(self) -> str:
@@ -76,7 +78,9 @@ def load_bundled(directory: str | Path | None = None) -> tuple[list[BundledMod],
             if sha256_file(path) != str(item["sha256"]).lower():
                 raise ValueError("хеш файла не совпал с индексом")
             mods.append(BundledMod(item["id"], item["name"], item["description"], str(item["version"]),
-                                   tuple(item.get("tags", ())), path, str(item["sha256"]).lower()))
+                                   tuple(item.get("tags", ())), path, str(item["sha256"]).lower(),
+                                   str(item.get("updated", "")),
+                                   tuple((str(v), str(t)) for v, t in item.get("changes", ()))))
         except (KeyError, TypeError, ValueError) as e:
             problems.append(f"мод из поставки {item.get('id', '?') if isinstance(item, dict) else '?'}: {e}")
     return mods, problems
@@ -104,8 +108,13 @@ def bundled_by_id(bundled: Sequence[BundledMod]) -> dict[str, BundledMod]:
     return {b.id: b for b in bundled}
 
 
-def write_bundle(mod_dirs: Sequence[Path], out_dir: Path) -> list[BundledMod]:
-    """Собрать архивы модов в `out_dir` и записать индекс (используется при сборке exe)."""
+def write_bundle(mod_dirs: Sequence[Path], out_dir: Path, *, changelog: str = "",
+                 root: Path | None = None) -> list[BundledMod]:
+    """Собрать архивы модов в `out_dir` и записать индекс (используется при сборке exe).
+
+    `changelog` (текст CHANGELOG.md) и `root` (корень репозитория) дают «что нового» и дату изменения мода.
+    """
+    from .changelog import last_change_date, mod_changes
     from .release import build_release
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -113,8 +122,11 @@ def write_bundle(mod_dirs: Sequence[Path], out_dir: Path) -> list[BundledMod]:
     for mod_dir in mod_dirs:
         info = build_release(mod_dir, out_dir)
         m = info.manifest
-        mods.append(BundledMod(m.id, m.name, m.description, m.version, tuple(m.tags), info.path, info.sha256))
+        updated = last_change_date(root, Path(mod_dir).resolve().relative_to(Path(root).resolve()).as_posix()) if root else ""
+        mods.append(BundledMod(m.id, m.name, m.description, m.version, tuple(m.tags), info.path, info.sha256,
+                               updated, tuple(mod_changes(changelog, m.name))))
     index = {"schema": 1, "mods": [{"id": b.id, "name": b.name, "description": b.description, "version": b.version,
-                                    "tags": list(b.tags), "file": b.path.name, "sha256": b.sha256} for b in mods]}
+                                    "tags": list(b.tags), "file": b.path.name, "sha256": b.sha256, "updated": b.updated,
+                                    "changes": [list(c) for c in b.changes]} for b in mods]}
     (out_dir / INDEX_NAME).write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return mods

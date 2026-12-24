@@ -13,6 +13,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # даты изменения модов в поставке берутся из истории git
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
