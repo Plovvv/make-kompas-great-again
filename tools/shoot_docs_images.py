@@ -3,7 +3,7 @@
     xvfb-run -a -s "-screen 0 1700x1100x24" python tools/shoot_docs_images.py light|dark <папка>
 
 Нужны Tk и Pillow (инструмент разработки). Нужны размер экрана не меньше 1600x1000. Результат скопировать в docs/images/
-как <имя>-light.png и <имя>-dark.png (versions и agent пока снимаются руками: нужны данные проекта и разговор).
+как <имя>-light.png и <имя>-dark.png (versions пока снимается руками; агент: tools/shoot_agent_readme.py).
 """
 import sys, time, shutil, tempfile, gc, os
 from pathlib import Path
