@@ -22,7 +22,7 @@ from mkga.release_stage import label as stage_label
 from mkga.ui.base import WindowBase
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
-from mkga.ui.theme import LIGHT, Palette, screen_size
+from mkga.ui.theme import Palette, screen_size
 
 from . import drawing, pictures, place, sets, stack_view
 from .builder import NONSTANDARD_MARK, BuildError, Request, apply_overrides, create_part, editable_keys, plan
@@ -59,7 +59,7 @@ def default_folder() -> Path:
 TIGHT_HEIGHT = 760          # страница ниже этого (в пикселях при 100 %): тесное окно, чертежу отдаётся всё место
 
 class ComponentsWindow(WindowBase):
-    def __init__(self, ctx, catalog: Catalog, *, version: str = "", palette: Palette = LIGHT,
+    def __init__(self, ctx, catalog: Catalog, *, version: str = "", palette: Palette | None = None,
                  user_dir: Path | None = None, builtin_dir: Path | None = None, names_file: Path | None = None,
                  parent=None):
         super().__init__(ctx, "Каталог комплектующих: MKGA", size=(1260, 800), min_size=(1020, 640),
@@ -278,6 +278,7 @@ class ComponentsWindow(WindowBase):
         # T14/T16: всё содержимое карточки прокручивается (колесо, полоса), когда карточку сузили или раскрыли «Размеры»
         self.dims_scroll = ScrollFrame(outer, style="CardInner.TFrame")
         self.dims_scroll.grid(row=0, column=0, sticky="nsew")
+        self.dims_scroll.canvas.bind("<Configure>", self._wrap_params, add="+")
         card = self.dims_scroll.inner
         card.columnconfigure(0, weight=1)
         card.columnconfigure(1, weight=1)
@@ -370,6 +371,18 @@ class ComponentsWindow(WindowBase):
             self.legend_frame.columnconfigure(col, weight=1)
         return card
 
+    def _wrap_params(self, _event=None) -> None:
+        """Переносить тексты «Параметров» по ширине блока: в узкой колонке (вкладка хаба) они не обрезаются."""
+        if not hasattr(self, "std_source"):
+            return
+        limit = self.theme.px(225 if self._tight else 340)
+        width = self.dims_scroll.canvas.winfo_width()
+        if width > 1:
+            limit = max(self.theme.px(160), min(limit, width - self.theme.px(4)))
+        for label in (self.std_title, self.std_aliases, self.length_hint, self.std_verified, self.std_source):
+            if str(label.cget("wraplength")) != str(limit):
+                label.configure(wraplength=limit)
+
     def _fit_drawing(self, _event=None) -> None:
         """Тесное окно (ниже TIGHT_HEIGHT): высота и ширина отдаются чертежу, чтобы числа не налезали друг на друга.
 
@@ -390,8 +403,7 @@ class ComponentsWindow(WindowBase):
                                   padx=0 if tight else ((0, t.px(4)) if button is self.fav_btn else (t.px(4), 0)),
                                   pady=(0, t.px(4)) if tight else 0)
         self._head_buttons.grid_configure(row=15 if tight else 1)    # сначала типоразмер, кнопки имён ниже
-        for label in (self.std_title, self.std_aliases, self.length_hint, self.std_verified, self.std_source):
-            label.configure(wraplength=t.px(225 if tight else 340))
+        self._wrap_params()
         for box, width in ((self.size_box, 12), (self.length_box, 12), (self.class_box, 28)):
             box.configure(width=9 if tight else width)         # растянуты по колонке (sticky), ширина лишь запрошенная
         wide = screen_size(self.root)[0] >= t.px(1500)

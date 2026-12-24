@@ -16,7 +16,7 @@ from mkga.core import export
 from mkga.core.api5 import document_path
 from mkga.core.export_com import KompasExporter
 from mkga.ui.popup import PopupMenu
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 from mkga.ui.window import ModWindow
 
 ON, OFF, NONE = "☑", "☐", "—"
@@ -40,7 +40,7 @@ class ExportWindow(ModWindow):
     #: Подмена в тестах: что делает файлы.
     exporter_class = KompasExporter
 
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.listing: export.Listing | None = None
         self.selection: dict[str, set[str]] = {}
         self.cancel_event = threading.Event()

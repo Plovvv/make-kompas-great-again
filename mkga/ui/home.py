@@ -476,7 +476,8 @@ class HomePage(ttk.Frame):
                     widget = self._build_tile(card, cell)
                 half = self.theme.pad_small // 2
                 widget.grid(row=row + index // columns, column=index % columns, sticky="nsew",
-                            padx=(0, self.theme.pad_small), pady=half)
+                            # после последнего столбца зазора нет: сетка доходит до правого края, как шапка
+                            padx=(0, 0 if index % columns == columns - 1 else self.theme.pad_small), pady=half)
                 self._widgets.append(widget)
             row += (len(group) + columns - 1) // columns
         self.scroll.canvas.yview_moveto(min(self.scroll.canvas.yview()[0], 1.0))

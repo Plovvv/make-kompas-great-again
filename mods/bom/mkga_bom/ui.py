@@ -19,7 +19,7 @@ from mkga.core.api5 import document_path
 from mkga.release_stage import label as stage_label
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 from mkga.ui.window import ModWindow
 
 from . import export
@@ -56,7 +56,7 @@ def parse_stock(text: str) -> tuple[float, ...]:
 
 
 class BomWindow(ModWindow):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.bom: Bom | None = None
         self.plans: dict = {}
         self.section_settings: dict[str, dict] = {}

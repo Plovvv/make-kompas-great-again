@@ -957,11 +957,11 @@ class SettingsPageMixin:
                        command=lambda n=name: self._set_theme_from_page(n)).pack(side="left", padx=(0, t.pad_small))
         ttk.Button(card, text="MKGA в меню КОМПАС…", style="Card.TButton",
                    command=self._kompas_menu).grid(row=2, column=0, sticky="w", pady=(t.pad_small, 0))
-        ttk.Button(card, text="Папка модов", style="Card.Ghost.TButton",
+        ttk.Button(card, text="Папка модов", style="Card.TButton",
                    command=self._open_mods_dir).grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
-        ttk.Button(card, text="Папка журналов", style="Card.Ghost.TButton",
+        ttk.Button(card, text="Папка журналов", style="Card.TButton",
                    command=self._open_log_dir).grid(row=4, column=0, sticky="w", pady=(t.pad_small, 0))
-        ttk.Button(card, text="Удалить MKGA…", style="Card.Ghost.TButton",
+        ttk.Button(card, text="Удалить MKGA…", style="Card.TButton",
                    command=self._uninstall).grid(row=5, column=0, sticky="w", pady=(t.pad, 0))
         if callable(getattr(self, "check_updates_now", None)):
             self._build_update_box(page).grid(row=3, column=0, sticky="ew", pady=(t.pad, 0))

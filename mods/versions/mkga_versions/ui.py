@@ -44,7 +44,7 @@ from mkga.runner import ModContext
 from mkga.ui.base import WindowBase
 from mkga.ui.popup import PopupMenu
 from mkga.ui.split import Split
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 from mkga.vcs import refs, view
 from mkga.vcs.credentials import CredentialError, default_store
 from mkga.vcs.git import Cancelled, VcsError, ensure_git, find_git
@@ -64,7 +64,7 @@ MOD_TITLE = "GitCAD"
 
 
 class VersionsWindow(WindowBase):
-    def __init__(self, ctx: ModContext, folder: str | Path | None = None, *, palette: Palette = LIGHT,
+    def __init__(self, ctx: ModContext, folder: str | Path | None = None, *, palette: Palette | None = None,
                  git: str | Path | None = None, folder_label: str | None = None, auto_kompas: bool = True,
                  ask_folder=None, credentials=None, provider_factory=None, open_url=None, parent=None):
         self.folder = Path(folder).expanduser() if folder else None

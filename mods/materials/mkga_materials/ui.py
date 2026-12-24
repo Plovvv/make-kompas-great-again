@@ -26,12 +26,11 @@ from mkga.core import materials as M
 from mkga.core import printmass as P
 from mkga.core.api5 import document_path
 from mkga.core.model3d import Part
-from mkga.core.settings import Settings
 from mkga.release_stage import label as stage_label
 from mkga.ui.base import com_thread
 from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
-from mkga.ui.theme import LIGHT, Palette, palette_by_name
+from mkga.ui.theme import Palette
 from mkga.ui.window import ModWindow
 
 ALL_GROUPS = "Все разделы"
@@ -106,7 +105,7 @@ def _number(value: float) -> str:
 
 
 class MaterialsWindow(ModWindow):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         path = Path(ctx.data_dir) / "materials" / "library.json"
         first_run = not path.exists()
         self.library = M.Library(path)
@@ -184,6 +183,7 @@ class MaterialsWindow(ModWindow):
         self._log_shown = False
         self._arrange(not self.embedded)                  # отдельное окно маленькое, вкладка обычно широкая
         self.scroll.bind("<Configure>", lambda e: self._arrange(e.width < t.px(WIDE_FROM)), add="+")
+        self.scroll.canvas.bind("<Configure>", lambda _e: self.root.after_idle(self._fit_list), add="+")
         self.footer = self.build_footer(root)
         self.footer.grid(row=2, column=0, sticky="ew")
         self._trim()
@@ -214,9 +214,24 @@ class MaterialsWindow(ModWindow):
             self.log_card.grid(row=2, column=1, sticky="new", pady=(0, gap))
         if not self._log_shown:
             self.log_card.grid_remove()
-        self.tree.configure(height=4 if narrow else 6)
+        if not getattr(self, "_selected", None):
+            self.choice_label.configure(text=self._pick_hint())
+        self.tree.configure(height=6)
         self._trim()
         self.scroll.refresh()
+
+    def _fit_list(self) -> None:
+        """Узкое окно: лишнюю высоту отдать списку материалов (не меньше 6 строк); широкому хватает растяжения."""
+        if self._closing or not hasattr(self, "footer"):
+            return
+        rows = 6
+        if self._narrow:
+            self.page.update_idletasks()
+            row = int(ttk.Style(self.root).lookup("Treeview", "rowheight") or self.theme.px(26))
+            spare = self.scroll.canvas.winfo_height() - self.scroll.inner.winfo_reqheight()
+            rows = max(6, min(14, int(self.tree.cget("height")) + spare // row))
+        if int(self.tree.cget("height")) != rows:
+            self.tree.configure(height=rows)
 
     def _trim(self) -> None:
         """Отдельное узкое окно низкое: название уже стоит в заголовке окна, а нижняя строка нужна только по делу."""
@@ -492,6 +507,10 @@ class MaterialsWindow(ModWindow):
         except (M.MaterialError, P.PrintError):
             return None
 
+    def _pick_hint(self) -> str:
+        """Подсказка шага 3, пока материал не выбран: в узком окне список сверху, в широком слева."""
+        return f"Сначала выберите материал в списке {'выше' if self._narrow else 'слева'}."
+
     def _update_action(self) -> None:
         """Подпись и доступность главной кнопки и прогноз массы по выбранному."""
         material = self.library.get(self._selected) if self._selected else None
@@ -506,7 +525,7 @@ class MaterialsWindow(ModWindow):
         else:
             self.filter_box.grid_remove()
         self.choice_label.configure(text=f"{material.name}, {_number(material.density)} г/см³" if material
-                                    else "Сначала выберите материал в списке слева.")
+                                    else self._pick_hint())
         settings = self._print_settings() if printed else None
         forecast = ""
         if printed and settings is None:
@@ -891,7 +910,6 @@ def _manifest_version(ctx) -> str:
 
 
 def run_app(ctx) -> None:
-    theme = Settings(Path(ctx.data_dir).parent / "hub" / "settings.json").get("theme", "system")
-    window = MaterialsWindow(ctx, palette=palette_by_name(str(theme)))
+    window = MaterialsWindow(ctx)
     window.start_watching()
     window.mainloop()

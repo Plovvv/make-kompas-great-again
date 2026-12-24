@@ -17,9 +17,11 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from ..installer import default_mods_dir
 from ..mcp.confirm import Decision, read_open_after, save_open_after
 from . import mod_icon
-from .theme import apply_theme, enable_dpi_awareness, screen_size, system_palette
+from .base import hub_palette
+from .theme import apply_theme, enable_dpi_awareness, screen_size
 
 HEADER = "ИИ просит создать файлы"
 REPLACE_WARNING = "Заменить существующий файл (прежний уйдёт в корзину)"
@@ -154,7 +156,7 @@ class ConfirmWindow:
 
         enable_dpi_awareness()
         self.root = tk.Tk()
-        self.theme = apply_theme(self.root, system_palette())
+        self.theme = apply_theme(self.root, hub_palette(default_mods_dir().parent / "data"))
         self.root.title(WINDOW_TITLE)
         self.window_icon = mod_icon.WindowIcon(self.root, mod_icon.IconChoice(mod_icon.MKGA, "mcp"))
         self.window_icon.install()                  # значок MKGA вместо пера Tk (T09)

@@ -13,14 +13,14 @@ from tkinter import filedialog, ttk
 
 from mkga import automations as A
 from mkga.release_stage import label as stage_label
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 from mkga.ui.window import ModWindow
 
 ALL = "Все категории"
 
 
 class AutomationsWindow(ModWindow):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.items: list[A.Automation] = []
         self.shown: list[A.Automation] = []
         self.vars: dict[str, tk.Variable] = {}

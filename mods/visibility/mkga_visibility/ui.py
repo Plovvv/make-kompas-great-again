@@ -17,7 +17,7 @@ from mkga.core.kompas import KompasError, KompasVersionError, com_thread
 from mkga.release_stage import label as stage_label
 from mkga.ui import dock
 from mkga.ui.base import WindowBase
-from mkga.ui.theme import LIGHT, Palette
+from mkga.ui.theme import Palette
 
 POLL_MS = 1500
 TITLE = "Показать только выбранное"
@@ -26,7 +26,7 @@ FASTENER_CHOICES = ((V.FASTENERS_SAME, "как всё остальное"), (V.F
 
 
 class VisibilityWindow(WindowBase):
-    def __init__(self, ctx, *, version: str = "", palette: Palette = LIGHT, parent=None):
+    def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.snapshots = None
         self.fastener_cache: dict[str, bool] = {}
         self._polling = False

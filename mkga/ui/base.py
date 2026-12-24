@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import queue
+from pathlib import Path
 import threading
 import tkinter as tk
 import traceback
@@ -20,9 +21,10 @@ from typing import Callable
 from ..core.kompas import KompasError, com_thread
 from ..core.safe_io import SafeIOError
 from ..manifest import ManifestError, load_manifest
+from ..core.settings import Settings
 from ..runner import ModContext
 from . import app_identity, mod_icon, split
-from .theme import LIGHT, Palette, Theme, apply_theme, enable_dpi_awareness, screen_size
+from .theme import Palette, Theme, apply_theme, enable_dpi_awareness, palette_by_name, screen_size
 
 _PILL = {"ok": "PillOk.TLabel", "error": "PillError.TLabel", "muted": "PillMuted.TLabel"}
 
@@ -62,9 +64,18 @@ def _inherited_theme(parent: tk.Misc, palette: Palette) -> Theme:
     return getattr(root, "_mkga_theme", None) or apply_theme(root, palette)
 
 
+def hub_palette(data_root: str | Path) -> Palette:
+    """Палитра по теме, выбранной в настройках хаба (`<data_root>/hub/settings.json`); без них системная."""
+    name = Settings(Path(data_root) / "hub" / "settings.json").get("theme", "system")
+    return palette_by_name(str(name))
+
+
 class WindowBase:
     def __init__(self, ctx: ModContext, title: str, *, size: tuple[int, int], min_size: tuple[int, int],
-                 palette: Palette = LIGHT, parent: tk.Misc | None = None):
+                 palette: Palette | None = None, parent: tk.Misc | None = None):
+        # palette=None: тема хаба, одна для вкладок и отдельных окон всех модов
+        if palette is None:
+            palette = hub_palette(Path(ctx.data_dir).parent)
         # parent: построить окно внутри рамки вкладки хаба. Своего Tk, заголовка,
         # геометрии и mainloop тогда нет: тема и цикл событий принадлежат хабу.
         self.embedded = parent is not None

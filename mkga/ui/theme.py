@@ -670,11 +670,15 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
                     darkcolor=p.surface)
     style.configure("TNotebook.Tab", background=p.bg, foreground=p.muted, bordercolor=p.border,
                     lightcolor=p.bg, darkcolor=p.bg, padding=(px(14), px(6)), borderwidth=1, font=default)
+    # Выбранный ярлык как включённый сегмент хаба: заливка, а высота та же, что у соседних (у clam она меньше).
+    on = look.selected
     style.map("TNotebook.Tab",
-              background=[("selected", p.surface), ("active", p.accent_soft)],
-              lightcolor=[("selected", p.surface), ("active", p.accent_soft)],
-              darkcolor=[("selected", p.surface), ("active", p.accent_soft)],
-              foreground=[("selected", p.accent), ("active", p.text)])
+              padding=[("selected", (px(14), px(6)))], expand=[("selected", (0, 0, 0, 0))],
+              background=[("selected", on.fill), ("active", look.ghost_hover)],
+              bordercolor=[("selected", on.border)],
+              lightcolor=[("selected", on.fill), ("active", look.ghost_hover)],
+              darkcolor=[("selected", on.fill), ("active", look.ghost_hover)],
+              foreground=[("selected", on.text), ("active", p.text)])
 
     style.configure("TSeparator", background=p.border)
     style.configure("TPanedwindow", background=p.bg)
