@@ -44,7 +44,7 @@ class RenameCase(unittest.TestCase):
         return doc
 
     def run_rename(self, new_name="Кронштейн 2", **kw):
-        plan = rename.plan_rename(self.part, new_name, self.folder, self.k)
+        plan = rename.plan_rename(self.part, new_name, self.folder, self.k, relink=True)
         kw.setdefault("opener", self.fake_opener)
         with self.store.begin("rename", "t") as session:
             return plan, rename.apply_rename(plan, self.k, session, **kw)
@@ -72,7 +72,7 @@ class PlanTests(RenameCase):
 
     def test_any_open_document_blocks(self):
         doc = self.k.open_document(self.sub)
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         self.assertFalse(plan.ok)
         self.assertEqual([p.name for p in plan.open_docs], ["Узел.a3d"])
         self.assertEqual(plan.open_changed, [])
@@ -82,16 +82,46 @@ class PlanTests(RenameCase):
                 rename.apply_rename(plan, self.k, s, opener=self.fake_opener)
         self.assertTrue(self.part.exists())
         doc.Changed = True
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         self.assertEqual([p.name for p in plan.open_changed], ["Узел.a3d"])
         self.assertTrue(any("несохранённые" in line for line in plan.lines()))
 
     def test_other_missing_part_blocks(self):
         lost = self.folder / "Потерян.m3d"
         write_a3d(self.sub, [str(self.part), str(lost)])
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         self.assertFalse(plan.ok)
         self.assertTrue(any("Потерян" in p for p in plan.problems))
+
+
+class SimpleModeTests(RenameCase):
+    """Режим по умолчанию: только файл, сборки не трогаем, предупреждение показывается заранее."""
+
+    def test_plan_warns_and_ignores_open_assemblies(self):
+        self.k.open_document(self.sub)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        self.assertTrue(plan.ok)
+        text = "\n".join(plan.lines())
+        self.assertIn("Не прочитан файл компонента", text)
+        self.assertIn("Узел.a3d", text)
+
+    def test_open_source_still_blocks(self):
+        self.k.open_document(self.part)
+        self.assertFalse(rename.plan_rename(self.part, "Новая", self.folder, self.k).ok)
+
+    def test_only_file_is_renamed_and_undo(self):
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        with self.store.begin("rename", "t") as session:
+            result = rename.apply_rename(plan, self.k, session)
+            sid = session.info.id
+        self.assertEqual(result.repointed, [])
+        self.assertFalse(self.part.exists())
+        self.assertTrue(plan.dst.exists())
+        for asm in (self.sub, self.top, self.other):
+            self.assertEqual(asm.read_bytes(), self.bytes_before[asm])
+        self.assertTrue(self.store.undo(sid).ok)
+        self.assertTrue(self.part.exists())
+        self.assertFalse(plan.dst.exists())
 
 
 class ApplyTests(RenameCase):
@@ -109,7 +139,7 @@ class ApplyTests(RenameCase):
 
     def test_undo_restores_everything(self):
         with self.store.begin("rename", "t") as session:
-            plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+            plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
             rename.apply_rename(plan, self.k, session, opener=self.fake_opener)
             sid = session.info.id
         report = self.store.undo(sid)
@@ -119,7 +149,7 @@ class ApplyTests(RenameCase):
 
     def test_failure_rolls_back_files_and_closes_docs(self):
         top_doc_count = self.k.app7.Documents.Count
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         original = self.k.save_as
         calls = []
 
@@ -140,7 +170,7 @@ class ApplyTests(RenameCase):
         self.assertEqual(self.k.app7.Documents.Count, top_doc_count)
 
     def test_opener_failure_rolls_back(self):
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
 
         def broken(assembly, new_file):
             raise rename.RenameError("окно замены не появилось")
@@ -154,20 +184,20 @@ class ApplyTests(RenameCase):
             self.assertEqual(path.read_bytes(), data, path.name)
 
     def test_link_not_changed_is_error(self):
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         with self.assertRaises(rename.RenameError):
             with self.store.begin("rename", "t") as s:
                 rename.apply_rename(plan, self.k, s, opener=lambda a, f: self.k.open_document(a, visible=False))
         self.assertTrue(self.part.exists())
 
     def test_no_opener_is_error(self):
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         with self.assertRaises(rename.RenameError):
             with self.store.begin("rename", "t") as s:
                 rename.apply_rename(plan, self.k, s)
 
     def test_dry_run_touches_nothing(self):
-        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k)
+        plan = rename.plan_rename(self.part, "Новая", self.folder, self.k, relink=True)
         with self.store.begin("rename", "t", dry_run=True) as session:
             rename.apply_rename(plan, self.k, session, opener=self.fake_opener)
             changes = session.changes
@@ -180,6 +210,8 @@ if __name__ == "__main__":
 
 
 class ModLogicTests(RenameCase):
+    relink = False
+
     def setUp(self):
         super().setUp()
         import sys
@@ -196,7 +228,7 @@ class ModLogicTests(RenameCase):
         self.logs.append((text, tag))
 
     def values(self, name="Новая"):
-        return {"file": str(self.part), "new_name": name, "folder": str(self.folder), "title": "", "marking": ""}
+        return {"relink": self.relink, "file": str(self.part), "new_name": name, "folder": str(self.folder), "title": "", "marking": ""}
 
     def test_preview_writes_nothing(self):
         from mkga_rename import logic
@@ -216,8 +248,7 @@ class ModLogicTests(RenameCase):
 
     def test_execute_confirmed(self):
         from mkga_rename import logic
-        result = logic.execute(self.ctx, self.values(), self.log, self.changes.extend, lambda m, q: True,
-                                opener=self.fake_opener)
+        result = logic.execute(self.ctx, self.values(), self.log, self.changes.extend, lambda m, q: True)
         self.assertEqual(result.dst.name, "Новая.m3d")
         self.assertFalse(self.part.exists())
         self.assertEqual(len([s for s in self.store.sessions() if s.mod_id == "rename"]), 1)

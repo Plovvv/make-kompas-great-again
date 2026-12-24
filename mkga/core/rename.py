@@ -1,17 +1,16 @@
-"""Переименование детали или сборки без потери ссылок (задача M01).
+"""Переименование детали или сборки (задача M01).
 
-Способ выбран по живым пробам на КОМПАС v25 (23.12.2026, `docs/RENAME.md`): программно (API7, API5, правка `.a3d`) ссылку
-существующего компонента сменить нельзя, а штатное окно КОМПАС «Не прочитан файл компонента» с кнопкой «Заменить...»
-работает. Порядок:
+Живые пробы на КОМПАС v25 (`docs/RENAME.md`): ссылку существующего компонента программно сменить нельзя (API7, API5,
+правка `.a3d` не помогли), а ведение штатного окна «Не прочитан файл компонента» через UI Automation сработало лишь
+в одном запуске из пяти, проверить результат не удалось. Поэтому по умолчанию (`relink=False`):
 
-1. Проверка имени, поиск сборок папки, где файл вставлен напрямую, проверка, что в КОМПАС НЕТ открытых документов и что
-   в этих сборках нет других потерянных деталей (иначе «Для всех» заменило бы и их).
-2. Чтение состояния каждой сборки до (состав, положения, фиксация, сопряжения, масса), закрытие.
-3. Копия файла под новым именем, старый в корзину (сессия `safe_io`).
-4. Каждая сборка открывается, как из Проводника; `opener(сборка, новый файл)` (в моде: наблюдатель окна на UI
-   Automation, «Для всех», «Заменить...», выбор файла) возвращает открытый документ; сверка с состоянием «до»,
-   сохранение через `Kompas.save_as`, закрытие, повторное открытие и проверка ссылок.
-5. Любая ошибка: сессия откатывает файлы, открытые документы закрываются без сохранения.
+1. Проверка имени, поиск сборок папки, где файл вставлен (список и предупреждение показываются ДО переименования).
+2. Копия файла под новым именем, старый в корзину (сессия `safe_io`, откат одним действием). Сборки не меняются:
+   при следующем открытии КОМПАС сам спросит файл, пользователь нажимает «Для всех» и «Заменить...».
+
+Режим `relink=True` (заготовка, в моде не включён): сборки проводятся через окно замены `opener(сборка, файл)`, с
+проверкой состава, положений, сопряжений и массы, сохранением и повторным открытием; для него в КОМПАС не должно быть
+открытых документов.
 
 Правка `.a3d` в обход КОМПАС запрещена (`docs/GITCAD_AUDIT.md`).
 """
@@ -50,6 +49,7 @@ class RenamePlan:
     scan_errors: list[tuple[Path, str]] = field(default_factory=list)
     open_docs: list[Path] = field(default_factory=list)       # открытые в КОМПАС документы: с ними не работаем
     open_changed: list[Path] = field(default_factory=list)    # из них с несохранёнными правками (мод их не трогает)
+    relink: bool = False                                      # True: ссылки меняет мод через окно замены (не включено в моде)
 
     @property
     def ok(self) -> bool:
@@ -58,7 +58,10 @@ class RenamePlan:
     def lines(self) -> list[str]:
         """Что изменится, для показа перед подтверждением."""
         out = [f"Файл: {self.src.name} → {self.dst.name}"]
-        out += [f"Сменить ссылку в сборке: {p}" for p in self.direct]
+        if self.relink:
+            out += [f"Сменить ссылку в сборке: {p}" for p in self.direct]
+        else:
+            out += [f"Ссылка в сборке потеряется, КОМПАС спросит файл при открытии: {p}" for p in self.direct]
         out += [f"Без правок (ссылка через подсборку): {p}" for p in self.indirect]
         out += [f"НЕЛЬЗЯ: в КОМПАС открыт документ {p.name}"
                 + (" (несохранённые правки, мод его не трогает)" if p in self.open_changed else "; закройте его")
@@ -121,10 +124,10 @@ def _changed(doc) -> bool:
         return True
 
 
-def plan_rename(src: str | Path, new_name: str, folder: str | Path, kompas=None) -> RenamePlan:
+def plan_rename(src: str | Path, new_name: str, folder: str | Path, kompas=None, *, relink: bool = False) -> RenamePlan:
     """Что будет изменено. Ничего не пишет и не открывает."""
     source = Path(src)
-    plan = RenamePlan(src=source, dst=target_path(source, new_name))
+    plan = RenamePlan(src=source, dst=target_path(source, new_name), relink=relink)
     if source.suffix.lower() not in SUPPORTED:
         plan.problems.append("переименовываются только детали .m3d и сборки .a3d")
     if not source.is_file():
@@ -150,12 +153,21 @@ def plan_rename(src: str | Path, new_name: str, folder: str | Path, kompas=None)
     plan.warnings.append("сборки вне папки поиска не видны: ссылки в них придётся указать вручную")
     for path, reason in scan.errors:
         plan.warnings.append(f"сборка не прочитана ({path.name}): {reason}")
-    for assembly in plan.direct:
-        for raw in _missing_refs(assembly, source):
-            plan.problems.append(f"в сборке {assembly.name} уже есть потерянная деталь {raw}: окно замены коснулось бы и её")
+    if not relink and plan.direct:
+        plan.warnings.append(
+            "КОМПАС не позволяет менять ссылку компонента из программы (проверено на v25), поэтому ссылки в перечисленных "
+            "сборках после переименования потеряются: при следующем открытии сборки КОМПАС покажет окно «Не прочитан файл "
+            "компонента». Нажмите «Для всех» и «Заменить...», укажите новый файл и сохраните сборку. До этого сборки "
+            "будут открываться без детали.")
+    if relink:
+        for assembly in plan.direct:
+            for raw in _missing_refs(assembly, source):
+                plan.problems.append(f"в сборке {assembly.name} уже есть потерянная деталь {raw}: окно замены коснулось бы и её")
     if kompas is not None:
         for doc in _open_documents(kompas):
             path = document_path(doc) or Path("(без имени)")
+            if not relink and _path_key(path) != _path_key(source):
+                continue                       # файлы сборок мы не трогаем: их открытость не мешает
             plan.open_docs.append(path)
             if _changed(doc):
                 plan.open_changed.append(path)
@@ -236,9 +248,18 @@ def apply_rename(plan: RenamePlan, kompas, session, *, opener: Opener | None = N
     if session.dry_run:
         session.track(plan.dst)
         session.delete(plan.src)
-        for assembly in plan.direct:
-            session.track(assembly)
+        if plan.relink:
+            for assembly in plan.direct:
+                session.track(assembly)
         return RenameResult(plan.src, plan.dst, list(plan.direct), [])
+    if not plan.relink:
+        session.write_bytes(plan.dst, plan.src.read_bytes())
+        log(f"создан файл {plan.dst.name}")
+        if title is not None or marking is not None:
+            log("название и обозначение при простом переименовании не меняются")
+        session.delete(plan.src)
+        log(f"старый файл {plan.src.name} в корзине")
+        return RenameResult(plan.src, plan.dst, [], [])
     if opener is None:
         raise RenameError("не задан способ замены ссылки (opener)")
     opened: list = []

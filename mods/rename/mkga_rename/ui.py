@@ -54,8 +54,9 @@ class RenameWindow(ModWindow):
         field("Файл", self.file_var, "Пусто: активная деталь или сборка КОМПАС.", self._choose_file)
         field("Новое имя файла", self.name_var, "Расширение .m3d или .a3d можно не писать.")
         field("Папка поиска сборок", self.folder_var, "Пусто: папка файла. Сборки вне папки не видны.", self._choose_folder)
-        field("Наименование (по желанию)", self.title_var)
-        field("Обозначение (по желанию)", self.marking_var)
+        ttk.Label(p, text="Внимание: КОМПАС не даёт менять ссылки из программы. Сборки из списка при следующем открытии "
+                          "спросят файл: «Для всех», «Заменить...», затем сохранить. Перед переименованием список покажется.",
+                  style="Card.Small.Muted.TLabel", wraplength=t.px(260)).grid(row=row, column=0, sticky="w", pady=(t.pad, 0))
 
     def _choose_file(self) -> None:
         path = filedialog.askopenfilename(parent=self.root, title="Деталь или сборка",

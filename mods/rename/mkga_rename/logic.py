@@ -33,7 +33,7 @@ def make_plan(ctx, values: dict, log: Callable[[str, str], None]) -> rename.Rena
     if not src:
         raise rename.RenameError("укажите файл или откройте сохранённую деталь или сборку в КОМПАС")
     folder = values.get("folder", "").strip() or str(Path(src).parent)
-    return rename.plan_rename(src, values.get("new_name", ""), folder, kompas)
+    return rename.plan_rename(src, values.get("new_name", ""), folder, kompas, relink=bool(values.get("relink")))
 
 
 def preview(ctx, values: dict, log, set_changes) -> rename.RenamePlan:
@@ -66,11 +66,11 @@ def execute(ctx, values: dict, log, set_changes, ask: Callable[[str, str], bool]
     if not ask("\n".join(plan.lines()), "Переименовать?"):
         log("Отменено.", "muted")
         return None
-    kompas = ctx.kompas()
+    kompas = ctx.kompas() if _has_kompas(ctx) else None
     title = values.get("title") or None
     marking = values.get("marking") or None
     with ctx.session(f"Переименование {plan.src.name} → {plan.dst.name}") as session:
-        result = rename.apply_rename(plan, kompas, session, opener=opener or dialog.DialogOpener(kompas),
+        result = rename.apply_rename(plan, kompas, session, opener=opener or (dialog.DialogOpener(kompas) if plan.relink else None),
                                      log=lambda text: log(text, ""), title=title, marking=marking)
         set_changes(session.changes)
     for check in result.checks:
