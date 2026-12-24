@@ -515,7 +515,9 @@ class MaterialsWindow(ModWindow):
             after = sum((r["mass_after_g"] or 0) * i.quantity for i, _d, r, _s in done)
             question = (f"Материал «{material.name}» получат деталей: {len(done)}. Их общая масса: "
                         f"{mass_text(before)} → {mass_text(after)}.\nФайлы деталей будут перезаписаны; вернуть "
-                        "можно в хабе MKGA, раздел «История изменений».")
+                        "можно в хабе MKGA, раздел «История изменений».\n\nЕсли сборка открыта в КОМПАС, после записи "
+                        "НЕ сохраняйте её: закройте без сохранения и откройте снова, иначе старый материал "
+                        "запишется обратно.")
             if problems:
                 question += f"\nНе получится изменить: {len(problems)} ({'; '.join(problems[:3])})."
             if not self.ask(question, "Записать?"):
@@ -531,8 +533,9 @@ class MaterialsWindow(ModWindow):
                     session.write_bytes(info.path, data)
             text = f"Готово: деталей {len(done)}, общая масса была {mass_text(before)}, стала {mass_text(after)}."
             ctx.log(text, tag="ok")
-            self.post("result", "ok", text, "Чтобы увидеть новое, закройте сборку в КОМПАС без сохранения и "
-                      "откройте снова." + (f" Пропущено деталей: {len(problems)}." if problems else ""))
+            self.post("result", "ok", text + "\nТеперь закройте сборку БЕЗ СОХРАНЕНИЯ и откройте снова.",
+                      "Если сохранить открытую сборку, старый материал может записаться обратно."
+                      + (f" Пропущено деталей: {len(problems)}." if problems else ""))
         except Exception as exc:  # noqa: BLE001 - ошибка показывается, окно живёт
             self._fail(ctx, f"Не удалось поставить материал: {exc}")
 
