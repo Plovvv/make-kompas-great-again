@@ -12,18 +12,21 @@
 `IPart7.Hidden` + `IPart7.Update()` пишутся и читаются; `Reference` и `Parent` читаются; выделенный компонент
 приходит с `ModelObjectType` 104, грань и вложенный компонент сводятся к компоненту верхнего уровня;
 `IKompasDocument.Changed` становится True. Раздел спецификации через `IPropertyKeeper` компонента не читается (None),
-поэтому крепёж определяется по файлу детали. Скорость: 52 компонента быстрее 2 с, 200 компонентов 25-30 с.
+поэтому крепёж определяется по файлу детали. Скорость: 52 компонента быстрее 2 с, 200 компонентов от 6 до 30 с (разные прогоны).
 Не проверено: «Отменить» КОМПАС, `InheritVisible` со значением True.
 """
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..ui import dock
 from . import com_iface, inspect3d, selection
 from . import constants as C
 from .api5 import document_path
@@ -34,6 +37,8 @@ FASTENER_SECTION = 25                       # раздел спецификац�
 FASTENERS_SAME, FASTENERS_KEEP, FASTENERS_HIDE = "same", "keep", "hide"
 MODE_ONLY, MODE_HIDE = "only", "hide"
 _SNAPSHOTS = "snapshots"
+QUIET_FROM = 20                             # с какого числа изменений выключать перерисовку окна КОМПАС
+_WM_SETREDRAW, _REDRAW_ALL = 0x000B, 0x0001 | 0x0004 | 0x0080 | 0x0400
 _ASSEMBLY_TYPES = (C.ksDocumentAssembly, C.ksDocumentTechnologyAssembly)
 
 
@@ -363,6 +368,31 @@ def _changed(doc) -> bool:
         return False
 
 
+@contextlib.contextmanager
+def quiet_window(changes: int):
+    """Не перерисовывать окно КОМПАС, пока меняется видимость многих компонентов.
+
+    Замер на живом v25 (24.12.2026, `tools/probe_visibility_speed.py`, 202 компонента): 8,7 с с перерисовкой,
+    5,7 с без неё, картинка после та же. Быстрее не выходит: без `Update()` каждого компонента на экране ничего
+    не скрывается. Перерисовка всегда включается обратно; пока она выключена, окно мода нельзя закрывать
+    (поток оборвётся и окно КОМПАС останется замершим).
+    """
+    hwnd = None
+    if os.name == "nt" and changes >= QUIET_FROM:
+        with contextlib.suppress(OSError):
+            hwnd = dock.Win32().find_kompas()
+    if not hwnd:
+        yield
+        return
+    user32 = ctypes.windll.user32
+    user32.SendMessageW(hwnd, _WM_SETREDRAW, 0, 0)
+    try:
+        yield
+    finally:
+        user32.SendMessageW(hwnd, _WM_SETREDRAW, 1, 0)
+        user32.RedrawWindow(hwnd, None, None, _REDRAW_ALL)
+
+
 def apply(view: View, mode: str, snapshots: Snapshots, fastener_mode: str = FASTENERS_SAME,
           fastener_set: set[int] = frozenset()) -> Result:
     """Оставить только выделенное или скрыть выделенное. Снимок пишется на диск ДО первого изменения."""
@@ -374,14 +404,15 @@ def apply(view: View, mode: str, snapshots: Snapshots, fastener_mode: str = FAST
         return result
     snapshots.remember(view)
     before = _changed(view.doc)
-    for i, hidden in changes.items():
-        comp = view.components[i]
-        if not _set_hidden(comp, hidden):
-            result.failed.append(comp.name or comp.file)
-        elif hidden:
-            result.hidden += 1
-        else:
-            result.shown += 1
+    with quiet_window(len(changes)):
+        for i, hidden in changes.items():
+            comp = view.components[i]
+            if not _set_hidden(comp, hidden):
+                result.failed.append(comp.name or comp.file)
+            elif hidden:
+                result.hidden += 1
+            else:
+                result.shown += 1
     result.became_changed = not before and _changed(view.doc)
     return result
 
@@ -395,17 +426,20 @@ def restore(view: View, snapshots: Snapshots) -> Result:
     pairs = match(entries, view.components)
     result = Result(total=len(view.components), missing=len(entries) - len(pairs))
     before = _changed(view.doc)
+    todo = []
     for n, i in pairs.items():
         comp, was = view.components[i], entries[n]
         inherit_back = bool(was.get("inherit")) and comp.inherit is False
-        if comp.hidden == was["hidden"] and not inherit_back:
-            continue
-        if not _set_hidden(comp, was["hidden"], was.get("inherit")):
-            result.failed.append(comp.name or comp.file)
-        elif was["hidden"]:
-            result.hidden += 1
-        else:
-            result.shown += 1
+        if comp.hidden != was["hidden"] or inherit_back:
+            todo.append((comp, was))
+    with quiet_window(len(todo)):
+        for comp, was in todo:
+            if not _set_hidden(comp, was["hidden"], was.get("inherit")):
+                result.failed.append(comp.name or comp.file)
+            elif was["hidden"]:
+                result.hidden += 1
+            else:
+                result.shown += 1
     result.became_changed = not before and _changed(view.doc)
     if not result.missing and not result.failed:
         snapshots.put(view.key, None)

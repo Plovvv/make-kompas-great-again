@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from mkga.core import constants as C
 from mkga.core import visibility as V
@@ -170,6 +172,21 @@ class CoreTest(unittest.TestCase):
         view = V.read(kompas)
         self.assertEqual(V.plan(view, V.MODE_ONLY, V.FASTENERS_HIDE, found), {0: True, 2: True, 3: True, 4: True})
         self.assertEqual(V.plan(view, V.MODE_HIDE, V.FASTENERS_KEEP, found), {0: True} if 0 in view.selected else {})
+
+    def test_redraw_is_switched_back_on_after_error(self):
+        calls = []
+        user32 = type("U", (), {"SendMessageW": lambda _s, h, m, w, l: calls.append(w),
+                                "RedrawWindow": lambda _s, *a: calls.append("redraw")})()
+        win32 = type("W", (), {"find_kompas": lambda _s: 7})
+        with mock.patch.object(V, "os", SimpleNamespace(name="nt")), mock.patch.object(V.dock, "Win32", win32), \
+                mock.patch.object(V.ctypes, "windll", SimpleNamespace(user32=user32), create=True):
+            with self.assertRaises(RuntimeError), V.quiet_window(V.QUIET_FROM):
+                raise RuntimeError("КОМПАС отказал")
+            self.assertEqual(calls, [0, 1, "redraw"])
+            calls.clear()
+            with V.quiet_window(V.QUIET_FROM - 1):
+                pass
+            self.assertEqual(calls, [])
 
     def test_preview_counts(self):
         kompas, doc, items = self.make()

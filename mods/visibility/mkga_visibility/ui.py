@@ -249,7 +249,14 @@ class VisibilityWindow(WindowBase):
             ctx.log("КОМПАС теперь считает сборку изменённой. Мод её не сохраняет: решаете вы.", tag="muted")
 
     # --- закрытие ---------------------------------------------------------------------------------
+    def _on_close(self) -> None:
+        self.close()                    # без вопроса «закрыть всё равно?»: во время действия не закрываем
+
     def close(self) -> bool:
+        if self._busy:
+            # поток действия мог выключить перерисовку окна КОМПАС: дать ему закончить и включить обратно
+            self.log("Идёт смена видимости: закройте окно, когда она закончится.", tag="muted")
+            return False
         if self._poll_id is not None and not self._closing:
             try:
                 self.root.after_cancel(self._poll_id)
