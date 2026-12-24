@@ -131,7 +131,50 @@ COBALT = Design(
         ghost_hover="#1F2940", card_border="#26304A", field_border="#36425F",
         chrome=dict(_NAVY, bg="#0E1421", surface="#080C15", border="#26304A"), star="#F0A23C"))
 
-DESIGNS = {d.key: d for d in (GRAPHITE, AIR, COBALT)}
+# Пробы по мотивам библиотеки 21ar/open-ui (24.12.2026): только общие приёмы, без чужих логотипов, шрифтов и картинок.
+MIDNIGHT = Design(
+    key="d", title="Полночь", font="IBM Plex Sans", font_strong="IBM Plex Sans SemiBold", font_file="IBMPlexSans",
+    radius=6, card_radius=10, shadow=0, tiles="tint",
+    light=GRAPHITE.light,
+    dark=Look(
+        colors=dict(bg="#08090B", surface="#0F1013", border="#1E2025", border_strong="#2A2D34", text="#F4F5F8",
+                    muted="#8B8F9A", accent="#8B8CF8", accent_hover="#A2A3FA", accent_press="#7677E6",
+                    accent_soft="#17182A", on_accent="#FFFFFF", disabled_bg="#14151A", disabled_text="#4E515B"),
+        primary=_b("#5E60CE", "#7476E0", "#6B6DDB", "#5052BC", "#FFFFFF"),
+        secondary=_b("#15161A", "#262830", "#1B1D22", "#23252B", "#E4E6EC"),
+        soft=_b("#191A2E", "#34365E", "#202240", "#292B52", "#C4C5FF"),
+        selected=_b("#1D1F25", "#31343D", "#1D1F25", "#262931", "#FFFFFF"),
+        ghost_hover="#16171C", card_border="#1E2025", field_border="#262830"))
+
+PAPER = Design(
+    key="e", title="Бумага", font="Onest", font_strong="Onest SemiBold", font_file="Onest",
+    radius=8, card_radius=8, shadow=0, tiles="plain",
+    light=Look(
+        colors=dict(bg="#FBFAF7", surface="#FBFAF7", border="#E8E4DC", border_strong="#D8D3C8", text="#2B2824",
+                    muted="#7A756B", accent="#A4512B", accent_hover="#8F4523", accent_press="#7B3A1D",
+                    accent_soft="#F2ECE3", on_accent="#FFFFFF", disabled_bg="#F2F0EA", disabled_text="#ABA69B"),
+        primary=_b("#2B2824", "#2B2824", "#45413A", "#171512", "#FFFFFF"),
+        secondary=_b("#F1EEE7", "#F1EEE7", "#E9E5DC", "#E0DBD0", "#2B2824"),
+        soft=_b("#F5E6DC", "#F5E6DC", "#EFD9CB", "#E8CCBA", "#8F4523"),
+        selected=_b("#EBE7DE", "#EBE7DE", "#E4DFD4", "#DBD5C8", "#2B2824"),
+        ghost_hover="#F1EEE7", card_border="#E8E4DC", field_border="#DDD8CD", star="#B7791F"),
+    dark=AIR.dark)
+
+MONO = Design(
+    key="f", title="Монохром", font="Golos Text", font_strong="Golos Text SemiBold", font_file="GolosText",
+    radius=15, card_radius=4, shadow=0, tiles="ink",
+    light=Look(
+        colors=dict(bg="#FFFFFF", surface="#FFFFFF", border="#E6E6E6", border_strong="#D4D4D4", text="#000000",
+                    muted="#666666", accent="#000000", accent_hover="#333333", accent_press="#000000",
+                    accent_soft="#F4F4F4", on_accent="#FFFFFF", disabled_bg="#F4F4F4", disabled_text="#A3A3A3"),
+        primary=_b("#000000", "#000000", "#333333", "#000000", "#FFFFFF"),
+        secondary=_b("#FFFFFF", "#D4D4D4", "#F4F4F4", "#EAEAEA", "#000000"),
+        soft=_b("#000000", "#000000", "#333333", "#000000", "#FFFFFF"),
+        selected=_b("#000000", "#000000", "#333333", "#000000", "#FFFFFF"),
+        ghost_hover="#F4F4F4", card_border="#E2E2E2", field_border="#D4D4D4"),
+    dark=GRAPHITE.dark)
+
+DESIGNS = {d.key: d for d in (GRAPHITE, AIR, COBALT, MIDNIGHT, PAPER, MONO)}
 
 
 def current() -> Design | None:
@@ -181,6 +224,9 @@ def mod_tile(style: str, mod_id: str, size: int, dark: bool):
     if style == "tint":
         img.fill_sdf(sdf, dark_bg if dark else light_bg)
         ink = _mix(hue, "#FFFFFF", 0.55) if dark else hue
+    elif style == "plain":
+        img.fill_sdf(sdf, "#2A2833" if dark else "#F0ECE4")
+        ink = "#F2F0EA" if dark else "#2B2824"
     elif style == "ink":
         img.fill_sdf(sdf, "#2E2E35" if dark else "#222228")
     else:
