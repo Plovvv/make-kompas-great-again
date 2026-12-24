@@ -224,7 +224,16 @@ class WindowBase:
         self.log_text.grid(row=1, column=0, sticky="nsew")
         sb = ttk.Scrollbar(card, orient="vertical", command=self.log_text.yview, style="Log.Vertical.TScrollbar")
         sb.grid(row=1, column=1, sticky="ns")
-        self.log_text.configure(yscrollcommand=sb.set)
+        sb.grid_remove()
+
+        def scrolled(first, last) -> None:           # пустая полоса выглядит белой рамкой: показывать по делу
+            sb.set(first, last)
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                sb.grid_remove()
+            else:
+                sb.grid()
+
+        self.log_text.configure(yscrollcommand=scrolled)
         self.log_text.tag_configure("error", foreground=p.log_error)
         self.log_text.tag_configure("ok", foreground=p.log_ok)
         self.log_text.tag_configure("muted", foreground=p.log_muted)

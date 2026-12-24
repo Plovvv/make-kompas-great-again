@@ -87,6 +87,7 @@ class HomePage(ttk.Frame):
         self._release_shown = False             # на подробной странице «что нового» хаба
         self._cards: dict[str, home_model.ModCard] = {}
         self._widgets: list[ttk.Frame] = []
+        self._photos: dict[tuple, tk.PhotoImage | None] = {}
         self._headers: list[ttk.Label] = []
         self._drawn: tuple | None = None
         self._detail_drawn: tuple | None = None
@@ -121,8 +122,8 @@ class HomePage(ttk.Frame):
         head = self.head = ttk.Frame(self)      # хаб добавляет сюда плашку КОМПАС (колонки 1 и 2)
         head.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
         head.columnconfigure(0, weight=1)
-        ttk.Label(head, text="Мои моды", style="Title.TLabel").grid(
-            row=0, column=0, sticky="w")
+        self.title_label = ttk.Label(head, text="Мои моды", style="Title.TLabel")
+        self.title_label.grid(row=0, column=0, sticky="w")
         self.bell_button = ttk.Button(head, text="Уведомления", style="Ghost.TButton", width=0,
                                       command=self._show_notices)
         self.bell_button.grid(row=0, column=5, padx=(t.pad_small, 0))
@@ -152,19 +153,34 @@ class HomePage(ttk.Frame):
         head.bind("<Configure>", self.fit_head, add="+")
 
     def fit_head(self, _event=None) -> None:
-        """Если ссылки не помещаются в шапку, вместо них кнопка «Ещё»."""
+        """Если всё не помещается в строку, ссылки сворачиваются в «Ещё», а плашка КОМПАС уходит на вторую строку."""
         width = self.head.winfo_width()
         if width <= 1:
             return
-        others = [w for w in self.head.grid_slaves() if w not in (self.links_frame, self.more_button)]
-        need = sum(w.winfo_reqwidth() for w in others) + self.links_frame.winfo_reqwidth()
-        need += self.theme.pad_small * (len(others) + 2)
-        if need > width:
+        t = self.theme
+        fixed = (self.title_label, self.bell_button, self.settings_button)
+        # плашка и «Проверить», их добавляет хаб
+        extras = sorted((w for w in self.head.winfo_children() if w not in (*fixed, self.links_frame, self.more_button)),
+                        key=str)
+        extras.sort(key=lambda w: w.winfo_class() == "TButton")        # сначала плашка, потом кнопка
+        base = sum(w.winfo_reqwidth() + t.pad_small for w in fixed)
+        pills = sum(w.winfo_reqwidth() + t.pad_small for w in extras) + (t.pad if extras else 0)
+        collapsed = base + pills + self.links_frame.winfo_reqwidth() > width
+        if collapsed:
             self.links_frame.grid_remove()
             self.more_button.grid()
         else:
             self.more_button.grid_remove()
             self.links_frame.grid()
+        second_row = collapsed and base + pills + self.more_button.winfo_reqwidth() > width
+        left = 0
+        for column, widget in enumerate(extras, start=1):
+            if second_row:
+                widget.grid(row=1, column=0, columnspan=7, sticky="w", padx=(left, 0), pady=(t.pad_small, 0))
+                left += widget.winfo_reqwidth() + t.pad_small
+            else:
+                widget.grid(row=0, column=column, columnspan=1, sticky="e", pady=0,
+                            padx=(t.pad, t.pad_small) if column == 1 else 0)
 
     def more_menu(self) -> PopupMenu:
         menu = PopupMenu(self, self.theme)
@@ -177,6 +193,7 @@ class HomePage(ttk.Frame):
         card = self.banner_card = ttk.Frame(self, style="Banner.TFrame", padding=t.pad_small)
         card.grid(row=1, column=0, sticky="ew", pady=(0, t.pad_small))
         card.columnconfigure(1, weight=1)
+        card.bind("<Configure>", self._wrap_banner, add="+")
         ttk.Label(card, image=t.ui_icon("circle-arrow-up", t.palette.accent, 22), style="Banner.TLabel").grid(
             row=0, column=0, padx=t.pad_small)
         self.banner_label = ttk.Label(card, style="Banner.TLabel", justify="left")
@@ -190,6 +207,11 @@ class HomePage(ttk.Frame):
         self.banner_close.grid(row=0, column=4, padx=(t.pad_small, 0))
         self._decorate(self.banner_close, "x", t.palette.muted, text="")
         card.grid_remove()
+
+    def _wrap_banner(self, event) -> None:
+        buttons = (self.banner_news, self.banner_update, self.banner_close)
+        taken = sum(b.winfo_reqwidth() + self.theme.pad_small for b in buttons) + self.theme.px(70)
+        self.banner_label.configure(wraplength=max(self.theme.px(120), event.width - taken))
 
     def _build_list(self) -> None:
         t = self.theme
@@ -404,6 +426,8 @@ class HomePage(ttk.Frame):
             self._width = width
             if self._columns_for_width(width) != self.columns or self.view == "list":
                 self._render()
+            # после сужения и расширения окна на Windows содержимое однажды осталось узким: пересчитать ещё раз
+            self.after_idle(self.scroll.refresh)
 
     def _available_width(self) -> int:
         width = getattr(self, "_width", 0)
@@ -462,6 +486,12 @@ class HomePage(ttk.Frame):
         return list(self._widgets)
 
     def _photo(self, card: home_model.ModCard, size: int) -> tk.PhotoImage | None:
+        key = (card.mod_id, card.icon, size)
+        if key not in self._photos:           # значок рисуется на Python: при каждой перерисовке списка это долго
+            self._photos[key] = self._make_photo(card, size)
+        return self._photos[key]
+
+    def _make_photo(self, card: home_model.ModCard, size: int) -> tk.PhotoImage | None:
         choice = card.icon if isinstance(card.icon, mod_icon.IconChoice) else mod_icon.IconChoice(mod_icon.BADGE,
                                                                                                     card.mod_id)
         try:
@@ -618,9 +648,9 @@ class HomePage(ttk.Frame):
             actions.grid(row=2, column=1, sticky="w", pady=(t.pad_small, 0))
         else:
             actions.grid(row=0, column=3, rowspan=2, sticky="e")
-            text_width = width - size - version_width - actions.winfo_reqwidth() - t.px(80)
-            actions.update_idletasks()
-            text_width = width - size - version_width - actions.winfo_reqwidth() - t.px(60)
+            # ширина по кнопкам: update_idletasks здесь рисовал бы каждую строку недостроенной
+            actions_width = sum(b.winfo_reqwidth() + t.px(4) for b in (*main, *tools))
+            text_width = width - size - version_width - actions_width - t.px(60)
         text_width = max(t.px(140), text_width)
         head = card.name + (f"  ·  от {card.author}" if card.author else "")
         name = ttk.Label(row, text=self._fit(head, text_width, 1, self.theme.font_heading),
