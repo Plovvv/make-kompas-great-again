@@ -6,7 +6,8 @@ from pathlib import Path
 
 from mkga.bundled import load_bundled, write_bundle
 from mkga.changelog import mod_changes
-from mkga.mod_info import about_text, readme_text, zip_manifest, zip_size
+from mkga import home_model
+from mkga.mod_info import about_text, media_bytes, readme_text, zip_manifest, zip_size
 from tests.test_ui_browser import write_mod
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,7 +51,11 @@ class ChangelogTests(unittest.TestCase):
         for mod_id in BUNDLED_MODS:
             short, rest = about_text(ROOT / "mods" / mod_id)
             self.assertTrue(short and len(short) <= 110, f"{mod_id}: {short!r}")
-            self.assertIn("## Пример по шагам", rest, mod_id)
+            self.assertIn("## Как пользоваться", rest, mod_id)
+            pictures = home_model.split_about(rest)[0]
+            self.assertTrue(pictures, mod_id)
+            for _caption, name in pictures:
+                self.assertTrue(media_bytes(ROOT / "mods" / mod_id, None, name), f"{mod_id}: {name}")
 
 
 if __name__ == "__main__":

@@ -96,5 +96,20 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual(state["opens"], {"a": 2})
 
 
+from mkga import home_model
+
+
+class DetailTextTests(unittest.TestCase):
+    def test_split_about(self):
+        pictures, intro, sections = home_model.split_about("![Окно](media/w.png)\n\nВступление\n\n## Как\n\n1. Раз.")
+        self.assertEqual((pictures, intro, sections), ([("Окно", "media/w.png")], "Вступление", [("Как", "1. Раз.")]))
+
+    def test_brief_changes(self):
+        changes = (("1.2.0", "Темы: Альфа 1.2.0, Бета 0.4.3. Для всех."), ("1.2.0", "**Альфа 1.2.0:** стало быстрее. Два. Три."),
+                   ("1.1.0", "Значки: Альфа 1.1.0, Бета 0.4.2. Новые."))
+        self.assertEqual(home_model.brief_changes(changes, "Альфа"),
+                         [("1.2.0", "Стало быстрее. Два."), ("1.1.0", "Значки. Новые.")])
+
+
 if __name__ == "__main__":
     unittest.main()

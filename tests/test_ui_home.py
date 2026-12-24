@@ -128,6 +128,27 @@ class HomePageTests(unittest.TestCase):
         self.assertIsNone(self.page.selected)
         self.assertTrue(self.page.list_view.winfo_manager())
 
+    def test_sections_fold_and_pictures_show(self):
+        from pathlib import Path
+        png = (Path(__file__).resolve().parent.parent / "mods" / "agent" / "media" / "window.png").read_bytes()
+        self.page.on_readme = lambda _id: ("![Окно](media/a.png)\n\n## Как пользоваться\n\n1. Раз.", "Длинная инструкция")
+        self.page.on_media = lambda mod_id, name: png if name == "media/a.png" else b""
+        self.page.on_section = lambda *args: self.calls.append(("on_section", *args))
+        self.show()
+        self.page.show_mod("beta")
+        text = self.page.detail_text
+        hidden = lambda key: str(text.tag_cget(f"body:{key}", "elide")) in ("1", "true")
+        self.assertEqual([hidden(k) for k in ("Как пользоваться", "news", "readme")], [False, True, True])
+        self.assertEqual(len(text.window_names()), 1)
+        self.assertNotIn("![", text.get("1.0", "end"))
+        self.page.toggle_section("news")
+        self.page.toggle_section("Как пользоваться")
+        self.assertIn("▾  Что нового", text.get("1.0", "end"))
+        self.assertEqual(self.calls[-2:], [("on_section", "news", True), ("on_section", "Как пользоваться", False)])
+        self.page.show_list()
+        self.page.show_mod("beta")                           # выбор запомнен
+        self.assertEqual([hidden(k) for k in ("Как пользоваться", "news")], [True, False])
+
     def test_banner_and_notices(self):
         self.show(banner=self.HubBanner("9.9.9", "## Новое\n\n- пункт", "https://github.com/o/r/releases"))
         self.assertTrue(self.page.banner_card.winfo_manager())

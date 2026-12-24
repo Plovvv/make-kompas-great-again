@@ -14,6 +14,7 @@ from .manifest import MANIFEST_NAME, Manifest, parse_manifest
 README_NAME = "README.md"
 ABOUT_NAME = "about.md"      # простыми словами: первый абзац для карточки, дальше для чего и как пользоваться
 MAX_README = 200_000
+MAX_MEDIA = 3_000_000
 
 
 def _zip_text(path: Path, name: str, limit: int) -> str:
@@ -56,6 +57,28 @@ def about_text(mod_dir: str | Path | None, zip_path: str | Path | None = None) -
     text = _mod_text(ABOUT_NAME, mod_dir, zip_path).replace("\r\n", "\n").strip()
     head, _, rest = text.partition("\n\n")
     return " ".join(head.split()), rest.strip()
+
+
+def media_bytes(mod_dir: str | Path | None, zip_path: str | Path | None, name: str) -> bytes:
+    """Картинка или гифка мода (`media/...` из about.md); b"", если её нет или она слишком большая."""
+    parts = name.split("/")
+    if len(parts) != 2 or parts[0] != "media" or parts[1] in ("", ".", "..") or "\\" in name:
+        return b""
+    if mod_dir is not None:
+        path = Path(mod_dir) / parts[0] / parts[1]
+        try:
+            if path.is_file() and path.stat().st_size <= MAX_MEDIA:
+                return path.read_bytes()
+        except OSError:
+            pass
+    if zip_path:
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                if zf.getinfo(name).file_size <= MAX_MEDIA:
+                    return zf.read(name)
+        except (OSError, KeyError, zipfile.BadZipFile):
+            pass
+    return b""
 
 
 def folder_size(path: str | Path) -> int | None:
