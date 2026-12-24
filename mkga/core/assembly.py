@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 
-from . import com_iface, inspect3d
+from . import api5, com_iface, inspect3d
 from . import constants as C
 from .expr import RecipeError, number
 from .kompas import KompasError, com_errors
@@ -1147,18 +1147,22 @@ def _read_component(raw, folder: Path) -> dict:
     return item
 
 
-def summarize_assembly(kompas, path) -> dict:
+def summarize_assembly(kompas, path, *, use_open: bool = False) -> dict:
     """Сводка сохранённой сборки `.a3d`: масса, габарит, наименование, состав (файл, положение, фиксация).
 
     Открывается скрыто и только для чтения, закрывается без сохранения; чужой открытый документ не трогается
-    (те же правила, что у `inspect3d.summarize`). Чтение состава (`Parts`, `FileName`) проверено на v25; масса,
+    (те же правила, что у `inspect3d.summarize`). С `use_open` уже открытая у пользователя сборка читается из его
+    документа: только чтение, без пересчёта, закрытия и сохранения. Чтение состава (`Parts`, `FileName`) проверено на v25; масса,
     габарит, положение и фиксация компонентов на живом КОМПАС НЕ проверены: что не прочиталось, остаётся `None`.
     """
     src = Path(path).expanduser()
     if not src.is_file():
         raise KompasError(f"файл не найден: {src}")
     if inspect3d.is_open(kompas, src):
-        raise inspect3d._already_open(src)
+        opened = api5.find_open(kompas, src) if use_open else None
+        if opened is None:
+            raise inspect3d._already_open(src)
+        return _read_assembly(kompas, src, opened, update=False)
     active = inspect3d._active_document(kompas)
     doc = inspect3d._open_owned(kompas, src)
     try:
@@ -1172,14 +1176,15 @@ def summarize_assembly(kompas, path) -> dict:
     return summary
 
 
-def _read_assembly(kompas, src: Path, doc) -> dict:
+def _read_assembly(kompas, src: Path, doc, *, update: bool = True) -> dict:
     with com_errors("чтение сборки"):
         top = doc.TopPart
         parts = top.Parts
         components = [_read_component(parts.Part(i), src.parent.resolve()) for i in range(int(parts.Count))]
     mass = None
     with contextlib.suppress(Exception):
-        top.Update()
+        if update:                          # в чужом открытом документе ничего не пересчитываем
+            top.Update()
         mass = float(top.Mass)
     bbox = None
     with contextlib.suppress(Exception):
