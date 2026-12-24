@@ -519,12 +519,12 @@ class MaterialsWindow(ModWindow):
             question = (f"Материал «{material.name}» получат деталей: {len(done)}. Их общая масса: "
                         f"{mass_text(before)} → {mass_text(after)}.\nФайлы деталей будут перезаписаны; вернуть "
                         "можно в хабе MKGA, раздел «История изменений».")
-            if opened:
-                question += "\nОткрытая сборка на несколько секунд закроется и откроется уже с новым материалом."
             if unsaved:
                 names = ", ".join(f"«{item.path.name}»" for item in unsaved)
                 question += (f"\nВ открытой сборке {names} есть несохранённые изменения: перед записью она сохранится. "
                              "Если отказаться, ничего не сохранится и не изменится.")
+            if opened:
+                question += "\nОткрытая сборка на несколько секунд закроется и откроется уже с новым материалом."
             if problems:
                 question += f"\nНе получится изменить: {len(problems)} ({'; '.join(problems[:3])})."
             if not self.ask(question, "Записать?"):
