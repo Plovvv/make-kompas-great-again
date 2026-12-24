@@ -1,9 +1,17 @@
 # Экспорт сборки (M05)
 
-> **На живом КОМПАС ещё не проверено ничего** (23.12.2026). Логика и окно проверены на фейковом КОМПАС и под Xvfb
-> (`tests/test_export.py`). Проба API: `python tools/probe_export_api.py`, живой тест:
-> `MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_export -v`. Формат, который на v25 не удастся сохранить без
-> окон, из мода убирается.
+> **Проверено на живом КОМПАС v25 (25.0.5.0, 24.12.2026):** STEP, STL (деталь), PDF (чертёж через `Pdf2d.dll`),
+> DXF развёртки листовой детали (контур 105.969 x 60 и линия сгиба, без рамки и основной надписи), открытие STEP
+> обратно (объём 12000 совпал), `tests.test_live_export` 5 из 5, после экспорта в КОМПАС не остаётся наших документов.
+> Не проверено: учебная редакция, другие версии КОМПАС, сборки с несколькими уровнями на больших данных.
+> Проба API: `python tools/probe_export_api.py [reopen]`, живой тест:
+> `MKGA_LIVE_KOMPAS=1 python -m unittest tests.test_live_export -v`.
+>
+> Факты v25 для DXF: `Save()`/`SaveAs()` через позднее связывание возвращают `None` (успех проверять по файлу);
+> копию детали надо держать открытой скрытой, пока чертёж ссылается на неё (иначе вопрос «Сохранить?» про
+> массо-центровочные характеристики и зависание `AddStandartViews`); рамка и штамп убираются стилем оформления листа
+> `LayoutSheets.ItemByNumber(1).LayoutStyleNumber = 0` + `Update()`. Один раз из десятка `probe ... reopen` DXF не
+> создался («КОМПАС не создал файл»), повторить не удалось.
 
 ## Как устроено
 
@@ -23,7 +31,7 @@
 |---|---|---|---|
 | STEP, STL | API5 `ksDocument3D.SaveAsToAdditionFormat`, `AdditionFormatParam().format` | [справка SDK](https://help.ascon.ru/KOMPAS_SDK/23/ru-RU/ksdocument3d_saveastoadditionformat.html), примеры с форума АСКОН | коды формата (из библиотеки типов `format_STEP`, `format_STL`; запасные 3 и 6), нет ли окон, единицы и точность STL |
 | PDF | `Application.Converter(<папка КОМПАС>\Pdf2d.dll).Convert(cdw, pdf, 0, False)` | [форум АСКОН](https://forum.ascon.ru/index.php?topic=25301.100) | `ksSystemPath(5)` даёт нужную папку, нет окон, все листы |
-| DXF развёртки | копия детали: `SheetMetalBendUnfoldParameters.Unfold`; скрытый чертёж с одним видом 1:1 и `Unfold`; `ksDocument2D.ksSaveToDXF` | развёртка детали и вида проверены живьём (A25, `docs/MODEL3D.md`), сохранение в DXF нет | **не попадает ли в DXF рамка чертежа**, линии сгиба, размеры контура, вопрос «Сохранить?» у копии |
+| DXF развёртки | копия детали: `SheetMetalBendUnfoldParameters.Unfold`; скрытый чертёж с одним видом 1:1 и `Unfold`; `ksDocument2D.ksSaveToDXF` | развёртка детали и вида проверены живьём (A25, `docs/MODEL3D.md`), сохранение в DXF нет | проверено на v25 (рамки нет, контур 105.969 x 60, вопроса нет) |
 
 `IKompasDocument.SaveAs("x.stp")` для STEP не годится: пишет родной формат (проверено живьём раньше).
 

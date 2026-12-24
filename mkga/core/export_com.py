@@ -116,31 +116,35 @@ class KompasExporter:
         with tempfile.TemporaryDirectory(prefix="mkga-flat-", ignore_cleanup_errors=True) as tmp:
             copy = Path(tmp) / source.name
             shutil.copy2(source, copy)
-            thin = self._unfold_copy(copy)
             drawing = Path(tmp) / "flat.cdw"
-            self._flat_drawing(copy, thin, drawing)
+            # Копия остаётся открытой (скрыто), пока чертёж ссылается на неё: живой v25 (A25) иначе при открытии
+            # развёрнутой копии в чертеже спрашивает «Обновлены массо-центровочные характеристики. Сохранить?»
+            # и зависает на AddStandartViews. Закрывается копия без сохранения.
+            with params3d._opened(self.kompas, copy, read_only=False) as doc:
+                thin = self._unfold_copy(doc)
+                self._flat_drawing(copy, thin, drawing)
             self._save_dxf(drawing, target)
 
-    def _unfold_copy(self, copy: Path) -> int:
-        """Развернуть КОПИЮ детали и сохранить её; вернуть ось толщины листа (0 X, 1 Y, 2 Z)."""
-        with params3d._opened(self.kompas, copy, read_only=False) as doc:
-            with com_errors("развёртка"):
-                top = doc.TopPart
-                faces = [f for f in com_iface.get(top, "IFeature7", "ModelObjects", C.o3d_face) or ()
-                         if f.IsPlanar]
-                if not faces:
-                    raise ExportError("у детали нет плоских граней: развернуть не от чего")
-                base = max(faces, key=lambda f: float(f.GetArea(C.ksLUnMM)))
-                params = com_iface.get(top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
-                params.FixedFaces = base          # живой v25 (A25): без неподвижной грани развёртка не меняет деталь
-                params.Unfold = True
+    def _unfold_copy(self, doc) -> int:
+        """Развернуть открытую КОПИЮ детали и сохранить её; вернуть ось толщины листа (0 X, 1 Y, 2 Z)."""
+        with com_errors("развёртка"):
+            top = doc.TopPart
+            faces = [f for f in com_iface.get(top, "IFeature7", "ModelObjects", C.o3d_face) or ()
+                     if f.IsPlanar]
+            if not faces:
+                raise ExportError("у детали нет плоских граней: развернуть не от чего")
+            base = max(faces, key=lambda f: float(f.GetArea(C.ksLUnMM)))
+            params = com_iface.get(top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+            params.FixedFaces = base          # живой v25 (A25): без неподвижной грани развёртка не меняет деталь
+            params.Unfold = True
+            doc.RebuildDocument()
+            box = read_bounds(top)
+            # Дважды: после пересчёта v25 может считать копию изменённой.
+            # Save() в живом v25 возвращает None, а не True: ошибкой считаем только False.
+            for _ in range(2):
+                if doc.Save() is False:
+                    raise ExportError("КОМПАС не сохранил копию с развёрткой")
                 doc.RebuildDocument()
-                box = read_bounds(top)
-                # Дважды: после пересчёта v25 может считать копию изменённой и спросить «Сохранить?» при закрытии.
-                for _ in range(2):
-                    if not doc.Save():
-                        raise ExportError("КОМПАС не сохранил копию с развёрткой")
-                    doc.RebuildDocument()
         sizes = [box[i + 3] - box[i] for i in range(3)]
         return sizes.index(min(sizes))
 
@@ -155,6 +159,10 @@ class KompasExporter:
                     if not views.AddStandartViews(str(copy), drawing2d.PROJECTION_NAME, (kind,),
                                                   0.0, 0.0, 1.0, 20.0, 20.0):
                         raise ExportError("КОМПАС не построил вид развёртки")
+                    # Без рамки и основной надписи: в DXF только контур и линии сгиба (живой v25: стиль оформления 0).
+                    sheet = doc.LayoutSheets.ItemByNumber(1)
+                    sheet.LayoutStyleNumber = 0.0
+                    sheet.Update()
                     view = views.View(before)
                     origin = drawing2d._project(view, (0, 0, 0))
                     unit = [0.0, 0.0, 0.0]
@@ -167,7 +175,8 @@ class KompasExporter:
                     if not view.Update():
                         raise ExportError("КОМПАС не обновил вид развёртки")
                     com_iface.call(view, "IAssociationView", "Rebuild")
-                    if not doc.SaveAs(str(target)):
+                    doc.SaveAs(str(target))   # живой v25: SaveAs возвращает None, успех проверяем по файлу
+                    if not target.is_file():
                         raise ExportError("КОМПАС не сохранил временный чертёж развёртки")
                     return
             finally:
