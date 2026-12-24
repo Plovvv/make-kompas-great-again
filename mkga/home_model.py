@@ -96,6 +96,38 @@ def summary(description: str, name: str = "") -> str:
     return text
 
 
+_PICTURE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\s*$", re.M)
+
+
+def split_about(text: str) -> tuple[list[tuple[str, str]], str, list[tuple[str, str]]]:
+    """Остаток about.md по частям: ([(подпись, файл картинки)], вступление, [(заголовок «## », текст раздела)])."""
+    pictures = [(m[1].strip(), m[2]) for m in _PICTURE.finditer(text or "")]
+    pieces = re.split(r"^##\s+(.+?)\s*$", _PICTURE.sub("", text or ""), flags=re.M)
+    sections = [(title, body.strip()) for title, body in zip(pieces[1::2], pieces[2::2]) if body.strip()]
+    return pictures, pieces[0].strip(), sections
+
+
+def brief_changes(changes: Iterable[tuple[str, str]], name: str = "", versions: int = 3) -> list[tuple[str, str]]:
+    """«Что нового» для человека: по одной короткой записи на версию, без названия мода в начале.
+
+    Общие записи сразу про несколько модов берутся, только если своей у версии нет; подробности в CHANGELOG."""
+    found: dict[str, list[str]] = {}
+    for version, note in changes:
+        found.setdefault(version, []).append(str(note or ""))
+    out = []
+    for version, notes in list(found.items())[:versions]:
+        note = min(notes, key=lambda n: len(re.findall(r"\d+\.\d+\.\d+", n)))
+        note = " ".join(re.sub(r"[*`]|^\s*[-•]\s+", "", note, flags=re.M).split())
+        if name:
+            note = re.sub(rf"^{re.escape(name)}\s*[\d.]*\s*:\s*", "", note)
+        note = re.sub(r":[^.:]*\d+\.\d+\.\d+(?:[^.]|\.(?=\d))*\.", ".", note, count=1)   # перечень модов и версий
+        short = " ".join(re.split(r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ«])", note)[:2])
+        if len(short) > 220:
+            short = short[:220].rsplit(" ", 1)[0].rstrip(",.;:(") + "…"
+        out.append((version, short[:1].upper() + short[1:]))
+    return out
+
+
 def format_date(iso: str) -> str:
     """«2026-12-24» -> «24 дек. 2026»; непонятную строку не показываем."""
     match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(iso or ""))

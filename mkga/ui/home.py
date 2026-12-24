@@ -69,6 +69,9 @@ class HomePage(ttk.Frame):
         on_open_folder: Callable[[str], None] = _noop,
         on_view: Callable[[str, str], None] = _noop,
         on_readme: Callable[[str], tuple[str, str]] = lambda _mod_id: ("", ""),
+        on_media: Callable[[str, str], bytes] = lambda _mod_id, _name: b"",
+        on_section: Callable[[str, bool], None] = _noop,
+        sections: dict | None = None,
         sort: str = "name",
         view: str = "grid",
     ):
@@ -79,6 +82,11 @@ class HomePage(ttk.Frame):
         self.on_open_service, self.on_update_hub, self.on_skip_hub = on_open_service, on_update_hub, on_skip_hub
         self.on_check, self.on_open_url, self.on_open_folder = on_check, on_open_url, on_open_folder
         self.on_view, self.on_readme = on_view, on_readme
+        self.on_media, self.on_section = on_media, on_section
+        self.sections_open = dict(sections or {})     # раздел страницы мода -> раскрыт ли (выбор человека)
+        self.section_headers: dict[str, str] = {}     # раздел -> тег его заголовка в тексте страницы
+        self._media_keep: list = []                   # картинки страницы: без ссылки Tk их теряет
+        self._animations: list[str] = []
         self.sort = sort if sort in dict(home_model.SORTS) else "name"
         self.view = view if view in ("grid", "list") else "grid"
         self.favorites_only = False
@@ -750,17 +758,125 @@ class HomePage(ttk.Frame):
             self.detail_buttons[text] = button
 
     def _write(self, *parts) -> None:
-        """Заменить текст подробной страницы: строка это Markdown, пара (текст, тег) вставляется как есть."""
+        """Заменить текст подробной страницы. Часть это Markdown, пара (текст, тег), картинка
+        `("image", подпись, байты)` или раздел `("section", ключ, заголовок, раскрыт_сначала, части)`."""
         text = self.detail_text
+        self._stop_animations()
+        self.section_headers = {}
         text.configure(state="normal")
         text.delete("1.0", "end")
+        for tag in text.tag_names():
+            if tag.startswith(("head:", "body:")):
+                text.tag_delete(tag)
+        self._media_keep = []
         for part in parts:
-            if isinstance(part, tuple):
-                text.insert("end", part[0] + "\n", (part[1],))
-            elif part:
-                markdown.insert(text, part)
+            self._write_part(part)
         text.configure(state="disabled")
         text.yview_moveto(0)
+
+    def _write_part(self, part) -> None:
+        text = self.detail_text
+        if not isinstance(part, tuple):
+            if part:
+                markdown.insert(text, part)
+        elif part[0] == "image":
+            self._insert_picture(part[1], part[2])
+        elif part[0] == "section":
+            _kind, key, title, default, body = part
+            opened = bool(self.sections_open.get(key, default))
+            head, inner = f"head:{key}", f"body:{key}"
+            self.section_headers[key] = head
+            text.insert("end", f"{'▾' if opened else '▸'}  {title}\n", ("h2", head))
+            start = text.index("end-1c")
+            for item in body:
+                self._write_part(item)
+            text.tag_add(inner, start, "end-1c")
+            text.tag_configure(inner, elide=not opened)
+            text.tag_bind(head, "<Button-1>", lambda _e, k=key: self.toggle_section(k))
+            text.tag_bind(head, "<Enter>", lambda _e: text.configure(cursor="hand2"))
+            text.tag_bind(head, "<Leave>", lambda _e: text.configure(cursor="arrow"))
+        else:
+            text.insert("end", part[0] + "\n", (part[1],))
+
+    def toggle_section(self, key: str) -> None:
+        """Раскрыть или скрыть раздел страницы мода; выбор запоминается для всех модов."""
+        text, head = self.detail_text, self.section_headers[key]
+        opened = str(text.tag_cget(f"body:{key}", "elide")) in ("1", "true")
+        text.tag_configure(f"body:{key}", elide=not opened)
+        start, end = (str(i) for i in text.tag_ranges(head)[:2])
+        line = text.get(f"{start}+1c", end)
+        text.configure(state="normal")
+        text.delete(start, end)
+        text.insert(start, ("▾" if opened else "▸") + line, ("h2", head))
+        text.configure(state="disabled")
+        self.sections_open[key] = opened
+        self.on_section(key, opened)
+
+    def _insert_picture(self, caption: str, data: bytes) -> None:
+        """PNG или GIF (гифка проигрывается по кругу); слишком широкая уменьшается в целое число раз."""
+        text = self.detail_text
+        frames: list[tk.PhotoImage] = []
+        try:
+            if data[:3] == b"GIF":
+                while len(frames) < 60:
+                    try:
+                        part = tk.PhotoImage(master=self, data=data, format=f"gif -index {len(frames)}")
+                    except tk.TclError:
+                        break
+                    if frames:      # кадр гифки хранит только изменившееся: наложить на предыдущий
+                        full = frames[-1].copy()
+                        full.tk.call(full, "copy", part)
+                        part = full
+                    frames.append(part)
+            elif data:
+                frames.append(tk.PhotoImage(master=self, data=data))
+        except tk.TclError:
+            return
+        if not frames:
+            return
+        self.update_idletasks()                        # до первого показа ширина текста ещё не известна
+        room = max(self.theme.px(320), self.winfo_width() - self.theme.px(110))
+        factor = -(-frames[0].width() // room)
+        if factor > 1:
+            frames = [f.subsample(factor) for f in frames]
+        self._media_keep.extend(frames)
+        label = tk.Label(text, image=frames[0], borderwidth=0, background=self.theme.palette.surface)
+        label.bind("<MouseWheel>", lambda e: text.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        label.bind("<Button-4>", lambda _e: text.yview_scroll(-1, "units"))
+        label.bind("<Button-5>", lambda _e: text.yview_scroll(1, "units"))
+        text.window_create("end", window=label, padx=self.theme.px(8))
+        text.insert("end", "\n", ("p",))
+        if caption:
+            text.insert("end", caption + "\n", ("muted",))
+        if len(frames) > 1:
+            self._animate(label, frames, 0, len(self._animations))
+
+    def _animate(self, label: tk.Label, frames: list, index: int, slot: int) -> None:
+        if slot == len(self._animations):
+            self._animations.append("")
+        if not label.winfo_exists():
+            return
+        label.configure(image=frames[index])
+        self._animations[slot] = self.after(1500, self._animate, label, frames, (index + 1) % len(frames), slot)
+
+    def _stop_animations(self) -> None:
+        for after_id in self._animations:
+            self.after_cancel(after_id)
+        self._animations = []
+        for child in self.detail_text.winfo_children():
+            child.destroy()
+
+    def destroy(self) -> None:
+        for after_id in self._animations:
+            self.after_cancel(after_id)
+        self._animations = []
+        super().destroy()
+
+    def _picture(self, mod_id: str, name: str) -> bytes:
+        """Картинка мода; при крупном масштабе экрана (от 150 %) берётся вариант `имя@2x`, если он есть."""
+        stem, dot, suffix = name.rpartition(".")
+        large = self.on_media(mod_id, f"{stem}@2x{dot}{suffix}") if self.theme.px(100) >= 150 else b""
+        return large or self.on_media(mod_id, name)
 
     def _draw_detail(self) -> None:
         card = self._cards[self.selected]  # type: ignore[index]
@@ -773,12 +889,9 @@ class HomePage(ttk.Frame):
         self.detail_icon.configure(image=photo or "")
         self.detail_icon.image = photo  # type: ignore[attr-defined]
         self.detail_name.configure(text=card.name)
-        meta = [f"от {card.author}" if card.author else "",
-                f"Версия {card.version} → {stage_label(card.new_version)}" if card.has_update else
-                f"Версия {stage_label(card.version or card.new_version)}" if card.version or card.new_version else "",
-                self._meta(card), f"Лицензия: {card.license}" if card.license else "", card.compat]
-        first = " · ".join(part for part in meta[:2] if part)
-        self.detail_meta.configure(text="\n".join(part for part in (first, *meta[2:]) if part))
+        version = (f"Версия {card.version} → {stage_label(card.new_version)}" if card.has_update else
+                   f"Версия {stage_label(card.version or card.new_version)}" if card.version or card.new_version else "")
+        self.detail_meta.configure(text=" · ".join(filter(None, (f"от {card.author}" if card.author else "", version))))
         actions = []
         if card.installed:
             actions.append(("Открыть", "Card.Primary.TButton", lambda: self.on_open_mod(mod_id)))
@@ -795,17 +908,30 @@ class HomePage(ttk.Frame):
         self._set_actions(actions)
 
         about, readme = self.on_readme(mod_id)
-        parts: list = [card.short or card.description, about]
+        pictures, intro, sections = home_model.split_about(about)
+        parts: list = [(card.short, "lead") if card.short else card.description]
+        shown = [("image", caption, data) for caption, name in pictures if (data := self._picture(mod_id, name))]
+        parts += shown[:1]                      # первая картинка видна сразу, остальные в первом разделе под шагами
+        parts.append(intro)
+        for index, (title, body) in enumerate(sections):
+            parts.append(("section", title, title, True, [body, *(shown[1:] if index == 0 else [])]))
+        if not sections:
+            parts += shown[1:]
         changes = card.new_changes()
         if changes:
-            parts.append(("Что нового", "h2"))
-            for version, note in changes:
-                parts.append((f"Версия {version}", "h3"))
-                parts.append((note, "p"))
+            news: list = []
+            for version, note in home_model.brief_changes(changes, card.name):
+                news += [(f"Версия {version}", "h3"), (note, "p")]
+            title = f"Что нового в версии {changes[0][0]}"
+            parts.append(("section", "news", title, False, news))
         elif card.has_update:
             parts.append((f"Список изменений версии {card.new_version} не приложен.", "muted"))
+        facts = [self._meta(card), f"Лицензия: {card.license}" if card.license else "", card.compat]
+        facts = [(line, "p") for line in facts if line]
         if card.short and card.description:
-            parts += [("Что делает", "h2"), (card.description, "p")]
+            facts.append((card.description, "p"))
+        if facts:
+            parts.append(("section", "facts", "Подробности", False, facts))
         if readme:
-            parts += [("Подробная документация", "h2"), readme]
+            parts.append(("section", "readme", "Полная инструкция", False, [readme]))
         self._write(*parts)

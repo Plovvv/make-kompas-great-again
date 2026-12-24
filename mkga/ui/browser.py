@@ -47,7 +47,7 @@ from . import overlay as overlay_ui
 from ..core.explain import humanize
 from .base import WindowBase
 from ..hub_model import AVAILABLE
-from ..mod_info import about_text, folder_size, readme_text, zip_manifest, zip_size
+from ..mod_info import about_text, folder_size, media_bytes, readme_text, zip_manifest, zip_size
 from ..updater import GITHUB_REPO
 from .home import HomePage, HubBanner
 from .hub_pages import HubPagesMixin, THEME_LABEL
@@ -1120,6 +1120,10 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             on_open_folder=self._open_mod_dir,
             on_view=self._home_view,
             on_readme=self._home_texts,
+            on_media=self._home_media,
+            on_section=self._home_section,
+            sections=self.app.home_state.get("sections") if isinstance(self.app.home_state.get("sections"), dict)
+            else None,
             sort=str(self.app.home_state.get("sort", "name")),
             view=str(self.app.home_state.get("view", "grid")),
         )
@@ -1173,6 +1177,23 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         first, archive, folder = self._text_sources(row)
         about = about_text(first, archive)[1] or about_text(folder, None)[1]
         return about, readme_text(first, archive) or readme_text(folder, None)
+
+    def _home_media(self, mod_id: str, name: str) -> bytes:
+        """Картинка или гифка из about.md мода."""
+        row = self._home_row(mod_id)
+        if row is None:
+            return b""
+        first, archive, folder = self._text_sources(row)
+        return media_bytes(first, archive, name) or media_bytes(folder, None, name)
+
+    def _home_section(self, key: str, opened: bool) -> None:
+        sections = self.app.home_state.get("sections")
+        if not isinstance(sections, dict):
+            sections = self.app.home_state["sections"] = {}
+        sections[key] = opened
+        self.app.save_home()
+        for page in self._home_pages.values():
+            page.sections_open[key] = opened
 
     def _home_card(self, row) -> home_model.ModCard:
         bundle = self._bundled.get(row.id)

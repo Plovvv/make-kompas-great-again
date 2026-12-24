@@ -72,6 +72,7 @@ def configure_tags(text: tk.Text, theme) -> None:
     text.tag_configure("h2", font=theme.font_heading, spacing1=px(14), spacing3=px(4))
     text.tag_configure("h3", font=theme.font_heading, spacing1=px(8), spacing3=px(2))
     text.tag_configure("p", spacing3=px(8))
+    text.tag_configure("lead", font=theme.font_heading, spacing3=px(10))
     text.tag_configure("row", spacing3=px(2))
     text.tag_configure("li", lmargin1=px(8), lmargin2=px(24), spacing3=px(4))
     text.tag_configure("quote", foreground=p.muted, lmargin1=px(12), lmargin2=px(12), spacing3=px(8))
