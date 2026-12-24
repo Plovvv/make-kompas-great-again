@@ -34,8 +34,8 @@ _KIND_LABEL = {"create": "Создать", "modify": "Изменить", "delete
 
 class ModWindow(WindowBase):
     def __init__(self, ctx: ModContext, title: str, *, version: str = "", size: tuple[int, int] = (1040, 700),
-                 palette: Palette = LIGHT, parent=None):
-        super().__init__(ctx, f"{title}: MKGA", size=size, min_size=(800, 540), palette=palette, parent=parent)
+                 palette: Palette = LIGHT, parent=None, min_size: tuple[int, int] = (800, 540)):
+        super().__init__(ctx, f"{title}: MKGA", size=size, min_size=min_size, palette=palette, parent=parent)
         self.register("changes", self._show_changes)
         self._build(title, version)
 

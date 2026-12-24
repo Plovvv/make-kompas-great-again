@@ -112,6 +112,8 @@ class WindowBase:
             self.page = ttk.Frame(self.root)
             self.page.grid(row=0, column=0, sticky="nsew")
         self._scroll: dict | None = None
+        self._page_row = 0                  # под полосой отдельного окна (ui/overlay.py) страница во 2-й строке
+        self.overlay = None
 
         self._busy = 0
         self._buttons: list[ttk.Button] = []
@@ -377,9 +379,9 @@ class WindowBase:
             hbar = ttk.Scrollbar(root, orient="horizontal", command=canvas.xview)
             canvas.configure(yscrollcommand=vbar.set, xscrollcommand=hbar.set)
             page.grid_forget()
-            canvas.grid(row=0, column=0, sticky="nsew")
-            vbar.grid(row=0, column=1, sticky="ns")
-            hbar.grid(row=1, column=0, sticky="ew")
+            canvas.grid(row=self._page_row, column=0, sticky="nsew")
+            vbar.grid(row=self._page_row, column=1, sticky="ns")
+            hbar.grid(row=self._page_row + 1, column=0, sticky="ew")
             item = canvas.create_window(0, 0, window=page, anchor="nw")
             page.lift()
 
@@ -407,14 +409,18 @@ class WindowBase:
             root.unbind("<MouseWheel>", parts["wheel"])
             for name in ("canvas", "vbar", "hbar"):
                 parts[name].destroy()
-            page.grid(row=0, column=0, sticky="nsew")
+            page.grid(row=self._page_row, column=0, sticky="nsew")
 
     def mainloop(self) -> None:
         """Главный цикл окна. Во вкладке цикл уже идёт у хаба, поэтому вызов ничего не делает."""
         if self.embedded:
             return
-        from . import bench
+        from . import bench, overlay
+        if self.overlay is None and overlay.supported(self.ctx):
+            self.overlay = overlay.Overlay(self)
         self.fit_min_size()
+        if self.overlay is not None:
+            self.overlay.place_near_kompas()
         if bench.enabled():                      # служебный режим: замер перерисовки (tools/bench_resize.py)
             bench.run_instead_of_mainloop(self)
             return
@@ -536,6 +542,8 @@ class WindowBase:
         if self._closing:
             return True
         self._closing = True
+        if self.overlay is not None:
+            self.overlay.stop()
         if self._pump_after_id is not None:
             try:
                 self.root.after_cancel(self._pump_after_id)

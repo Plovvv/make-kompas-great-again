@@ -182,6 +182,14 @@ MKGA это маленькая программа-**хаб** и **моды** к 
 слайсер). Открытая деталь меняется только в памяти КОМПАС, у сборки файлы записываются после вопроса и с откатом.
 Проверено на живом КОМПАС v25.
 
+Мод можно держать и **маленьким окном поверх КОМПАС**: кнопка «Открыть поверх КОМПАС» над вкладкой, «Вернуть в хаб» в
+самом окне (это новое окно проверено пока только без КОМПАС).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/materials-window-dark.png">
+  <img src="docs/images/materials-window-light.png" width="420" alt="Свои материалы в маленьком окне поверх КОМПАС">
+</picture>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/materials-dark.png">
   <img src="docs/images/materials-light.png" alt="Свои материалы: что открыто, выбор материала и одна кнопка">
