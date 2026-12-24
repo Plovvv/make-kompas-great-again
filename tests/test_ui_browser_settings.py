@@ -9,6 +9,7 @@ from __future__ import annotations
 import gc
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -268,6 +269,17 @@ class HomeModUpdatesTests(unittest.TestCase):
         self.assertFalse(page.update_all_button.winfo_manager())
         self.assertEqual(page.notices, [])
         self.assertIsNone(page.banner)
+
+    def test_footer_takes_space_on_home_only_when_it_says_something(self):
+        win = self.make([])
+        self.assertFalse(win.footer.winfo_manager())
+        for text, shown in (("Установка: ошибка", True), ("Готово", False)):
+            win.set_status(text)
+            end = time.time() + 5
+            while bool(win.footer.winfo_manager()) != shown and time.time() < end:
+                win.root.update()
+                time.sleep(0.02)
+            self.assertEqual(bool(win.footer.winfo_manager()), shown, text)
 
     def test_favorite_and_open_are_remembered(self):
         win = self.make([])

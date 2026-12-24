@@ -107,7 +107,6 @@ class HomePage(ttk.Frame):
         self.detail_view.grid_remove()
         self._build_list()
         self._build_detail()
-        self._build_links()
 
     # --- построение -------------------------------------------------------------------------
     def _icon_label(self, glyph: str, text: str) -> str:
@@ -120,12 +119,47 @@ class HomePage(ttk.Frame):
         head.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
         head.columnconfigure(0, weight=1)
         ttk.Label(head, text="Главная", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        self.bell_button = ttk.Button(head, text=self._icon_label(_BELL, "Уведомления"), style="Ghost.TButton",
+        self.bell_button = ttk.Button(head, text=self._icon_label(_BELL, "Уведомления"), style="Ghost.TButton", width=0,
                                       command=self._show_notices)
         self.bell_button.grid(row=0, column=5, padx=(t.pad_small, 0))
-        self.settings_button = ttk.Button(head, text=self._icon_label(_GEAR, "Настройки"), style="Ghost.TButton",
+        self.settings_button = ttk.Button(head, text=self._icon_label(_GEAR, "Настройки"), style="Ghost.TButton", width=0,
                                           command=lambda: self.on_open_service("Настройки"))
         self.settings_button.grid(row=0, column=6, padx=(t.pad_small, 0))
+        # служебные страницы: ссылками в шапке, в узком окне одной кнопкой «Ещё» (отдельной строки внизу нет)
+        self.links_frame = ttk.Frame(head)
+        self.links_frame.grid(row=0, column=3, sticky="e", padx=(t.pad_small, 0))
+        self.links: dict[str, ttk.Button] = {}
+        for i, (_key, title) in enumerate(SERVICES):
+            button = ttk.Button(self.links_frame, text=title, style="Ghost.TButton", width=0,
+                                command=lambda name=title: self.on_open_service(name))
+            button.grid(row=0, column=i)
+            self.links[title] = button
+        self.more_button = ttk.Button(head, text="Ещё ▾", style="Ghost.TButton", width=0,
+                                      command=lambda: self.more_menu().popup_under(self.more_button))
+        self.more_button.grid(row=0, column=4, padx=(t.pad_small, 0))
+        self.more_button.grid_remove()
+        head.bind("<Configure>", self.fit_head, add="+")
+
+    def fit_head(self, _event=None) -> None:
+        """Если ссылки не помещаются в шапку, вместо них кнопка «Ещё»."""
+        width = self.head.winfo_width()
+        if width <= 1:
+            return
+        others = [w for w in self.head.grid_slaves() if w not in (self.links_frame, self.more_button)]
+        need = sum(w.winfo_reqwidth() for w in others) + self.links_frame.winfo_reqwidth()
+        need += self.theme.pad_small * (len(others) + 2)
+        if need > width:
+            self.links_frame.grid_remove()
+            self.more_button.grid()
+        else:
+            self.more_button.grid_remove()
+            self.links_frame.grid()
+
+    def more_menu(self) -> PopupMenu:
+        menu = PopupMenu(self, self.theme)
+        for _key, title in SERVICES:
+            menu.add_command(label=title, command=lambda name=title: self.on_open_service(name))
+        return menu
 
     def _build_banner(self) -> None:
         t = self.theme
@@ -161,7 +195,7 @@ class HomePage(ttk.Frame):
         self.check_button = ttk.Button(left, text="↻", style="Tool.TButton", width=3,
                                        command=lambda: self.on_check())
         self.check_button.pack(side="left", padx=(t.pad_small, 0), fill="y")
-        Tooltip(self.check_button, "Проверить обновления", click=False)
+        self.check_tip = Tooltip(self.check_button, "Проверить обновления", click=False)
 
         right = self._bar_right = ttk.Frame(bar)
         right.grid(row=0, column=2, sticky="e")
@@ -242,27 +276,13 @@ class HomePage(ttk.Frame):
         self.detail_name.configure(wraplength=width)
         self.detail_meta.configure(wraplength=width)
 
-    def _build_links(self) -> None:
-        t = self.theme
-        links = ttk.Frame(self)
-        links.grid(row=3, column=0, sticky="ew", pady=(t.pad_small, t.pad_small))
-        self.links: dict[str, ttk.Button] = {}
-        for i, (_key, title) in enumerate(SERVICES):
-            button = ttk.Button(links, text=title, style="Ghost.TButton",
-                                command=lambda name=title: self.on_open_service(name))
-            button.grid(row=0, column=i, sticky="w", padx=(0 if i == 0 else t.px(2), 0))
-            self.links[title] = button
-        links.columnconfigure(len(SERVICES), weight=1)
-        self.checked_label = ttk.Label(links, style="Small.Muted.TLabel")
-        self.checked_label.grid(row=0, column=len(SERVICES), sticky="e")
-
     # --- содержимое -------------------------------------------------------------------------
     def refresh(self, cards: Iterable[home_model.ModCard], *, banner: HubBanner | None = None,
                 checked: str = "") -> None:
         self._cards = {card.mod_id: card for card in cards}
         self.banner = banner
         self._show_banner()
-        self.checked_label.configure(text=checked)
+        self.check_tip.text = "\n".join(filter(None, ("Проверить обновления", checked)))
         self._update_bar()
         self._render()
         if self._release_shown:

@@ -73,7 +73,7 @@ class HomePageTests(unittest.TestCase):
         self.assertIn("Доступно обновление", beta)
         self.assertNotIn("Размер", beta)
         self.assertNotIn("GitHub", beta)
-        self.assertEqual(self.page.checked_label.cget("text"), "Обновления проверены только что")
+        self.assertEqual(self.page.check_tip.text, "Проверить обновления\nОбновления проверены только что")
 
     def test_card_buttons(self):
         self.show()
@@ -156,6 +156,9 @@ class HomePageTests(unittest.TestCase):
         self.page.settings_button.invoke()
         self.assertEqual([c[1] for c in self.calls],
                          ["Каталог модов", "История изменений", "Журнал", "Настройки"])
+        menu = self.page.more_menu()        # в узком окне те же страницы в меню «Ещё»
+        self.assertEqual([i.label for i in menu.items], ["Каталог модов", "История изменений", "Журнал"])
+        menu.close()
 
 
 class MarkdownTests(unittest.TestCase):

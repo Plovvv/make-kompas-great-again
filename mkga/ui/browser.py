@@ -52,6 +52,7 @@ from .popup import PopupMenu
 from .tabs import TabStrip
 from .theme import Palette, apply_theme, enable_dpi_awareness, palette_by_name, screen_size
 
+STATUS_SHOWN_MS = 6000    # столько итог действия виден внизу главной
 SERVICE_TITLES = {
     "catalog": "Каталог модов",
     "history": "История изменений",
@@ -555,6 +556,8 @@ class BrowserApp:
 class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
     """Окно хаба-браузера: полоса вкладок, рамки содержимого, домашняя и служебные страницы."""
 
+    _quiet_status: str | None = None     # сообщение внизу главной уже показано, строку можно убрать
+
     def __init__(self, app: BrowserApp, window_id: str, *, root: tk.Misc | None = None,
                  main: bool = False):
         self.app = app
@@ -692,6 +695,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self.content.grid(row=1, column=0, sticky="nsew")
         self.footer = self.build_footer(self.page)
         self.footer.grid(row=2, column=0, sticky="ew")
+        self._status_var.trace_add("write", lambda *_args: self._on_status())
         self.strip.bind_shortcuts(self.root)
 
     def fit_min_size(self) -> None:
@@ -950,14 +954,34 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             self._refresh_home(self._home_pages[tab_id])      # порядок «недавние», время проверки обновлений
 
     def _update_footer(self) -> None:
-        """У мода во вкладке своя строка состояния: нижняя строка хаба там была бы второй «Готово»."""
+        """У мода во вкладке своя строка состояния: нижняя строка хаба там была бы второй «Готово».
+
+        На главной строка показывается только по делу: пока идёт действие и чтобы сообщить итог, иначе она лишь
+        отнимает место у карточек.
+        """
         footer = getattr(self, "footer", None)
         if footer is None:
             return
-        if getattr(self, "_shown_tab", None) in self._mounted_mods():
+        shown = getattr(self, "_shown_tab", None)
+        status = self._status_var.get() if self._status_var is not None else "Готово"
+        idle = not self._busy and status in ("Готово", self._quiet_status)
+        if shown in self._mounted_mods() or (shown in self._home_pages and idle):
             footer.grid_remove()
         else:
             footer.grid()
+
+    def _on_status(self) -> None:
+        """Новое сообщение строки состояния видно на главной несколько секунд; ошибка остаётся."""
+        self._quiet_status = None
+        status = self._status_var.get() if self._status_var is not None else ""
+        if status != "Готово" and "ошибк" not in status.lower():
+            self.root.after(STATUS_SHOWN_MS, lambda: self._quiet(status))
+        self._update_footer()
+
+    def _quiet(self, status: str) -> None:
+        if self._status_var is not None and self._status_var.get() == status:
+            self._quiet_status = status
+            self._update_footer()
 
     def _mounted_mods(self) -> set:
         """Вкладки, в которых построен мод (а не страница ошибки)."""
@@ -1064,8 +1088,10 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         pill.grid(row=0, column=1, sticky="e", padx=(self.theme.pad, self.theme.pad_small))
         if check is not None:
             check.grid(row=0, column=2, sticky="e")
+        pill.bind("<Configure>", page.fit_head, add="+")    # после проверки КОМПАС плашка становится шире
         self._home_pages[tab.id] = page
         self._refresh_home(page)
+        self._update_footer()      # вкладка могла быть показана раньше, чем построена
 
     def _refresh_home(self, page: HomePage) -> None:
         release = self.app.update_release
@@ -1460,6 +1486,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
 
     def on_busy_changed(self, busy: bool) -> None:
         super().on_busy_changed(busy)
+        self._update_footer()
         if not busy:
             self.app.refresh_installed()
 
