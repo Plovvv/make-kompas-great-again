@@ -1,66 +1,47 @@
-"""Домашняя страница хаба: поиск, плитки установленных модов, обновления и служебные ссылки.
+"""Главная страница хаба: карточки модов плитками или строками и подробная страница мода.
 
-Страница собирается в переданном родителе, поэтому позже её можно положить и во вкладку, и в окно:
+Что показывать, страница получает готовым (`home_model.ModCard`), сама в сеть и на диск не ходит:
 
-    page = HomePage(parent, theme, on_open_mod=..., on_open_service=..., on_update=...)
-    page.refresh(build_tiles(installed, pinned, recent), updates_line(...))
+    page = HomePage(parent, theme, on_open_mod=..., on_install=..., ...)
+    page.refresh(cards, banner=HubBanner(...), checked="Обновления проверены 2 минуты назад")
 
-Щелчок по плитке выбирает мод: справа в панели появляются описание и кнопки «Открыть», «Обновить»,
-«Закрепить», «Удалить». Двойной щелчок открывает мод. Сведения для панели даёт `on_details(mod_id)`
-(`home_model.HomeDetails`), кнопки вызывают `on_update_mod(mod_id)` и `on_uninstall_mod(mod_id)`.
-Панель занимает место всегда: иначе от первого щелчка плитки переезжали бы и второй щелчок двойного
-попадал мимо.
-
-Правая кнопка мыши открывает меню «Открыть», «Закрепить»/«Открепить»:
-состояние сообщается необязательным callback `on_pin(mod_id, pinned)`, а страница сразу
-перерисовывает плитки. Поиск фильтрует уже переданные плитки и дополнительно сообщает запрос
-в `on_search(query)`: вызывающий код может пересобрать их через `home_model.build_tiles`.
+Сверху: уведомления и настройки, ниже полоса новой версии хаба («Что нового», «Обновить и перезапустить»), затем
+отбор (все или избранное), «Обновить все», сортировка, поиск и вид. Щелчок по карточке открывает подробную страницу.
 """
 
 from __future__ import annotations
 
 import tkinter as tk
-from pathlib import Path
+from dataclasses import dataclass
 from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Callable, Iterable
 
 from .. import home_model
-from ..home_model import HomeDetails, HomeTile
+from ..hub_model import LOCAL, format_size
 from ..release_stage import label as stage_label
-from . import mod_icon
+from . import markdown, mod_icon
 from .popup import PopupMenu
 from .scroll import ScrollFrame
-from .theme import LIGHT, Theme
+from .theme import Theme
+from .tooltip import Tooltip
 
 SERVICES: tuple[tuple[str, str], ...] = (
     ("catalog", "Каталог модов"),
     ("history", "История изменений"),
     ("log", "Журнал"),
-    ("settings", "Настройки"),
 )
+CARD_MIN_WIDTH = 305        # «логических» пикселей
+_GEAR, _BELL = "\ue713", "\uea8f"       # Segoe Fluent Icons; без шрифта значков остаются только слова
 
 
-class _FallbackTheme:
-    """Минимальная тема, если страницу создали без apply_theme (например, отдельная проверка)."""
+@dataclass(frozen=True)
+class HubBanner:
+    """Полоса «доступна новая версия хаба»."""
 
-    def __init__(self, widget: tk.Misc):
-        try:
-            scale = widget.winfo_fpixels("1i") / 96.0
-        except tk.TclError:
-            scale = 1.0
-
-        def px(n: float) -> int:
-            return max(1, round(n * scale))
-
-        self.px = px
-        self.pad = px(16)
-        self.pad_small = px(8)
-        self.palette = LIGHT
-        self.compact = False
-
-    def card(self, parent: tk.Misc, padding: int | None = None, **kw) -> ttk.Frame:
-        return ttk.Frame(parent, style="Card.TFrame", padding=self.pad if padding is None else padding, **kw)
+    version: str
+    notes: str = ""         # «что нового» из релиза
+    url: str = ""           # страница релиза
 
 
 def _noop(*_args, **_kwargs) -> None:
@@ -68,384 +49,684 @@ def _noop(*_args, **_kwargs) -> None:
 
 
 class HomePage(ttk.Frame):
-    """Домашняя страница хаба (виджет, не окно)."""
+    """Главная страница хаба (виджет, не окно)."""
 
     def __init__(
         self,
         parent: tk.Misc,
-        theme: Theme | None = None,
-        on_open_mod: Callable[[str], None] | None = None,
-        on_open_service: Callable[[str], None] | None = None,
-        on_update: Callable[[], None] | None = None,
+        theme: Theme,
         *,
-        on_pin: Callable[[str, bool], None] | None = None,
-        on_search: Callable[[str], None] | None = None,
-        on_details: Callable[[str], HomeDetails | None] | None = None,
-        on_update_mod: Callable[[str], None] | None = None,
-        on_uninstall_mod: Callable[[str], None] | None = None,
-        mods_dir: str | Path | None = None,
+        on_open_mod: Callable[[str], None] = _noop,
+        on_install: Callable[[str], None] = _noop,
+        on_update_mod: Callable[[str], None] = _noop,
+        on_update_all: Callable[[], None] = _noop,
+        on_uninstall_mod: Callable[[str], None] = _noop,
+        on_favorite: Callable[[str, bool], None] = _noop,
+        on_open_service: Callable[[str], None] = _noop,
+        on_update_hub: Callable[[], None] = _noop,
+        on_skip_hub: Callable[[], None] = _noop,
+        on_check: Callable[[], None] = _noop,
+        on_open_url: Callable[[str], None] = _noop,
+        on_open_folder: Callable[[str], None] = _noop,
+        on_view: Callable[[str, str], None] = _noop,
+        on_readme: Callable[[str], tuple[str, str]] = lambda _mod_id: ("", ""),
+        sort: str = "name",
+        view: str = "grid",
     ):
         super().__init__(parent)
-        self.theme = theme or self._find_theme(parent) or _FallbackTheme(self)
-        self.on_open_mod = on_open_mod or _noop
-        self.on_open_service = on_open_service or _noop
-        self.on_update = on_update or _noop
-        self.on_pin = on_pin or _noop
-        self.on_search = on_search or _noop
-        self.on_details = on_details or (lambda _mod_id: None)
-        self.on_update_mod = on_update_mod or _noop
-        self.on_uninstall_mod = on_uninstall_mod or _noop
-        self.mods_dir = Path(mods_dir) if mods_dir is not None else None
-        self.selected: str | None = None
-        self._panel_image: tk.PhotoImage | None = None
-        self._tiles: list[HomeTile] = []
-        self._updates: str | None = None
-        self._tile_cards: list[ttk.Frame] = []
-        self._images: list[tk.PhotoImage] = []
-        self._columns = 0
-        self._layout_columns = 0
-        self.columns = 0
+        t = self.theme = theme
+        self.on_open_mod, self.on_install, self.on_update_mod = on_open_mod, on_install, on_update_mod
+        self.on_update_all, self.on_uninstall_mod, self.on_favorite = on_update_all, on_uninstall_mod, on_favorite
+        self.on_open_service, self.on_update_hub, self.on_skip_hub = on_open_service, on_update_hub, on_skip_hub
+        self.on_check, self.on_open_url, self.on_open_folder = on_check, on_open_url, on_open_folder
+        self.on_view, self.on_readme = on_view, on_readme
+        self.sort = sort if sort in dict(home_model.SORTS) else "name"
+        self.view = view if view in ("grid", "list") else "grid"
+        self.favorites_only = False
+        self.selected: str | None = None        # мод на подробной странице
+        self.banner: HubBanner | None = None
+        self._release_shown = False             # на подробной странице «что нового» хаба
+        self._cards: dict[str, home_model.ModCard] = {}
+        self._widgets: list[ttk.Frame] = []
+        self._headers: list[ttk.Label] = []
+        self._drawn: tuple | None = None
+        self._detail_drawn: tuple | None = None
+        self.columns = 1
+        self.notices: list[tuple[str, Callable[[], None]]] = []
 
-        t = self.theme
-        self.configure(padding=(t.pad, t.pad, t.pad, t.pad_small))
+        self.configure(padding=(t.pad, t.pad_small, t.pad, 0))
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
+        self._build_head()
+        self._build_banner()
+        self.list_view = ttk.Frame(self)
+        self.detail_view = ttk.Frame(self)
+        for view_frame in (self.list_view, self.detail_view):
+            view_frame.grid(row=2, column=0, sticky="nsew")
+            view_frame.columnconfigure(0, weight=1)
+        self.detail_view.grid_remove()
+        self._build_list()
+        self._build_detail()
+        self._build_links()
 
-        head = self.head = ttk.Frame(self)      # хаб добавляет сюда плашку КОМПАС (колонки 3 и 4)
-        head.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, t.pad_small))
+    # --- построение -------------------------------------------------------------------------
+    def _icon_label(self, glyph: str, text: str) -> str:
+        icon = self.theme.icon(glyph)
+        return f"{icon}  {text}" if icon else text
+
+    def _build_head(self) -> None:
+        t = self.theme
+        head = self.head = ttk.Frame(self)      # хаб добавляет сюда плашку КОМПАС (колонки 1 и 2)
+        head.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
         head.columnconfigure(0, weight=1)
         ttk.Label(head, text="Главная", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(head, text="Поиск", style="Muted.TLabel").grid(row=0, column=1, sticky="e",
-                                                                  padx=(0, t.pad_small))
+        self.bell_button = ttk.Button(head, text=self._icon_label(_BELL, "Уведомления"), style="Ghost.TButton",
+                                      command=self._show_notices)
+        self.bell_button.grid(row=0, column=5, padx=(t.pad_small, 0))
+        self.settings_button = ttk.Button(head, text=self._icon_label(_GEAR, "Настройки"), style="Ghost.TButton",
+                                          command=lambda: self.on_open_service("Настройки"))
+        self.settings_button.grid(row=0, column=6, padx=(t.pad_small, 0))
+
+    def _build_banner(self) -> None:
+        t = self.theme
+        card = self.banner_card = ttk.Frame(self, style="Selected.Card.TFrame", padding=t.pad_small)
+        card.grid(row=1, column=0, sticky="ew", pady=(0, t.pad_small))
+        card.columnconfigure(1, weight=1)
+        ttk.Label(card, text="⬆", style="Card.Title.TLabel", foreground=t.palette.accent).grid(
+            row=0, column=0, padx=t.pad_small)
+        self.banner_label = ttk.Label(card, style="Card.Heading.TLabel", justify="left")
+        self.banner_label.grid(row=0, column=1, sticky="w")
+        self.banner_news = ttk.Button(card, text="Что нового", style="Card.Ghost.TButton", command=self.show_release)
+        self.banner_news.grid(row=0, column=2, padx=(t.pad_small, 0))
+        self.banner_update = ttk.Button(card, text="Обновить и перезапустить", style="Card.Primary.TButton",
+                                        command=lambda: self.on_update_hub())
+        self.banner_update.grid(row=0, column=3, padx=(t.pad_small, 0))
+        self.banner_close = ttk.Button(card, text="✕", style="Card.Tool.TButton", command=lambda: self.on_skip_hub())
+        self.banner_close.grid(row=0, column=4, padx=(t.pad_small, 0))
+        card.grid_remove()
+
+    def _build_list(self) -> None:
+        t = self.theme
+        page = self.list_view
+        page.rowconfigure(1, weight=1)
+        bar = self.toolbar = ttk.Frame(page)
+        bar.grid(row=0, column=0, sticky="ew", pady=(0, t.pad_small))
+        bar.columnconfigure(1, weight=1)
+        left = self._bar_left = ttk.Frame(bar)
+        left.grid(row=0, column=0, sticky="w")
+        self.all_button = ttk.Button(left, text="Все моды", command=lambda: self._set_favorites(False))
+        self.all_button.pack(side="left")
+        self.favorites_button = ttk.Button(left, text="Избранное", command=lambda: self._set_favorites(True))
+        self.favorites_button.pack(side="left", padx=(t.px(2), 0))
+        self.check_button = ttk.Button(left, text="↻", style="Tool.TButton", width=3,
+                                       command=lambda: self.on_check())
+        self.check_button.pack(side="left", padx=(t.pad_small, 0), fill="y")
+        Tooltip(self.check_button, "Проверить обновления", click=False)
+
+        right = self._bar_right = ttk.Frame(bar)
+        right.grid(row=0, column=2, sticky="e")
+        self.update_all_button = ttk.Button(right, style="Primary.TButton", command=lambda: self.on_update_all())
+        self.update_all_button.grid(row=0, column=0, padx=(0, t.pad_small))
+        self.sort_box = ttk.Combobox(right, state="readonly", width=17, values=[title for _key, title in home_model.SORTS])
+        self.sort_box.set(dict(home_model.SORTS)[self.sort])
+        self.sort_box.grid(row=0, column=1, padx=(0, t.pad_small))
+        self.sort_box.bind("<<ComboboxSelected>>", self._on_sort)
         self.search_var = tk.StringVar(master=self)
-        self.search_entry = ttk.Entry(head, textvariable=self.search_var, width=26)
-        self.search_entry.grid(row=0, column=2, sticky="e")
+        self.search_entry = ttk.Entry(right, textvariable=self.search_var, width=15)
+        self.search_entry.grid(row=0, column=2, padx=(0, t.pad_small))
+        self._hint = ttk.Label(self.search_entry, text="Поиск модов", style="Card.Muted.TLabel", cursor="xterm")
+        self._hint.place(x=t.px(10), rely=0.5, anchor="w")
+        self._hint.bind("<Button-1>", lambda _e: self.search_entry.focus_set())
         self.search_var.trace_add("write", lambda *_args: self._on_search())
+        self.grid_button = ttk.Button(right, text="▦", width=3, command=lambda: self.set_view("grid"))
+        self.grid_button.grid(row=0, column=3, sticky="ns")
+        self.list_button = ttk.Button(right, text="☰", width=3, command=lambda: self.set_view("list"))
+        self.list_button.grid(row=0, column=4, padx=(t.px(2), 0), sticky="ns")
+        Tooltip(self.grid_button, "Плитками", click=False)
+        Tooltip(self.list_button, "Строками", click=False)
+        bar.bind("<Configure>", self._on_toolbar, add="+")
+        self._mark_toggles()
 
-        self.updates_row = ttk.Frame(self)
-        self.updates_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, t.pad))
-        self.updates_row.columnconfigure(0, weight=1)
-        self.updates_label = ttk.Label(self.updates_row, text="", style="PillAccent.TLabel")
-        self.updates_label.grid(row=0, column=0, sticky="w")
-        self.update_label = self.updates_label          # короткое имя для вызывающего кода
-        self.update_button = ttk.Button(self.updates_row, text="Обновить", style="Primary.TButton",
-                                        command=self._update_clicked)
-        self.update_button.grid(row=0, column=1, sticky="e", padx=(t.pad_small, 0))
-        self.update_btn = self.update_button
-        self.updates_row.grid_remove()
-        # длинная строка (несколько модов) переносится, кнопка «Обновить» остаётся видна
-        self.updates_row.bind("<Configure>", self._wrap_updates, add="+")
+        self.scroll = ScrollFrame(page)
+        self.scroll.grid(row=1, column=0, sticky="nsew")
+        self.grid_frame = self.scroll.inner
+        self.scroll.canvas.bind("<Configure>", self._on_width, add="+")
+        self.empty_label = ttk.Label(self.grid_frame, style="Muted.TLabel", anchor="center", justify="center")
 
-        self.tiles_frame = ttk.Frame(self)
-        self.tiles_frame.grid(row=2, column=0, sticky="nsew")
-        self.tiles_grid = self.tiles_frame
-        self.tiles_frame.bind("<Configure>", self._on_tiles_configure)
+    def _on_toolbar(self, event) -> None:
+        """Узкое окно: правая часть панели переносится на вторую строку."""
+        narrow = self._bar_left.winfo_reqwidth() + self._bar_right.winfo_reqwidth() > event.width
+        if narrow:
+            self._bar_right.grid(row=1, column=0, columnspan=3, sticky="w", pady=(self.theme.pad_small, 0))
+        else:
+            self._bar_right.grid(row=0, column=2, columnspan=1, sticky="e", pady=0)
 
+    def _build_detail(self) -> None:
+        t = self.theme
+        page = self.detail_view
+        page.rowconfigure(2, weight=1)
+        self.back_button = ttk.Button(page, text="← Все моды", style="Ghost.TButton", command=self.show_list)
+        self.back_button.grid(row=0, column=0, sticky="w", pady=(0, t.pad_small))
+
+        head = self.detail_head = t.card(page)
+        head.grid(row=1, column=0, sticky="ew")
+        head.columnconfigure(1, weight=1)
+        self.detail_icon = ttk.Label(head, style="Card.TLabel")
+        self.detail_icon.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, t.pad))
+        self.detail_name = ttk.Label(head, style="Card.Title.TLabel", justify="left")
+        self.detail_name.grid(row=0, column=1, sticky="w")
+        self.detail_meta = ttk.Label(head, style="Card.Muted.TLabel", justify="left")
+        self.detail_meta.grid(row=1, column=1, sticky="w")
+        self.detail_actions = ttk.Frame(head, style="CardInner.TFrame")
+        self.detail_actions.grid(row=2, column=0, columnspan=2, sticky="w", pady=(t.pad_small, 0))
+        self.detail_buttons: dict[str, ttk.Button] = {}
+
+        body = t.card(page, padding=t.pad_small)
+        body.grid(row=2, column=0, sticky="nsew", pady=(t.pad_small, 0))
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        p = t.palette
+        text = self.detail_text = tk.Text(
+            body, wrap="word", font="TkTextFont", relief="flat", borderwidth=0, highlightthickness=0,
+            background=p.surface, foreground=p.text, padx=t.px(12), pady=t.px(8), height=4, width=20,
+            selectbackground=p.accent, selectforeground=p.on_accent, cursor="arrow")
+        markdown.configure_tags(text, t)
+        text.grid(row=0, column=0, sticky="nsew")
+        bar = ttk.Scrollbar(body, orient="vertical", command=text.yview)
+        bar.grid(row=0, column=1, sticky="ns")
+        text.configure(yscrollcommand=bar.set)
+        head.bind("<Configure>", self._wrap_detail, add="+")
+
+    def _wrap_detail(self, event) -> None:
+        width = max(self.theme.px(200), event.width - self.theme.px(120))
+        self.detail_name.configure(wraplength=width)
+        self.detail_meta.configure(wraplength=width)
+
+    def _build_links(self) -> None:
+        t = self.theme
         links = ttk.Frame(self)
-        links.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(t.pad, 0))
+        links.grid(row=3, column=0, sticky="ew", pady=(t.pad_small, t.pad_small))
         self.links: dict[str, ttk.Button] = {}
-        self.service_links: dict[str, ttk.Button] = {}
-        for i, (key, title) in enumerate(SERVICES):
+        for i, (_key, title) in enumerate(SERVICES):
             button = ttk.Button(links, text=title, style="Ghost.TButton",
-                                command=lambda name=title: self._open_service(name))
-            button.grid(row=0, column=i, sticky="w", padx=(0 if i == 0 else t.pad_small, 0))
+                                command=lambda name=title: self.on_open_service(name))
+            button.grid(row=0, column=i, sticky="w", padx=(0 if i == 0 else t.px(2), 0))
             self.links[title] = button
-            self.service_links[key] = button
+        links.columnconfigure(len(SERVICES), weight=1)
+        self.checked_label = ttk.Label(links, style="Small.Muted.TLabel")
+        self.checked_label.grid(row=0, column=len(SERVICES), sticky="e")
 
-        self.empty_label = ttk.Label(self.tiles_frame, text="Установленных модов пока нет",
-                                     style="Muted.TLabel", anchor="center", justify="center")
-        self._build_panel()
+    # --- содержимое -------------------------------------------------------------------------
+    def refresh(self, cards: Iterable[home_model.ModCard], *, banner: HubBanner | None = None,
+                checked: str = "") -> None:
+        self._cards = {card.mod_id: card for card in cards}
+        self.banner = banner
+        self._show_banner()
+        self.checked_label.configure(text=checked)
+        self._update_bar()
+        self._render()
+        if self._release_shown:
+            if banner is None:
+                self.show_list()
+        elif self.selected is not None:
+            if self.selected in self._cards:
+                self._draw_detail()
+            else:
+                self.show_list()
+
+    def card(self, mod_id: str) -> home_model.ModCard | None:
+        return self._cards.get(mod_id)
+
+    def visible_cards(self) -> list[home_model.ModCard]:
+        return home_model.arrange(self._cards.values(), self.sort, self.search_var.get(), self.favorites_only)
+
+    def updates(self) -> list[home_model.ModCard]:
+        return [c for c in self._cards.values() if c.has_update]
+
+    def _show_banner(self) -> None:
+        if self.banner is None:
+            self.banner_card.grid_remove()
+            return
+        self.banner_label.configure(text=f"Доступен MKGA {stage_label(self.banner.version)}")
+        self.banner_card.grid()
+
+    def _update_bar(self) -> None:
+        due = self.updates()
+        if due:
+            self.update_all_button.configure(text=f"Обновить все ({len(due)})")
+            self.update_all_button.grid()
+        else:
+            self.update_all_button.grid_remove()
+        notices: list[tuple[str, Callable[[], None]]] = []
+        if self.banner is not None:
+            notices.append((f"Вышла новая версия хаба {stage_label(self.banner.version)}", self.show_release))
+        for card in sorted(due, key=lambda c: c.name.casefold()):
+            notices.append((f"{card.name}: можно обновить до {card.new_version}",
+                            lambda mod_id=card.mod_id: self.show_mod(mod_id)))
+        self.notices = notices
+        text = self._icon_label(_BELL, "Уведомления")
+        self.bell_button.configure(text=f"{text} · {len(notices)}" if notices else text,
+                                   style="TButton" if notices else "Ghost.TButton")
+
+    def _notice_menu(self) -> PopupMenu:
+        menu = PopupMenu(self, self.theme)
+        if not self.notices:
+            menu.add_command(label="Новых уведомлений нет", state="disabled")
+        for text, action in self.notices:
+            menu.add_command(label=text, command=action)
+        return menu
+
+    def _show_notices(self) -> None:
+        menu = self._context_menu = self._notice_menu()
+        menu.popup(self.bell_button.winfo_rootx(), self.bell_button.winfo_rooty() + self.bell_button.winfo_height())
+
+    def _set_favorites(self, on: bool) -> None:
+        self.favorites_only = on
+        self._mark_toggles()
+        self._render()
+
+    def set_view(self, view: str) -> None:
+        if view not in ("grid", "list") or view == self.view:
+            return
+        self.view = view
+        self._mark_toggles()
+        self._render()
+        self.on_view(self.sort, self.view)
+
+    def _on_sort(self, _event=None) -> None:
+        by_title = {title: key for key, title in home_model.SORTS}
+        self.sort = by_title.get(self.sort_box.get(), "name")
+        self.sort_box.selection_clear()
+        self._render()
+        self.on_view(self.sort, self.view)
+
+    def _mark_toggles(self) -> None:
+        for button, active in ((self.all_button, not self.favorites_only), (self.favorites_button, self.favorites_only)):
+            button.configure(style="Primary.TButton" if active else "TButton")
+        for button, active in ((self.grid_button, self.view == "grid"), (self.list_button, self.view == "list")):
+            button.configure(style="ToolPrimary.TButton" if active else "Tool.TButton")
+
+    def _on_search(self) -> None:
+        if self.search_var.get():
+            self._hint.place_forget()
+        else:
+            self._hint.place(x=self.theme.px(10), rely=0.5, anchor="w")
+        self._render()
+
+    # --- карточки ---------------------------------------------------------------------------
+    def _columns_for_width(self, width: int) -> int:
+        if self.view == "list":
+            return 1
+        t = self.theme
+        return max(1, int(max(1, width) // (t.px(CARD_MIN_WIDTH) + t.pad_small)))
+
+    def _on_width(self, event) -> None:
+        width = int(getattr(event, "width", 0) or 0)
+        if width > 1:
+            self._width = width
+            if self._columns_for_width(width) != self.columns or self.view == "list":
+                self._render()
+
+    def _available_width(self) -> int:
+        width = getattr(self, "_width", 0)
+        return width or self.theme.px(1000)
+
+    def _render(self) -> None:
+        cards = self.visible_cards()
+        width = self._available_width()
+        columns = self._columns_for_width(width)
+        narrow = self.view == "list" and width < self.theme.px(760)
+        key = (self.view, columns, narrow, width // self.theme.px(40), tuple(cards))
+        if key == self._drawn:
+            return
+        self._drawn = key
+        self.columns = columns
+        for widget in (*self._widgets, *self._headers):
+            widget.destroy()
+        self._widgets, self._headers = [], []
+        self.empty_label.grid_forget()
+        frame = self.grid_frame
+        for column in range(12):
+            frame.columnconfigure(column, weight=1 if column < columns else 0,
+                                  uniform="mods" if column < columns else "")
+        if not cards:
+            self.empty_label.configure(
+                text="Ничего не найдено" if self.search_var.get().strip() else
+                "В избранном пока пусто: нажмите ☆ на карточке мода." if self.favorites_only else "Модов пока нет")
+            self.empty_label.grid(row=0, column=0, columnspan=columns, sticky="nsew", pady=self.theme.px(48))
+            return
+        cell = width // columns - self.theme.pad_small
+        row = 0
+        installed = [c for c in cards if c.installed]
+        others = [c for c in cards if not c.installed]
+        for title, group in (("", installed), ("Не установлены", others)):
+            if not group:
+                continue
+            if title:
+                header = ttk.Label(frame, text=title, style="Muted.TLabel")
+                header.grid(row=row, column=0, columnspan=columns, sticky="w", pady=(self.theme.pad_small, 0))
+                self._headers.append(header)
+                row += 1
+            for index, card in enumerate(group):
+                if self.view == "list":
+                    widget = self._build_row(card, cell, narrow)
+                else:
+                    widget = self._build_tile(card, cell)
+                half = self.theme.pad_small // 2
+                widget.grid(row=row + index // columns, column=index % columns, sticky="nsew",
+                            padx=(0, self.theme.pad_small), pady=half)
+                self._widgets.append(widget)
+            row += (len(group) + columns - 1) // columns
+        self.scroll.canvas.yview_moveto(min(self.scroll.canvas.yview()[0], 1.0))
 
     @property
-    def tile_frames(self) -> list[ttk.Frame]:
-        """Карточки плиток в текущем порядке (для вызывающего кода и проверок)."""
-        return list(self._tile_cards)
+    def card_widgets(self) -> list[ttk.Frame]:
+        return list(self._widgets)
 
-    # --- тема ---------------------------------------------------------------------------------
-    @staticmethod
-    def _find_theme(parent: tk.Misc) -> Theme | None:
+    def _photo(self, card: home_model.ModCard, size: int) -> tk.PhotoImage | None:
+        choice = card.icon if isinstance(card.icon, mod_icon.IconChoice) else mod_icon.IconChoice(mod_icon.BADGE,
+                                                                                                    card.mod_id)
         try:
-            return getattr(parent.winfo_toplevel(), "_mkga_theme", None)
-        except (AttributeError, tk.TclError):
-            return None
-
-    # --- боковая панель -----------------------------------------------------------------------
-    def _build_panel(self) -> None:
-        t = self.theme
-        width = t.px(250)          # ширина текста внутри панели
-        panel = self.panel = t.card(self)
-        panel.configure(width=t.px(300))
-        panel.grid(row=2, column=1, sticky="nsew", padx=(t.pad_small, 0), pady=t.pad_small // 2)
-        panel.grid_propagate(False)
-        panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(0, weight=1)
-        scroll = self.panel_scroll = ScrollFrame(panel, style="CardInner.TFrame")
-        scroll.grid(row=0, column=0, sticky="nsew")
-        inner = scroll.inner
-        inner.columnconfigure(0, weight=1)
-
-        self.panel_hint = ttk.Label(inner, style="Card.Muted.TLabel", wraplength=width, justify="left",
-                                    text="Щёлкните по моду, чтобы увидеть, что он делает.\n\n"
-                                         "Двойной щелчок открывает мод.")
-        self.panel_hint.grid(row=0, column=0, sticky="nw")
-
-        box = self.panel_box = ttk.Frame(inner, style="CardInner.TFrame")
-        box.grid(row=0, column=0, sticky="nsew")
-        box.columnconfigure(0, weight=1)
-        self.panel_name = ttk.Label(box, style="Card.Heading.TLabel", wraplength=width - t.px(48),
-                                    justify="left")
-        self.panel_name.grid(row=0, column=0, sticky="w")
-        self.panel_version = ttk.Label(box, style="Card.Small.Muted.TLabel", wraplength=width, justify="left")
-        self.panel_version.grid(row=1, column=0, sticky="w", pady=(t.pad_small // 2, 0))
-
-        row = ttk.Frame(box, style="CardInner.TFrame")
-        row.grid(row=2, column=0, sticky="w", pady=(t.pad_small, 0))
-        self.panel_open = ttk.Button(row, text="Открыть", style="Card.Primary.TButton",
-                                     command=lambda: self.selected and self._open_mod(self.selected))
-        self.panel_open.pack(side="left")
-        self.panel_update = ttk.Button(row, text="Обновить", style="Card.TButton",
-                                       command=lambda: self.selected and self.on_update_mod(self.selected))
-
-        self.panel_desc = ttk.Label(box, style="Card.TLabel", wraplength=width, justify="left")
-        self.panel_desc.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
-        self.panel_compat = ttk.Label(box, style="Card.Muted.TLabel", wraplength=width, justify="left")
-        self.panel_compat.grid(row=4, column=0, sticky="w", pady=(t.pad_small, 0))
-
-        row = ttk.Frame(box, style="CardInner.TFrame")
-        row.grid(row=5, column=0, sticky="w", pady=(t.pad, 0))
-        self.panel_pin = ttk.Button(row, text="Закрепить", style="Card.TButton",
-                                    command=lambda: self.selected and self._toggle_pin(self.selected))
-        self.panel_pin.pack(side="left")
-        self.panel_remove = ttk.Button(row, text="Удалить", style="Card.Ghost.TButton",
-                                       command=lambda: self.selected and self.on_uninstall_mod(self.selected))
-        self.panel_remove.pack(side="left", padx=(t.pad_small, 0))
-        box.grid_remove()
-
-    def select(self, mod_id: str | None) -> None:
-        """Выбрать мод: подсветить плитку и показать его в панели (плитки не пересоздаются)."""
-        self.selected = mod_id
-        for card in self._tile_cards:
-            card.configure(style="Selected.Card.TFrame" if card.tile.mod_id == mod_id else "Card.TFrame")
-        self._show_panel()
-
-    def _show_panel(self) -> None:
-        tile = next((item for item in self._tiles if item.mod_id == self.selected), None)
-        if tile is None:
-            self.selected = None
-            self.panel_box.grid_remove()
-            self.panel_hint.grid()
-            return
-        info = self.on_details(tile.mod_id) or HomeDetails(tile.mod_id, tile.name, tile.description)
-        self.panel_hint.grid_remove()
-        self.panel_box.grid()
-        self._panel_image = self._tile_icon(tile, self.theme.px(40), keep=False)
-        self.panel_name.configure(text=info.name, image=self._panel_image or "", compound="left")
-        version = [f"Версия {stage_label(info.version)}" if info.version else "", info.author]
-        if info.update_to:
-            version.append(f"Есть новая версия {info.update_to}")
-        self.panel_version.configure(text="\n".join(part for part in version if part))
-        self.panel_desc.configure(text=info.description)
-        self.panel_compat.configure(text=info.compat)
-        self.panel_pin.configure(text="Открепить" if tile.pinned else "Закрепить")
-        if info.update_to:
-            self.panel_update.pack(side="left", padx=(self.theme.pad_small, 0))
-        else:
-            self.panel_update.pack_forget()
-
-    # --- обновление содержимого ---------------------------------------------------------------
-    def refresh(self, tiles: Iterable[HomeTile], updates_line: str | None = None) -> None:
-        """Показать плитки и строку обновлений (None или пустая строка: строку скрыть)."""
-        self._tiles = [self._coerce_tile(tile) for tile in (tiles or [])]
-        self._updates = updates_line
-        self._render_tiles()
-        self._show_updates(updates_line)
-
-    @staticmethod
-    def _coerce_tile(item: object) -> HomeTile:
-        if isinstance(item, HomeTile):
-            return item
-        if isinstance(item, dict):
-            mod_id = str(item.get("mod_id", item.get("id", "")))
-            return HomeTile(mod_id=mod_id, name=str(item.get("name", mod_id)),
-                            description=home_model._one_line(item.get("description", "")),
-                            icon=str(item.get("icon", "") or ""), pinned=bool(item.get("pinned", False)),
-                            last_opened=item.get("last_opened"))
-        return HomeTile(mod_id=str(getattr(item, "mod_id", getattr(item, "id", ""))),
-                        name=str(getattr(item, "name", "")),
-                        description=home_model._one_line(getattr(item, "description", "")),
-                        icon=str(getattr(item, "icon", "") or ""),
-                        pinned=bool(getattr(item, "pinned", False)),
-                        last_opened=getattr(item, "last_opened", None))
-
-    def _wrap_updates(self, event=None) -> None:
-        try:
-            width = self.updates_row.winfo_width() - self.update_button.winfo_reqwidth() - self.theme.px(48)
-            self.updates_label.configure(wraplength=max(self.theme.px(200), width))
-        except (tk.TclError, AttributeError):
-            pass
-
-    def _show_updates(self, text: str | None) -> None:
-        if text:
-            self.updates_label.configure(text=str(text))
-            self.updates_row.grid()
-        else:
-            self.updates_label.configure(text="")
-            self.updates_row.grid_remove()
-
-    def visible_tiles(self) -> list[HomeTile]:
-        """Плитки, которые должны быть видны при текущем поиске."""
-        words = home_model._query_words(self.search_var.get())
-        if not words:
-            return list(self._tiles)
-        return [tile for tile in self._tiles
-                if home_model._matches(tile.mod_id, tile.name, tile.description, words)]
-
-    def _on_search(self, _event=None) -> None:
-        # on_search может синхронно вызвать refresh(); локальная фильтрация после него не мешает.
-        self.on_search(self.search_var.get())
-        self._render_tiles()
-
-    def _render_tiles(self) -> None:
-        for card in self._tile_cards:
-            card.destroy()
-        self._tile_cards = []
-        self._images = []
-        tiles = self.visible_tiles()
-        if not tiles:
-            self.empty_label.grid(row=0, column=0, sticky="nsew", pady=self.theme.pad)
-            self.empty_label.configure(
-                text="Ничего не найдено" if self.search_var.get().strip() else "Установленных модов пока нет")
-        else:
-            self.empty_label.grid_remove()
-        for tile in tiles:
-            self._tile_cards.append(self._build_tile(tile))
-        self._layout_tiles()
-        self.select(self.selected)
-
-    def _build_tile(self, tile: HomeTile) -> ttk.Frame:
-        t = self.theme
-        card = t.card(self.tiles_frame)
-        card.configure(width=t.px(220), height=t.px(126))
-        card.grid_propagate(False)
-        card.columnconfigure(1, weight=1)
-        photo = self._tile_icon(tile, t.px(44))
-        if photo is not None:
-            icon = ttk.Label(card, image=photo, style="Card.TLabel")
-            icon.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, t.pad_small))
-            card.image = photo  # type: ignore[attr-defined]
-        name = ttk.Label(card, text=tile.name, style="Card.Heading.TLabel",
-                         wraplength=t.px(136), justify="left")
-        name.grid(row=0, column=1, sticky="ew")
-        description = ttk.Label(card, text=self._one_line(tile.description, t.px(136)),
-                                style="Card.Muted.TLabel", justify="left")
-        description.grid(row=1, column=1, sticky="new", pady=(t.pad_small // 2, 0))
-        if tile.pinned:
-            pin = ttk.Label(card, text="Закреплено", style="Card.Small.Muted.TLabel")
-            pin.grid(row=2, column=0, columnspan=2, sticky="sw", pady=(t.pad_small, 0))
-        else:
-            pin = None
-        widgets = [card, name, description] + ([pin] if pin is not None else [])
-        if photo is not None:
-            widgets.append(icon)
-        for widget in widgets:
-            widget.bind("<Button-1>", lambda _event, mod_id=tile.mod_id: self.select(mod_id))
-            widget.bind("<Double-Button-1>", lambda _event, mod_id=tile.mod_id: self._open_mod(mod_id))
-            widget.bind("<Button-3>", lambda event, item=tile: self._show_tile_menu(event, item))
-            widget.bind("<Button-2>", lambda event, item=tile: self._show_tile_menu(event, item))
-        card.tile = tile  # type: ignore[attr-defined]
-        return card
-
-    def _one_line(self, text: str, width: int) -> str:
-        """Одна строка: слишком длинное описание обрезается с многоточием, а не переносится."""
-        if not text:
-            return ""
-        try:
-            fnt = tkfont.nametofont("TkDefaultFont")
-            if fnt.measure(text) <= width:
-                return text
-            ellipsis = "…"
-            lo, hi, best = 0, len(text), ellipsis
-            while lo <= hi:
-                middle = (lo + hi) // 2
-                candidate = text[:middle].rstrip() + ellipsis
-                if fnt.measure(candidate) <= width:
-                    best, lo = candidate, middle + 1
-                else:
-                    hi = middle - 1
-            return best
-        except tk.TclError:
-            return text
-
-    def _tile_icon(self, tile: HomeTile, size: int, keep: bool = True) -> tk.PhotoImage | None:
-        try:
-            if isinstance(tile.icon, mod_icon.IconChoice):
-                choice = tile.icon
-            elif self.mods_dir is not None:
-                choice = mod_icon.choose_icon(self.mods_dir / tile.mod_id, tile.mod_id)
-            else:
-                choice = mod_icon.IconChoice(mod_icon.BADGE, tile.mod_id)
-            photo = tk.PhotoImage(master=self, data=mod_icon.base64_png(choice, size))
+            return tk.PhotoImage(master=self, data=mod_icon.base64_png(choice, size))
         except (tk.TclError, ValueError, OSError):
             return None
-        if keep:
-            self._images.append(photo)
-        return photo
 
-    # --- раскладка плиток ---------------------------------------------------------------------
-    def _columns_for_width(self, width: int) -> int:
+    def _fit(self, text: str, width: int, lines: int, font="TkDefaultFont") -> str:
+        """Обрезать текст с многоточием, чтобы он занял не больше `lines` строк ширины `width`."""
+        fnt = font if isinstance(font, tkfont.Font) else tkfont.nametofont(font)
+        used, line, out = 1, "", []
+        words = text.split()
+        for word in words:
+            candidate = f"{line} {word}".strip()
+            if fnt.measure(candidate) <= width or not line:
+                line = candidate
+            elif used < lines:
+                used, line = used + 1, word
+            else:
+                while out and fnt.measure(line + "…") > width:
+                    out.pop()
+                    line = line.rsplit(" ", 1)[0] if " " in line else ""
+                return " ".join(out).rstrip(",.;:") + "…"
+            out.append(word)
+        return text
+
+    def _meta(self, card: home_model.ModCard) -> str:
+        parts = []
+        if card.size:
+            parts.append(f"Размер: {format_size(card.size)}")
+        if home_model.format_date(card.updated):
+            parts.append(f"Обновлён: {home_model.format_date(card.updated)}")
+        return " · ".join(parts)
+
+    def _bind_card(self, widgets: list[tk.Misc], mod_id: str) -> None:
+        for widget in widgets:
+            widget.configure(cursor="hand2")
+            widget.bind("<Button-1>", lambda _e, m=mod_id: self.show_mod(m))
+            widget.bind("<Button-3>", lambda e, m=mod_id: self._show_card_menu(e, m))
+
+    def _link(self, parent: tk.Misc, text: str, command: Callable[[], None]) -> ttk.Label:
+        label = ttk.Label(parent, text=text, style="Card.Link.TLabel", cursor="hand2")
+        label.bind("<Button-1>", lambda _e: command())
+        return label
+
+    def _action_buttons(self, parent: tk.Misc, card: home_model.ModCard) -> tuple[list[ttk.Button], list[ttk.Button]]:
+        """(главные, значки): «Открыть»/«Установить», «Обновить» и избранное, «…»."""
+        mod_id = card.mod_id
+        main: list[ttk.Button] = []
+        if card.installed:
+            main.append(ttk.Button(parent, text="Открыть", style="Card.Tool.TButton",
+                                   command=lambda: self.on_open_mod(mod_id)))
+            if card.has_update:
+                main.append(ttk.Button(parent, text="Обновить", style="Card.ToolPrimary.TButton",
+                                       command=lambda: self.on_update_mod(mod_id)))
+        else:
+            main.append(ttk.Button(parent, text="Установить", style="Card.ToolPrimary.TButton",
+                                   command=lambda: self.on_install(mod_id)))
+        star = ttk.Button(parent, text="★" if card.favorite else "☆", style="Card.Tool.TButton",
+                          command=lambda: self._toggle_favorite(mod_id))
+        more = ttk.Button(parent, text="⋯", style="Card.Tool.TButton")
+        more.configure(command=lambda: self._menu_at(more, mod_id))
+        return main, [star, more]
+
+    def _build_tile(self, card: home_model.ModCard, width: int) -> ttk.Frame:
         t = self.theme
-        tile = t.px(220) + t.pad_small
-        return max(1, int(max(1, width) // max(1, tile)))
+        tile = ttk.Frame(self.grid_frame, style="Card.TFrame", padding=t.pad_small + t.px(4))
+        tile.card = card  # type: ignore[attr-defined]
+        tile.columnconfigure(0, weight=1)
+        inner = width - 2 * (t.pad_small + t.px(4))
 
-    def _on_tiles_configure(self, event=None) -> None:
-        width = int(getattr(event, "width", 0) or self.tiles_frame.winfo_width())
-        columns = self._columns_for_width(width)
-        if columns != self._columns:
-            self._columns = columns
-            self.columns = columns
-            self._layout_tiles()
+        top = ttk.Frame(tile, style="CardInner.TFrame")
+        top.grid(row=0, column=0, sticky="ew")
+        top.columnconfigure(0, weight=1)
+        version = ttk.Label(top, text=card.version_text,
+                            style="Card.Small.Accent.TLabel" if card.has_update else "Card.Small.Muted.TLabel")
+        version.grid(row=0, column=0, sticky="w")
+        if card.url:
+            self._link(top, "GitHub ↗", lambda: self.on_open_url(card.url)).grid(row=0, column=1, sticky="e")
+        tk.Frame(tile, height=1, background=t.palette.border, borderwidth=0).grid(
+            row=1, column=0, sticky="ew", pady=(t.px(6), t.pad_small))
 
-    def _layout_tiles(self) -> None:
-        if not self._tile_cards:
-            return
-        columns = self._columns or self._columns_for_width(self.tiles_frame.winfo_width())
-        self._columns = self.columns = columns
-        for column in range(max(self._layout_columns, columns)):   # лишние столбцы больше не растягиваются
-            self.tiles_frame.columnconfigure(column, weight=0, uniform="")
-        for column in range(columns):
-            self.tiles_frame.columnconfigure(column, weight=1, uniform="home-tiles")
-        self._layout_columns = columns
-        for index, card in enumerate(self._tile_cards):
-            card.grid(row=index // columns, column=index % columns, sticky="nsew",
-                      padx=self.theme.pad_small // 2, pady=self.theme.pad_small // 2)
+        title = ttk.Frame(tile, style="CardInner.TFrame")
+        title.grid(row=2, column=0, sticky="ew")
+        title.columnconfigure(1, weight=1)
+        size = t.px(44)
+        photo = self._photo(card, size)
+        icon = ttk.Label(title, image=photo or "", style="Card.TLabel")
+        icon.image = photo  # type: ignore[attr-defined]
+        icon.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, t.pad_small))
+        text_width = max(t.px(120), inner - size - t.pad_small)
+        name = ttk.Label(title, text=card.name, style="Card.Heading.TLabel", wraplength=text_width, justify="left")
+        name.grid(row=0, column=1, sticky="w")
+        author = ttk.Label(title, text=f"от {card.author}" if card.author else "", style="Card.Small.Muted.TLabel")
+        author.grid(row=1, column=1, sticky="w")
 
-    # --- действия -----------------------------------------------------------------------------
-    def _open_mod(self, mod_id: str) -> None:
-        self.on_open_mod(mod_id)
+        summary = ttk.Label(tile, text=self._fit(card.summary, inner - t.px(8), 3), style="Card.TLabel",
+                            wraplength=inner, justify="left")
+        summary.grid(row=3, column=0, sticky="nw", pady=(t.pad_small, 0))
+        tile.rowconfigure(4, weight=1)
 
-    def _open_service(self, name: str) -> None:
-        self.on_open_service(name)
+        status = ttk.Frame(tile, style="CardInner.TFrame")
+        status.grid(row=5, column=0, sticky="w", pady=(t.pad_small, 0))
+        if card.has_update:
+            ttk.Label(status, text="● Доступно обновление", style="Card.Small.Accent.TLabel").pack(side="left")
+            if card.new_changes():
+                self._link(status, "Что нового", lambda: self.show_mod(card.mod_id)).pack(
+                    side="left", padx=(t.pad_small, 0))
+        elif card.state == LOCAL:
+            ttk.Label(status, text="Свой мод (не из каталога)", style="Card.Small.Muted.TLabel").pack(side="left")
+        meta = ttk.Label(tile, text=self._meta(card), style="Card.Small.Muted.TLabel", wraplength=inner,
+                         justify="left")
+        meta.grid(row=6, column=0, sticky="w", pady=(t.pad_small // 2, 0))
 
-    def _update_clicked(self) -> None:
-        self.on_update()
+        actions = ttk.Frame(tile, style="CardInner.TFrame")
+        actions.grid(row=7, column=0, sticky="ew", pady=(t.pad_small, 0))
+        main, tools = self._action_buttons(actions, card)
+        for column, button in enumerate(main):
+            actions.columnconfigure(column, weight=1, uniform="main")
+            button.grid(row=0, column=column, sticky="ew", padx=(0, t.px(4)))
+        for column, button in enumerate(tools, start=len(main)):
+            button.grid(row=0, column=column, padx=(0 if column == len(main) else t.px(4), 0))
+        tile.buttons = {str(b.cget("text")): b for b in (*main, *tools)}  # type: ignore[attr-defined]
+        self._bind_card([tile, version, icon, name, author, summary, meta, title, status], card.mod_id)
+        return tile
 
-    def _show_tile_menu(self, event, tile: HomeTile) -> str:
-        self.select(tile.mod_id)
+    def _build_row(self, card: home_model.ModCard, width: int, narrow: bool) -> ttk.Frame:
+        t = self.theme
+        row = ttk.Frame(self.grid_frame, style="Card.TFrame", padding=t.pad_small)
+        row.card = card  # type: ignore[attr-defined]
+        row.columnconfigure(1, weight=1)
+        size = t.px(36)
+        photo = self._photo(card, size)
+        icon = ttk.Label(row, image=photo or "", style="Card.TLabel")
+        icon.image = photo  # type: ignore[attr-defined]
+        icon.grid(row=0, column=0, rowspan=2, padx=(0, t.pad_small))
+        actions = ttk.Frame(row, style="CardInner.TFrame")
+        main, tools = self._action_buttons(actions, card)
+        for button in (*main, *tools):
+            button.pack(side="left", padx=(t.px(4), 0))
+        version_width = t.px(170)
+        if narrow:
+            text_width = width - size - t.px(60)
+            actions.grid(row=2, column=1, sticky="w", pady=(t.pad_small, 0))
+        else:
+            actions.grid(row=0, column=3, rowspan=2, sticky="e")
+            text_width = width - size - version_width - actions.winfo_reqwidth() - t.px(80)
+            actions.update_idletasks()
+            text_width = width - size - version_width - actions.winfo_reqwidth() - t.px(60)
+        text_width = max(t.px(140), text_width)
+        head = card.name + (f"  ·  от {card.author}" if card.author else "")
+        name = ttk.Label(row, text=self._fit(head, text_width, 1, self.theme.font_heading),
+                         style="Card.Heading.TLabel")
+        name.grid(row=0, column=1, sticky="w")
+        summary = ttk.Label(row, text=self._fit(card.summary, text_width, 1), style="Card.Muted.TLabel")
+        summary.grid(row=1, column=1, sticky="w")
+        side = ttk.Frame(row, style="CardInner.TFrame", width=version_width)
+        version = ttk.Label(side, text=card.version_text,
+                            style="Card.Small.Accent.TLabel" if card.has_update else "Card.Small.Muted.TLabel")
+        version.pack(anchor="w")
+        note = "Доступно обновление" if card.has_update else self._meta(card).split(" · ")[0]
+        extra = ttk.Label(side, text=note, style="Card.Small.Muted.TLabel")
+        extra.pack(anchor="w")
+        if not narrow:
+            row.columnconfigure(2, minsize=version_width)
+            side.grid(row=0, column=2, rowspan=2, sticky="w", padx=t.pad_small)
+        row.buttons = {str(b.cget("text")): b for b in (*main, *tools)}  # type: ignore[attr-defined]
+        self._bind_card([row, icon, name, summary, version, extra], card.mod_id)
+        return row
+
+    # --- действия ---------------------------------------------------------------------------
+    def _toggle_favorite(self, mod_id: str) -> None:
+        card = self._cards.get(mod_id)
+        if card is not None:
+            self.on_favorite(mod_id, not card.favorite)
+
+    def card_menu(self, mod_id: str) -> PopupMenu:
+        card = self._cards[mod_id]
         menu = PopupMenu(self, self.theme)
-        menu.add_command(label="Открыть", command=lambda: self._open_mod(tile.mod_id))
-        menu.add_command(label="Открепить" if tile.pinned else "Закрепить",
-                         command=lambda: self._toggle_pin(tile.mod_id))
-        self._context_menu = menu
+        menu.add_command(label="Подробнее", command=lambda: self.show_mod(mod_id))
+        if card.installed:
+            menu.add_command(label="Открыть", command=lambda: self.on_open_mod(mod_id))
+        else:
+            menu.add_command(label="Установить", command=lambda: self.on_install(mod_id))
+        if card.has_update:
+            menu.add_command(label="Обновить", command=lambda: self.on_update_mod(mod_id))
+        menu.add_command(label="Убрать из избранного" if card.favorite else "В избранное",
+                         command=lambda: self._toggle_favorite(mod_id))
+        if card.url:
+            menu.add_command(label="Открыть на GitHub", command=lambda: self.on_open_url(card.url))
+        if card.installed:
+            menu.add_separator()
+            menu.add_command(label="Папка мода", command=lambda: self.on_open_folder(mod_id))
+            menu.add_command(label="Удалить…", command=lambda: self.on_uninstall_mod(mod_id))
+        return menu
+
+    def _menu_at(self, widget: tk.Misc, mod_id: str) -> None:
+        menu = self._context_menu = self.card_menu(mod_id)
+        menu.popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+
+    def _show_card_menu(self, event, mod_id: str) -> str:
+        menu = self._context_menu = self.card_menu(mod_id)
         menu.popup(event.x_root, event.y_root)
         return "break"
 
-    def _toggle_pin(self, mod_id: str) -> None:
-        tile = next((item for item in self._tiles if item.mod_id == mod_id), None)
-        if tile is None:
+    # --- подробная страница -----------------------------------------------------------------
+    def show_list(self) -> None:
+        self.selected = None
+        self._release_shown = False
+        self._detail_drawn = None
+        self.detail_view.grid_remove()
+        self.list_view.grid()
+
+    def show_mod(self, mod_id: str) -> None:
+        if mod_id not in self._cards:
             return
-        pinned = not tile.pinned
-        self._tiles = [HomeTile(mod_id=item.mod_id, name=item.name, description=item.description,
-                                icon=item.icon, pinned=pinned if item.mod_id == mod_id else item.pinned,
-                                last_opened=item.last_opened) for item in self._tiles]
-        self._render_tiles()
-        self.on_pin(mod_id, pinned)
+        self.selected, self._release_shown = mod_id, False
+        self._detail_drawn = None
+        self.list_view.grid_remove()
+        self.detail_view.grid()
+        self._draw_detail()
+
+    def show_release(self) -> None:
+        if self.banner is None:
+            return
+        self.selected, self._release_shown = None, True
+        self.list_view.grid_remove()
+        self.detail_view.grid()
+        self.detail_icon.configure(image="")
+        self.detail_name.configure(text=f"MKGA {stage_label(self.banner.version)}")
+        self.detail_meta.configure(text="Что нового в хабе")
+        actions = [("Обновить и перезапустить", "Card.Primary.TButton", self.on_update_hub)]
+        if self.banner.url:
+            actions.append(("Открыть на GitHub", "Card.TButton", lambda: self.on_open_url(self.banner.url)))
+        self._set_actions(actions)
+        self._write(self.banner.notes or "Описание этой версии не приложено.")
+
+    def _set_actions(self, actions: list[tuple[str, str, Callable[[], None]]]) -> None:
+        for button in self.detail_buttons.values():
+            button.destroy()
+        self.detail_buttons = {}
+        for column, (text, style, command) in enumerate(actions):
+            button = ttk.Button(self.detail_actions, text=text, style=style, command=command)
+            button.grid(row=0, column=column, padx=(0, self.theme.pad_small))
+            self.detail_buttons[text] = button
+
+    def _write(self, *parts) -> None:
+        """Заменить текст подробной страницы: строка это Markdown, пара (текст, тег) вставляется как есть."""
+        text = self.detail_text
+        text.configure(state="normal")
+        text.delete("1.0", "end")
+        for part in parts:
+            if isinstance(part, tuple):
+                text.insert("end", part[0] + "\n", (part[1],))
+            elif part:
+                markdown.insert(text, part)
+        text.configure(state="disabled")
+        text.yview_moveto(0)
+
+    def _draw_detail(self) -> None:
+        card = self._cards[self.selected]  # type: ignore[index]
+        if card == self._detail_drawn:
+            return
+        self._detail_drawn = card
+        t = self.theme
+        mod_id = card.mod_id
+        photo = self._photo(card, t.px(64))
+        self.detail_icon.configure(image=photo or "")
+        self.detail_icon.image = photo  # type: ignore[attr-defined]
+        self.detail_name.configure(text=card.name)
+        meta = [f"от {card.author}" if card.author else "",
+                f"Версия {card.version} → {stage_label(card.new_version)}" if card.has_update else
+                f"Версия {stage_label(card.version or card.new_version)}" if card.version or card.new_version else "",
+                self._meta(card), f"Лицензия: {card.license}" if card.license else "", card.compat]
+        first = " · ".join(part for part in meta[:2] if part)
+        self.detail_meta.configure(text="\n".join(part for part in (first, *meta[2:]) if part))
+        actions = []
+        if card.installed:
+            actions.append(("Открыть", "Card.Primary.TButton", lambda: self.on_open_mod(mod_id)))
+            if card.has_update:
+                actions.append(("Обновить", "Card.Primary.TButton", lambda: self.on_update_mod(mod_id)))
+        else:
+            actions.append(("Установить", "Card.Primary.TButton", lambda: self.on_install(mod_id)))
+        actions.append(("★ В избранном" if card.favorite else "☆ В избранное", "Card.TButton",
+                        lambda: self._toggle_favorite(mod_id)))
+        if card.url:
+            actions.append(("GitHub ↗", "Card.TButton", lambda: self.on_open_url(card.url)))
+        if card.installed:
+            actions.append(("Удалить…", "Card.Ghost.TButton", lambda: self.on_uninstall_mod(mod_id)))
+        self._set_actions(actions)
+
+        about, readme = self.on_readme(mod_id)
+        parts: list = [card.short or card.description, about]
+        changes = card.new_changes()
+        if changes:
+            parts.append(("Что нового", "h2"))
+            for version, note in changes:
+                parts.append((f"Версия {version}", "h3"))
+                parts.append((note, "p"))
+        elif card.has_update:
+            parts.append((f"Список изменений версии {card.new_version} не приложен.", "muted"))
+        if card.short and card.description:
+            parts += [("Что делает", "h2"), (card.description, "p")]
+        if readme:
+            parts += [("Подробная документация", "h2"), readme]
+        self._write(*parts)

@@ -355,6 +355,17 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
                             borderwidth=0, anchor="center", font=heading if base.startswith("Primary") else default)
             style.map(name, foreground=[("disabled", p.disabled_text)], background=[("disabled", around)])
 
+    # Узкие кнопки главной хаба: в карточках модов (четыре в ряд) и переключатели на панели
+    for name, element, fg, fnt, around in (
+            ("Card.Tool.TButton", "Mkga.Button.bg.c", p.text, default, p.surface),
+            ("Card.ToolPrimary.TButton", "Mkga.Primary.bg.c", p.on_accent, heading, p.surface),
+            ("Tool.TButton", "Mkga.Button.bg", p.text, default, p.bg),
+            ("ToolPrimary.TButton", "Mkga.Primary.bg", p.on_accent, default, p.bg)):
+        button_layout(name, element)
+        style.configure(name, padding=(px(2), 0 if compact else px(1)), foreground=fg, background=around,
+                        relief="flat", borderwidth=0, anchor="center", font=fnt, width=0)
+        style.map(name, foreground=[("disabled", p.disabled_text)], background=[("disabled", around)])
+
     # Боковая навигация: пункт и выбранный пункт (текст слева, выбранный залит мягким акцентом)
     button_element("Mkga.Nav.bg", (p.bg, p.bg), (p.accent_soft, p.accent_soft), (p.border, p.border),
                    (p.bg, p.bg), p.accent, under=p.bg)
@@ -437,6 +448,9 @@ def apply_theme(root: tk.Tk, palette: Palette = LIGHT) -> Theme:
     style.configure("Card.Muted.TLabel", background=p.surface, foreground=p.muted)
     style.configure("Card.Small.Muted.TLabel", background=p.surface, foreground=p.muted, font=small)
     style.configure("Card.Heading.TLabel", background=p.surface, foreground=p.text, font=heading)
+    style.configure("Card.Link.TLabel", background=p.surface, foreground=p.accent, font=small)
+    style.configure("Card.Small.Accent.TLabel", background=p.surface, foreground=p.accent, font=small)
+    style.configure("Card.Title.TLabel", background=p.surface, foreground=p.text, font=title)
 
     # Метки
     style.configure("TLabel", background=p.bg, foreground=p.text)

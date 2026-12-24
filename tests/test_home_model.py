@@ -1,72 +1,69 @@
-"""Тесты логики домашней страницы: без Tk, дисплей не нужен."""
+"""Главная хаба без интерфейса: карточки модов, сортировка, тексты, избранное и счётчик открытий."""
 
 import json
 import unittest
 
-from mkga.home_model import HomeTile, build_tiles, pin, touch_recent, unpin, updates_line, mod_updates_text
-from mkga.hub_model import ModRow
-from mkga.manifest import parse_manifest
-from mkga.updater import Release
-from tests.helpers import good_manifest
+from mkga.home_model import (ModCard, arrange, checked_text, format_date, pin, summary, touch_recent, unpin)
+from mkga.hub_model import AVAILABLE, INSTALLED, UPDATE
 
 
-def manifest(mod_id, name=None, description="Описание", icon=None, **kw):
-    data = good_manifest(id=mod_id, name=name or mod_id, description=description, **kw)
-    if icon is not None:
-        data["icon"] = icon
-    return parse_manifest(data)
+def card(mod_id, name, **kw):
+    return ModCard(mod_id=mod_id, name=name, **kw)
 
 
-class HomeTilesTests(unittest.TestCase):
+class ArrangeTests(unittest.TestCase):
     def setUp(self):
-        self.mods = [
-            manifest("alpha", "Альфа", "Винты и гайки", icon="icon.png"),
-            manifest("beta", "Бета", "Чертёж детали"),
-            manifest("gamma", "Гамма", "Работа с КОМПАС"),
-            manifest("delta", "Дельта", "Ещё один мод"),
+        self.cards = [
+            card("a", "Альфа", opens=1, last_opened=10.0, updated="2026-12-01", description="Винты и гайки"),
+            card("b", "Бета", state=UPDATE, version="1.0.0", new_version="1.1.0", opens=5, last_opened=5.0),
+            card("c", "Гамма", updated="2026-12-20", author="Мастер"),
         ]
 
-    def test_order_pinned_recent_then_name(self):
-        tiles = build_tiles(self.mods, ["delta", "alpha"], {"beta": 200, "gamma": 100, "delta": 300})
-        self.assertEqual([t.mod_id for t in tiles], ["delta", "alpha", "beta", "gamma"])
-        self.assertEqual([t.pinned for t in tiles], [True, True, False, False])
-        self.assertEqual(tiles[0].last_opened, 300)     # время открытия есть и у закреплённой плитки
-        self.assertIsNone(tiles[1].last_opened)
-        self.assertEqual(tiles[0].icon, "")
-        self.assertEqual(tiles[1].icon, "icon.png")
+    def ids(self, *args, **kwargs):
+        return [c.mod_id for c in arrange(self.cards, *args, **kwargs)]
 
-    def test_recent_sorted_by_time_and_name(self):
-        tiles = build_tiles(self.mods, [], {"alpha": 1, "gamma": 3, "beta": 2})
-        self.assertEqual([t.mod_id for t in tiles], ["gamma", "beta", "alpha", "delta"])
-        self.assertEqual([t.last_opened for t in tiles[:3]], [3, 2, 1])
+    def test_sorts(self):
+        self.assertEqual(self.ids("name"), ["a", "b", "c"])
+        self.assertEqual(self.ids("updates"), ["b", "a", "c"])
+        self.assertEqual(self.ids("usage"), ["b", "a", "c"])
+        self.assertEqual(self.ids("recent"), ["a", "b", "c"])
+        self.assertEqual(self.ids("date"), ["c", "a", "b"])
 
-    def test_missing_and_duplicate_ids_do_not_break_order(self):
-        tiles = build_tiles(self.mods, ["нет", "beta", "beta"], {"нет": 5, "delta": 1})
-        self.assertEqual([t.mod_id for t in tiles], ["beta", "delta", "alpha", "gamma"])
+    def test_favorites_first_and_only(self):
+        self.cards[2] = card("c", "Гамма", favorite=True)
+        self.assertEqual(self.ids("name"), ["c", "a", "b"])
+        self.assertEqual(self.ids("name", favorites_only=True), ["c"])
 
-    def test_query_filters_id_name_description_russian_case(self):
-        self.assertEqual([t.mod_id for t in build_tiles(self.mods, [], {}, "ВИНТЫ")], ["alpha"])
-        self.assertEqual([t.mod_id for t in build_tiles(self.mods, [], {}, "альфа")], ["alpha"])
-        self.assertEqual([t.mod_id for t in build_tiles(self.mods, [], {}, "КОМПАС")], ["gamma"])
-        self.assertEqual([t.mod_id for t in build_tiles(self.mods, [], {}, "чЕрТЁж ДЕТАЛИ")], ["beta"])
-        self.assertEqual(build_tiles(self.mods, [], {}, "нет такого"), [])
+    def test_search_in_name_description_author(self):
+        self.assertEqual(self.ids(query="ВИНТЫ"), ["a"])
+        self.assertEqual(self.ids(query="мастер"), ["c"])
+        self.assertEqual(self.ids(query="нет такого"), [])
 
-    def test_description_becomes_one_line(self):
-        mod = manifest("multi", "Много", "Первая строка\n  вторая   строка\t")
-        (tile,) = build_tiles([mod], [], {})
-        self.assertEqual(tile.description, "Первая строка вторая строка")
 
-    def test_accepts_dicts_and_hub_rows(self):
-        mods = {"xx": {"name": "Икс", "description": "Описание"}, "yy": manifest("yy", "Игрек")}
-        tiles = build_tiles(mods, [], {})
-        self.assertEqual([(t.mod_id, t.name) for t in tiles], [("yy", "Игрек"), ("xx", "Икс")])
-        row = ModRow(id="row", name="Строка", description="Из каталога", tags=(), state="installed")
-        (tile,) = build_tiles([row], [], {})
-        self.assertEqual((tile.mod_id, tile.name), ("row", "Строка"))
+class TextTests(unittest.TestCase):
+    def test_summary_is_first_phrase(self):
+        self.assertEqual(summary("Чат с агентом (DIN 1.2: тест): инструменты."), "Чат с агентом (DIN 1.2: тест)")
+        self.assertEqual(summary("GitCAD: контроль версий. Ещё.", "GitCAD"), "Контроль версий")
+        self.assertEqual(summary("Без точки"), "Без точки")
+        self.assertEqual(card("a", "А", description="Длинно. Да.", short="Коротко.").summary, "Коротко.")
 
-    def test_tile_aliases(self):
-        tile = HomeTile("m", "Мод", "Описание", "icon.png", True, 1.5)
-        self.assertEqual((tile.id, tile.icon_spec), ("m", "icon.png"))
+    def test_versions_and_changes(self):
+        c = card("a", "А", state=UPDATE, version="1.0.0", new_version="1.2.0",
+                 changes=(("1.2.0", "два"), ("1.1.0", "один"), ("1.0.0", "ноль")))
+        self.assertEqual(c.version_text, "1.0.0 → 1.2.0")
+        self.assertEqual([v for v, _t in c.new_changes()], ["1.2.0", "1.1.0"])
+        self.assertEqual(card("a", "А", version="1.0.0", state=INSTALLED).version_text, "1.0.0")
+        self.assertFalse(card("a", "А", state=AVAILABLE, new_version="0.1.0").installed)
+
+    def test_date_and_check_time(self):
+        self.assertEqual(format_date("2026-12-24"), "24 дек. 2026")
+        self.assertEqual(format_date(""), "")
+        self.assertEqual(format_date("2026-13-01"), "")
+        self.assertEqual(checked_text(None), "")
+        self.assertEqual(checked_text(1000.0, now=1030.0), "Обновления проверены только что")
+        self.assertEqual(checked_text(1000.0, now=1125.0), "Обновления проверены 2 минуты назад")
+        self.assertEqual(checked_text(1000.0, now=1000.0 + 5 * 3600), "Обновления проверены 5 часов назад")
+        self.assertEqual(checked_text(1000.0, now=1000.0 + 86400), "Обновления проверены 1 день назад")
 
 
 class HomeStateTests(unittest.TestCase):
@@ -92,40 +89,12 @@ class HomeStateTests(unittest.TestCase):
         self.assertIsInstance(state["recent"]["a"], float)
         self.assertGreater(state["recent"]["a"], 0)
 
-
-class UpdatesLineTests(unittest.TestCase):
-    def test_nothing(self):
-        self.assertIsNone(updates_line(None, []))
-        self.assertIsNone(updates_line("", None))
-        self.assertIsNone(updates_line(None, [None]))
-
-    def test_hub_and_pairs(self):
-        self.assertEqual(
-            updates_line("v0.3.3", [("Каталог комплектующих", "v0.16.1")]),
-            "Есть обновления: хаб 0.3.3, Каталог комплектующих 0.16.1")
-        self.assertEqual(updates_line("0.3.3", ("Каталог", "0.16.1")),
-                         "Есть обновления: хаб 0.3.3, Каталог 0.16.1")
-
-    def test_only_mods_and_mapping(self):
-        self.assertEqual(updates_line(None, {"Каталог": "v0.16.1", "GitCAD": "0.3.0"}),
-                         "Есть обновления: Каталог 0.16.1, GitCAD 0.3.0")
-        self.assertEqual(updates_line(None, [{"name": "GitCAD", "version": "0.3.0"}]),
-                         "Есть обновления: GitCAD 0.3.0")
-
-    def test_accepts_release_and_hub_rows(self):
-        release = Release(tag="v0.3.3", version="0.3.3", notes="", zip_name="x.zip", zip_url="",
-                          zip_size=0, sums_url="", page_url="")
-        row = ModRow(id="catalog", name="Каталог", description="", tags=(), state="update",
-                     latest_tag="v0.16.1")
-        self.assertEqual(updates_line(release, [row]), "Есть обновления: хаб 0.3.3, Каталог 0.16.1")
+    def test_opens_are_counted(self):
+        state = {}
+        touch_recent(state, "a", 1.0)
+        touch_recent(state, "a", 2.0)
+        self.assertEqual(state["opens"], {"a": 2})
 
 
-class ModUpdatesTextTests(unittest.TestCase):
-    def test_text(self):
-        from types import SimpleNamespace as R
-        self.assertIsNone(mod_updates_text([]))
-        self.assertEqual(mod_updates_text([R(name="Каталог", installed_version="0.18.0", latest_tag="v0.19.0")]),
-                         "Новая версия мода: Каталог 0.18.0 → 0.19.0")
-        self.assertEqual(mod_updates_text([R(name="А", installed_version="1.0", latest_tag="v1.1"),
-                                           R(name="Б", installed_version="", latest_tag="2.0")]),
-                         "Новые версии модов: А 1.0 → 1.1, Б 2.0")
+if __name__ == "__main__":
+    unittest.main()

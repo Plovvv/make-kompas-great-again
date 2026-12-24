@@ -1,4 +1,4 @@
-"""Тесты виджета домашней страницы. Нужен дисплей, без него пропускаются."""
+"""Тесты виджета главной страницы. Нужен дисплей, без него пропускаются."""
 
 import gc
 import unittest
@@ -10,153 +10,162 @@ from tests.test_ui import display_available
 class HomePageTests(unittest.TestCase):
     def setUp(self):
         import tkinter as tk
-        from mkga.home_model import HomeTile
-        from mkga.ui.home import HomePage
+        from mkga.home_model import ModCard
+        from mkga.hub_model import AVAILABLE, UPDATE
+        from mkga.ui.home import HomePage, HubBanner
         from mkga.ui.theme import LIGHT, apply_theme
 
-        self.tk = tk
-        self.HomeTile = HomeTile
-        self.HomePage = HomePage
+        self.ModCard, self.HubBanner = ModCard, HubBanner
         self.root = tk.Tk()
-        self.theme = apply_theme(self.root, LIGHT)
-        self.calls = {"mods": [], "services": [], "updates": 0, "pins": [], "queries": []}
+        self.root.geometry("1200x800")
+        self.calls = []
+        record = lambda name: lambda *args: self.calls.append((name, *args))
         self.page = HomePage(
-            self.root, self.theme,
-            on_open_mod=self.calls["mods"].append,
-            on_open_service=self.calls["services"].append,
-            on_update=lambda: self.calls.__setitem__("updates", self.calls["updates"] + 1),
-            on_pin=lambda mod_id, pinned: self.calls["pins"].append((mod_id, pinned)),
-            on_search=self.calls["queries"].append,
+            self.root, apply_theme(self.root, LIGHT),
+            **{name: record(name) for name in (
+                "on_open_mod", "on_install", "on_update_mod", "on_update_all", "on_uninstall_mod", "on_favorite",
+                "on_open_service", "on_update_hub", "on_skip_hub", "on_check", "on_open_url", "on_open_folder",
+                "on_view")},
+            on_readme=lambda mod_id: ("## Пример по шагам\n\n1. Нажмите **кнопку**.", "# Документация"),
         )
         self.page.grid(sticky="nsew")
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
-        self.tiles = [
-            HomeTile("alpha", "Альфа", "Винты и гайки", "", False, 2),
-            HomeTile("beta", "Бета", "Чертёж детали", "", True, 3),
-            HomeTile("gamma", "Гамма", "Работа с КОМПАС", "", False, None),
+        self.cards = [
+            ModCard("alpha", "Альфа", "Винты и гайки. Подробно.", "Автор", "1.0.0", size=2048,
+                    updated="2026-12-24", url="https://github.com/o/r"),
+            ModCard("beta", "Бета", "Чертёж детали", version="1.0.0", new_version="1.1.0", state=UPDATE,
+                    changes=(("1.1.0", "Стало быстрее."),)),
+            ModCard("gamma", "Гамма", "Работа с КОМПАС", new_version="0.1.0", state=AVAILABLE),
         ]
 
     def tearDown(self):
         self.root.destroy()
-        for name in ("page", "theme", "root", "tiles"):   # отпустить объекты Tk в главном потоке
+        for name in ("page", "root", "cards"):   # отпустить объекты Tk в главном потоке
             self.__dict__.pop(name, None)
         gc.collect()
 
-    def update(self):
+    def show(self, **kwargs):
+        self.page.refresh(self.cards, **kwargs)
         self.root.update()
 
-    def test_refresh_shows_tiles_updates_and_links(self):
-        self.page.refresh(self.tiles, "Есть обновления: хаб 0.3.3")
-        self.update()
-        self.assertEqual(len(self.page._tile_cards), 3)
-        self.assertTrue(self.page.updates_row.winfo_manager())
-        self.assertIn("0.3.3", self.page.updates_label.cget("text"))
-        self.assertEqual(set(self.page.links), {"Каталог модов", "История изменений", "Журнал", "Настройки"})
+    def tile(self, mod_id):
+        return next(w for w in self.page.card_widgets if w.card.mod_id == mod_id)
 
-    def _tile(self, mod_id):
-        return next(c for c in self.page._tile_cards if c.tile.mod_id == mod_id)
+    def texts(self, widget):
+        out = []
+        for child in widget.winfo_children():
+            try:
+                out.append(str(child.cget("text")))
+            except Exception:  # noqa: BLE001 - у рамок нет текста
+                pass
+            out.extend(self.texts(child))
+        return out
 
-    def test_tile_menu_opens_and_opens_mod(self):
-        from types import SimpleNamespace
-        self.page.refresh(self.tiles, "")
-        self.update()
-        event = SimpleNamespace(x_root=self.root.winfo_rootx() + 20, y_root=self.root.winfo_rooty() + 20)
-        self.assertEqual(self.page._show_tile_menu(event, self.tiles[1]), "break")
-        menu = self.page._context_menu
-        self.assertEqual([i.label for i in menu.items], ["Открыть", "Открепить"])
-        menu.invoke(0)
-        self.assertEqual(self.calls["mods"], ["beta"])
-        menu.close()
+    def test_cards_show_real_data_only(self):
+        self.show(checked="Обновления проверены только что")
+        self.assertEqual([w.card.mod_id for w in self.page.card_widgets], ["alpha", "beta", "gamma"])
+        alpha = " | ".join(self.texts(self.tile("alpha")))
+        for part in ("Винты и гайки", "от Автор", "Размер: 2,0 КБ", "Обновлён: 24 дек. 2026", "GitHub ↗"):
+            self.assertIn(part, alpha)
+        beta = " | ".join(self.texts(self.tile("beta")))
+        self.assertIn("1.0.0 → 1.1.0", beta)
+        self.assertIn("Доступно обновление", beta)
+        self.assertNotIn("Размер", beta)
+        self.assertNotIn("GitHub", beta)
+        self.assertEqual(self.page.checked_label.cget("text"), "Обновления проверены только что")
 
-    def test_click_selects_and_double_click_opens(self):
-        self.page.refresh(self.tiles, None)
-        self.update()
-        self.assertTrue(self.page.panel_hint.winfo_manager())
-        card = self._tile("alpha")
-        card.event_generate("<Button-1>", x=5, y=5, time=1000)
-        self.update()
-        self.assertEqual(self.calls["mods"], [])
-        self.assertEqual(self.page.selected, "alpha")
-        self.assertEqual(self.page.panel_name.cget("text"), "Альфа")
-        self.assertEqual(self.page.panel_desc.cget("text"), "Винты и гайки")
-        self.assertIs(self._tile("alpha"), card)          # плитка не пересоздана: второй щелчок попадёт в неё
-        self.assertEqual(str(card.cget("style")), "Selected.Card.TFrame")
-        card.event_generate("<ButtonRelease-1>", x=5, y=5, time=1010)
-        card.event_generate("<Button-1>", x=5, y=5, time=1050)
-        self.update()
-        self.assertEqual(self.calls["mods"], ["alpha"])
+    def test_card_buttons(self):
+        self.show()
+        self.tile("alpha").buttons["Открыть"].invoke()
+        self.tile("beta").buttons["Обновить"].invoke()
+        self.tile("gamma").buttons["Установить"].invoke()
+        self.tile("alpha").buttons["☆"].invoke()
+        self.page.update_all_button.invoke()
+        self.assertEqual(self.calls, [("on_open_mod", "alpha"), ("on_update_mod", "beta"), ("on_install", "gamma"),
+                                      ("on_favorite", "alpha", True), ("on_update_all",)])
+        self.assertNotIn("Обновить", self.tile("alpha").buttons)
 
-    def test_panel_buttons_and_selection_survives_refresh(self):
-        from mkga.home_model import HomeDetails
-        updated, removed = [], []
-        self.page.on_update_mod = updated.append
-        self.page.on_uninstall_mod = removed.append
-        self.page.on_details = lambda mod_id: HomeDetails(mod_id, "Бета", "Что делает", "1.0.0",
-                                                          "Автор", "v25", "1.1.0")
-        self.page.refresh(self.tiles, None)
-        self.page.select("beta")
-        self.page.refresh(self.tiles, None)
-        self.assertEqual(self.page.selected, "beta")
-        self.assertIn("1.1.0", self.page.panel_version.cget("text"))
-        self.assertEqual(self.page.panel_pin.cget("text"), "Открепить")
-        self.page.panel_open.invoke()
-        self.page.panel_update.invoke()
-        self.page.panel_remove.invoke()
-        self.assertEqual((self.calls["mods"], updated, removed), (["beta"], ["beta"], ["beta"]))
-        self.page.refresh([t for t in self.tiles if t.mod_id != "beta"], None)
-        self.assertIsNone(self.page.selected)
-        self.assertTrue(self.page.panel_hint.winfo_manager())
-
-    def test_search_filters_by_name_description_and_id(self):
-        self.page.refresh(self.tiles, None)
-        self.page.search_var.set("ВИНТЫ")
-        self.assertEqual([t.mod_id for t in self.page.visible_tiles()], ["alpha"])
-        self.assertEqual(self.calls["queries"][-1], "ВИНТЫ")
-        self.page.search_var.set("бета")
-        self.assertEqual([t.mod_id for t in self.page.visible_tiles()], ["beta"])
-        self.page.search_var.set("GAMMA")
-        self.assertEqual([t.mod_id for t in self.page.visible_tiles()], ["gamma"])
+    def test_sort_search_favorites_and_view(self):
+        self.show()
+        self.page.sort_box.set("Сначала обновления")
+        self.page._on_sort()
+        self.assertEqual(self.page.card_widgets[0].card.mod_id, "beta")
+        self.page.search_var.set("КОМПАС")
+        self.assertEqual([w.card.mod_id for w in self.page.card_widgets], ["gamma"])
         self.page.search_var.set("")
-        self.assertEqual(len(self.page.visible_tiles()), 3)
-
-    def test_updates_button_and_hide(self):
-        self.page.refresh(self.tiles, None)
-        self.assertFalse(self.page.updates_row.winfo_manager())
-        self.page.refresh(self.tiles, "Есть обновления: Каталог 0.16.1")
-        self.assertTrue(self.page.updates_row.winfo_manager())
-        self.page.update_button.invoke()
-        self.assertEqual(self.calls["updates"], 1)
-        self.page.refresh(self.tiles, None)
-        self.assertFalse(self.page.updates_row.winfo_manager())
-
-    def test_service_links_call_callback(self):
-        for title in ("Каталог модов", "История изменений", "Журнал", "Настройки"):
-            self.page.links[title].invoke()
-        self.assertEqual(self.calls["services"],
-                         ["Каталог модов", "История изменений", "Журнал", "Настройки"])
-
-    def test_pin_toggle_updates_tile_and_callback(self):
-        self.page.refresh(self.tiles, None)
-        self.page._toggle_pin("alpha")
-        self.assertEqual(self.calls["pins"], [("alpha", True)])
-        alpha = next(t for t in self.page._tiles if t.mod_id == "alpha")
-        self.assertTrue(alpha.pinned)
-        self.page._toggle_pin("beta")
-        self.assertEqual(self.calls["pins"][-1], ("beta", False))
+        self.page.favorites_button.invoke()
+        self.assertEqual(self.page.card_widgets, [])
+        self.assertIn("избранном", self.page.empty_label.cget("text"))
+        self.page.all_button.invoke()
+        self.page.list_button.invoke()
+        self.root.update()
+        self.assertEqual(self.page.columns, 1)
+        self.assertEqual(len(self.page.card_widgets), 3)
+        self.assertEqual(self.calls[-1], ("on_view", "updates", "list"))
+        self.tile("beta").buttons["Обновить"].invoke()
+        self.assertEqual(self.calls[-1], ("on_update_mod", "beta"))
 
     def test_columns_follow_width(self):
-        self.page.refresh(self.tiles, None)
-        one = self.page._columns_for_width(100)
-        many = self.page._columns_for_width(1200)
-        self.assertEqual(one, 1)
-        self.assertGreater(many, one)
-        self.page._on_tiles_configure(type("E", (), {"width": 1200})())
-        self.assertEqual(self.page.columns, many)
-        self.page._on_tiles_configure(type("E", (), {"width": 100})())
-        self.assertEqual(self.page.columns, 1)
+        self.show()
+        self.assertEqual(self.page._columns_for_width(100), 1)
+        self.assertGreater(self.page._columns_for_width(2400), self.page._columns_for_width(700))
 
-    def test_refresh_accepts_dicts(self):
-        self.page.refresh([{"mod_id": "xx", "name": "Икс", "description": "Первая\nвторая"}], None)
-        self.assertEqual(self.page.visible_tiles()[0].description, "Первая вторая")
-        self.assertEqual(self.page.visible_tiles()[0].mod_id, "xx")
+    def test_click_opens_detail_and_back(self):
+        self.show()
+        self.tile("beta").event_generate("<Button-1>", x=5, y=5)
+        self.root.update()
+        self.assertEqual(self.page.selected, "beta")
+        self.assertTrue(self.page.detail_view.winfo_manager())
+        text = self.page.detail_text.get("1.0", "end")
+        for part in ("Пример по шагам", "Нажмите кнопку", "Что нового", "Стало быстрее", "Документация"):
+            self.assertIn(part, text)
+        self.assertNotIn("**", text)
+        self.assertEqual(list(self.page.detail_buttons), ["Открыть", "Обновить", "☆ В избранное", "Удалить…"])
+        self.page.detail_buttons["Удалить…"].invoke()
+        self.assertEqual(self.calls[-1], ("on_uninstall_mod", "beta"))
+        self.page.refresh([self.cards[0]])                 # мод пропал: возвращаемся к списку
+        self.assertIsNone(self.page.selected)
+        self.assertTrue(self.page.list_view.winfo_manager())
+
+    def test_banner_and_notices(self):
+        self.show(banner=self.HubBanner("9.9.9", "## Новое\n\n- пункт", "https://github.com/o/r/releases"))
+        self.assertTrue(self.page.banner_card.winfo_manager())
+        self.assertIn("Уведомления · 2", self.page.bell_button.cget("text"))
+        menu = self.page._notice_menu()
+        self.assertEqual(len(menu.items), 2)
+        menu.invoke(1)
+        self.assertEqual(self.page.selected, "beta")
+        menu.invoke(0)
+        self.assertIn("пункт", self.page.detail_text.get("1.0", "end"))
+        self.page.detail_buttons["Обновить и перезапустить"].invoke()
+        self.page.banner_close.invoke()
+        self.assertEqual([c[0] for c in self.calls], ["on_update_hub", "on_skip_hub"])
+        self.show()
+        self.assertFalse(self.page.banner_card.winfo_manager())
+        self.assertTrue(self.page.list_view.winfo_manager())
+
+    def test_card_menu_and_service_links(self):
+        self.show()
+        menu = self.page.card_menu("alpha")
+        self.assertEqual([i.label for i in menu.items if i.label],
+                         ["Подробнее", "Открыть", "В избранное", "Открыть на GitHub", "Папка мода", "Удалить…"])
+        menu.close()
+        for title in ("Каталог модов", "История изменений", "Журнал"):
+            self.page.links[title].invoke()
+        self.page.settings_button.invoke()
+        self.assertEqual([c[1] for c in self.calls],
+                         ["Каталог модов", "История изменений", "Журнал", "Настройки"])
+
+
+class MarkdownTests(unittest.TestCase):
+    def test_blocks(self):
+        from mkga.ui.markdown import blocks
+
+        text = "# Имя\n\n> цитата\n> дальше\n\n![кадр](a.png)\n\n- [ссылка](x.md) раз\n  два\n1. шаг\n\n|a|b|\n|---|---|\n"
+        self.assertEqual(blocks(text), [("h1", "Имя"), ("quote", "цитата дальше"), ("li", "• ссылка раз два"),
+                                        ("li", "1. шаг"), ("row", "a  ·  b")])
+
+
+if __name__ == "__main__":
+    unittest.main()

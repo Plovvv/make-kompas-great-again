@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 import copy
+import os
 import queue
 import time
 import traceback
+import webbrowser
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
@@ -24,8 +26,9 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .. import home_model
+from ..appdata import visible_path
 from ..bundled import BundledMod, bundled_by_id, load_bundled, merge_entries
-from ..hub_model import UPDATE, build_rows, plan_text
+from ..hub_model import UPDATE, build_rows, parse_version, plan_text
 from ..core.safe_io import BackupStore
 from ..core.settings import Settings
 from ..hub_log import LogFile, default_log_dir
@@ -39,8 +42,10 @@ from ..tabs_model import (
 )
 from . import mod_icon
 from .base import WindowBase
-from ..home_model import HomeDetails
-from .home import HomePage
+from ..hub_model import AVAILABLE
+from ..mod_info import about_text, folder_size, readme_text, zip_manifest, zip_size
+from ..updater import GITHUB_REPO
+from .home import HomePage, HubBanner
 from .hub_pages import HubPagesMixin, THEME_LABEL
 from .hub_update import HubUpdateMixin
 from .popup import PopupMenu
@@ -192,7 +197,6 @@ class BrowserApp:
         open_in_tab_fn: Callable[..., object] | None = None,
         installed: dict[str, Manifest] | None = None,
         home_state: dict | None = None,
-        updates_text: str | None = None,
         start_watchdog: bool = True,
         update_ops=None,
         resume: bool = False,
@@ -213,7 +217,7 @@ class BrowserApp:
         self.remover = remover
         self.open_in_tab = open_in_tab_fn
         self.log_file = LogFile(log_dir) if log_dir is not None else None
-        self.updates_text = updates_text
+        self.update_release = None          # найденная новая версия хаба (для полосы на главной)
         self.update_ops = update_ops        # updater.UpdateOps в рабочем хабе; None: обновления выключены (тесты)
         # resume: окно пересоздано в том же процессе (смена темы), вкладки продолжают работу как были
         self.resume = bool(resume)
@@ -331,6 +335,8 @@ class BrowserApp:
 
     def refresh_installed(self) -> None:
         self.installed = {m.id: m for m in list_installed(self.mods_dir)}
+        for window in self.windows.values():
+            window._card_cache.clear()
         if self._closing:
             return
         for window in self.windows.values():
@@ -589,6 +595,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self._hub_log: list[tuple[str, str]] = []
         self.tab_close_callbacks: dict[str, list[Callable[[], bool]]] = {}
         self._home_pages: dict[str, HomePage] = {}
+        self._card_cache: dict[tuple, tuple] = {}
         self._log_tab_id: str | None = None
         self._app_destroying = False
         self._pump_after = None
@@ -939,6 +946,8 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
                 frame.pack_forget()
         self._shown_tab = tab_id
         self._update_footer()
+        if tab_id in self._home_pages:
+            self._refresh_home(self._home_pages[tab_id])      # порядок «недавние», время проверки обновлений
 
     def _update_footer(self) -> None:
         """У мода во вкладке своя строка состояния: нижняя строка хаба там была бы второй «Готово»."""
@@ -1033,71 +1042,154 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             frame,
             self.theme,
             on_open_mod=self._home_open_mod,
-            on_open_service=self._home_open_service,
-            on_update=self._home_update,
-            on_pin=self._home_pin,
-            on_search=self._home_search,
-            on_details=self._home_details,
+            on_install=lambda mod_id: self._install_row(self._home_row(mod_id)),
             on_update_mod=lambda mod_id: self._install_row(self._home_row(mod_id)),
+            on_update_all=self._update_mods_from_home,
             on_uninstall_mod=lambda mod_id: self._uninstall_row(self._home_row(mod_id)),
-            mods_dir=self.mods_dir,
+            on_favorite=self._home_pin,
+            on_open_service=self._home_open_service,
+            on_update_hub=lambda: self.app.main_window._update_clicked(),
+            on_skip_hub=lambda: self.app.main_window._skip_update(),
+            on_check=self._home_check,
+            on_open_url=self._open_url,
+            on_open_folder=self._open_mod_dir,
+            on_view=self._home_view,
+            on_readme=self._home_texts,
+            sort=str(self.app.home_state.get("sort", "name")),
+            view=str(self.app.home_state.get("view", "grid")),
         )
         page.pack(fill="both", expand=True)
         # КОМПАС проверяется только здесь, на главной (во вкладках модов плашки нет)
         pill, check = self.build_kompas_pill(page.head)
-        pill.grid(row=0, column=3, sticky="e", padx=(self.theme.pad, self.theme.pad_small))
+        pill.grid(row=0, column=1, sticky="e", padx=(self.theme.pad, self.theme.pad_small))
         if check is not None:
-            check.grid(row=0, column=4, sticky="e")
+            check.grid(row=0, column=2, sticky="e")
         self._home_pages[tab.id] = page
         self._refresh_home(page)
 
     def _refresh_home(self, page: HomePage) -> None:
-        tiles = home_model.build_tiles(
-            list(self.app.installed.values()),
-            self.app.home_state.get("pinned", []),
-            self.app.home_state.get("recent", {}),
-            page.search_var.get(),
-        )
-        lines = [line for line in (self.app.updates_text, home_model.mod_updates_text(self._mod_update_rows())) if line]
-        page.refresh(tiles, "\n".join(lines) or None)
+        release = self.app.update_release
+        banner = HubBanner(release.version, release.notes, release.page_url) if release is not None else None
+        page.refresh(self._home_cards(), banner=banner,
+                     checked=home_model.checked_text(self.ctx.settings.get("last_update_check"))
+                     if self.app.update_ops is not None else "")
 
     def _home_rows(self) -> list:
         try:
             return build_rows(merge_entries(self.entries, list(self._bundled.values())),
                               list(self.app.installed.values()))
-        except Exception:  # noqa: BLE001 - панель и строка обновлений не должны ронять главную
+        except Exception:  # noqa: BLE001 - карточки не должны ронять главную
+            self.log(traceback.format_exc(), tag="error")
             return []
 
     def _home_row(self, mod_id: str):
         return next((r for r in self._home_rows() if r.id == mod_id), None)
 
-    def _home_details(self, mod_id: str) -> HomeDetails | None:
-        """Сведения о моде для боковой панели главной."""
+    def _home_cards(self) -> list:
+        return [self._home_card(row) for row in self._home_rows()]
+
+    def _text_sources(self, row) -> tuple:
+        """Откуда читать тексты мода: (папка установленного, архив поставки); поставка новее или той же версии
+        главнее папки, чтобы описание доехало с новым хабом без повышения версии мода."""
+        bundle = self._bundled.get(row.id)
+        folder = self.mods_dir / row.id if row.is_installed else None
+        if bundle is not None and (folder is None or (parse_version(bundle.version) or ())
+                                   >= (parse_version(row.installed_version or "") or ())):
+            return None, bundle.path, folder
+        return folder, bundle.path if bundle is not None else None, folder
+
+    def _home_texts(self, mod_id: str) -> tuple[str, str]:
+        """(about.md без первого абзаца, README.md) для подробной страницы мода."""
         row = self._home_row(mod_id)
-        if row is None or row.manifest is None:
-            return None
-        m = row.manifest
-        if self.kompas_version is not None:
-            compat = self._compat_text(row)
-        else:
-            versions = ", ".join(f"v{v}" for v in m.kompas_versions) or "не указано"
-            compat = f"Проверен на КОМПАС: {versions}" + self._requires_note(row)
-        update_to = (row.latest_tag or "").lstrip("vV") if row.state == UPDATE and row.entry else ""
-        return HomeDetails(mod_id=row.id, name=row.name, description=m.description,
-                           version=row.installed_version or "", author=m.author, compat=compat,
-                           update_to=update_to)
+        if row is None:
+            return "", ""
+        first, archive, folder = self._text_sources(row)
+        about = about_text(first, archive)[1] or about_text(folder, None)[1]
+        return about, readme_text(first, archive) or readme_text(folder, None)
+
+    def _home_card(self, row) -> home_model.ModCard:
+        bundle = self._bundled.get(row.id)
+        state = self.app.home_state
+        new = (row.latest_tag or "").lstrip("vV") if row.state in (UPDATE, AVAILABLE) else ""
+        shown = new or row.installed_version or ""
+        fresh = bundle is not None and bundle.version == shown      # поставка знает про показываемую версию
+        key = (row.id, row.installed_version, new)
+        cached = self._card_cache.get(key)
+        if cached is None:
+            manifest = row.manifest
+            if manifest is None and bundle is not None:
+                manifest = zip_manifest(bundle.path)
+            first, archive, folder = self._text_sources(row)
+            short = about_text(first, archive)[0] or about_text(folder, None)[0]
+            if fresh and new:
+                size = zip_size(bundle.path)
+            elif row.is_installed:
+                size = folder_size(self.mods_dir / row.id)
+            else:
+                size = None
+            url = manifest.homepage if manifest is not None else ""
+            if not url.startswith("https://"):
+                if bundle is not None:
+                    url = f"https://github.com/{GITHUB_REPO}/tree/main/mods/{row.id}"
+                else:
+                    url = f"https://github.com/{row.entry.repo}" if row.entry is not None else ""
+            author = manifest.author if manifest is not None else ""
+            if not author and row.entry is not None and bundle is None:
+                author = row.entry.repo.split("/")[0]
+            cached = self._card_cache[key] = (manifest, short, size, url, author)
+        manifest, short, size, url, author = cached
+        compat = ""
+        if manifest is not None:
+            if self.kompas_version is not None and row.manifest is not None:
+                compat = self._compat_text(row)
+            else:
+                versions = ", ".join(f"v{v}" for v in manifest.kompas_versions) or "не указано"
+                compat = f"Проверен на КОМПАС: {versions}" + self._requires_note(row)
+        opens = state.get("opens") if isinstance(state.get("opens"), dict) else {}
+        recent = state.get("recent") if isinstance(state.get("recent"), dict) else {}
+        return home_model.ModCard(
+            mod_id=row.id, name=row.name, description=row.description, author=author,
+            version=row.installed_version or "", new_version=new, state=row.state, size=size,
+            updated=bundle.updated if fresh else "", url=url,
+            license=manifest.license if manifest is not None else "", compat=compat,
+            icon=self._row_icon(row), favorite=row.id in state.get("pinned", []),
+            opens=opens.get(row.id, 0), last_opened=recent.get(row.id),
+            changes=bundle.changes if fresh else (), short=short)
 
     def on_kompas(self, version: tuple | None) -> None:
         super().on_kompas(version)
-        self.refresh_home_pages()      # в панели мода: подходит ли он этому КОМПАСу
+        self.refresh_home_pages()      # на странице мода: подходит ли он этому КОМПАСу
 
     def _mod_update_rows(self) -> list:
-        """Установленные моды, для которых в поставке или каталоге есть версия новее (для строки на главной)."""
+        """Установленные моды, для которых в поставке или каталоге есть версия новее (для «Обновить все»)."""
         return [r for r in self._home_rows() if r.state == UPDATE and r.is_installed and r.entry is not None]
 
     def refresh_home_pages(self) -> None:
         for page in self._home_pages.values():
             self._refresh_home(page)
+
+    def _home_check(self) -> None:
+        """«Проверить обновления»: новая версия хаба и свежий каталог модов."""
+        self.app.main_window.check_updates_now()
+        self.refresh_catalog()
+
+    def _home_view(self, sort: str, view: str) -> None:
+        self.app.home_state.update(sort=sort, view=view)
+        self.app.save_home()
+
+    def _open_url(self, url: str) -> None:
+        if url.startswith("https://"):
+            webbrowser.open(url)
+
+    def _open_mod_dir(self, mod_id: str) -> None:
+        folder = self.mods_dir / mod_id
+        if not folder.is_dir():
+            return
+        shown = visible_path(folder)
+        if hasattr(os, "startfile"):
+            os.startfile(shown)  # noqa: S606  (папка установленного мода MKGA)
+        else:
+            self.log(f"Папка мода: {shown}", tag="muted")
 
     def _home_open_mod(self, mod_id: str) -> None:
         home_model.touch_recent(self.app.home_state, mod_id)
@@ -1122,10 +1214,15 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
 
     def _on_catalog(self, entries, error: str) -> None:
         super()._on_catalog(entries, error)
+        self._card_cache.clear()
         self.refresh_home_pages()      # в каталоге могли появиться новые версии модов
 
+    def _on_update_found(self, release, error: str, force: bool) -> None:
+        super()._on_update_found(release, error, force)
+        self.refresh_home_pages()      # «проверено … назад»
+
     def _update_mods_from_home(self) -> None:
-        """Кнопка «Обновить» на главной: обновить все установленные моды, у которых есть новая версия.
+        """Кнопка «Обновить все» на главной: обновить все установленные моды, у которых есть новая версия.
 
         Как «Обновить» в карточке мода: сначала план и вопрос, без «Да» ничего не пишется;
         данные модов (`data/<id>`) не затрагиваются. После установки главная обновляется сама
@@ -1155,14 +1252,13 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
 
     # --- обновление хаба (HubUpdateMixin) --------------------------------------------------
     def _show_update(self, release) -> None:
-        from ..release_stage import label as stage_label
         self._update_release = release
-        self.app.updates_text = f"Доступна версия хаба {stage_label(release.version)}: обновить"
+        self.app.update_release = release
         self._refresh_update_widgets()
 
     def _hide_update(self) -> None:
         self._update_release = None
-        self.app.updates_text = None
+        self.app.update_release = None
         self._refresh_update_widgets()
 
     def _refresh_update_widgets(self) -> None:
@@ -1197,10 +1293,6 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         else:
             home_model.unpin(self.app.home_state, mod_id)
         self.app.save_home()
-        self.refresh_home_pages()
-
-    def _home_search(self, _query: str) -> None:
-        # HomePage сам фильтрует уже переданные плитки; пересборка нужна только для свежего порядка.
         self.refresh_home_pages()
 
     # --- служебные страницы ----------------------------------------------------------------
@@ -1362,6 +1454,8 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
 
     def _launch_row_mod(self, row) -> None:
         """Кнопка «Запустить» в каталоге браузера: открыть вкладку (или отдельный процесс)."""
+        home_model.touch_recent(self.app.home_state, row.id)
+        self.app.save_home()
         self.open_mod(row.id, row.name)
 
     def on_busy_changed(self, busy: bool) -> None:
