@@ -304,7 +304,7 @@ class VoiceDialog(tk.Toplevel):
         if not message:
             self.message.grid_remove()
         self.progress = ttk.Progressbar(self.body, mode="determinate", maximum=100)
-        row = ttk.Frame(self.body)
+        row = self.row = ttk.Frame(self.body)
         row.grid(sticky="e", pady=(t.pad * 2, 0))
 
         def button(key, text, command, style="TButton"):
@@ -342,7 +342,9 @@ class VoiceDialog(tk.Toplevel):
             self.buttons["remove"].configure(state="disabled")
         self.buttons["close"].configure(text="Отмена")
         self.message.grid()
-        self.progress.grid(row=self.message.grid_info()["row"] + 1, column=0, sticky="ew", pady=(self.theme.pad, 0))
+        message_row = self.message.grid_info()["row"]
+        self.progress.grid(row=message_row + 1, column=0, sticky="ew", pady=(self.theme.pad, 0))
+        self.row.grid_configure(row=message_row + 2)      # кнопки под полосой, а не в одной с ней строке
         self._thread = threading.Thread(target=work, name="mkga-voice-install", daemon=True)
         self._thread.start()
         self._poll()
