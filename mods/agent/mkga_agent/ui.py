@@ -40,6 +40,7 @@ from .connect_ui import ConnectDialog
 from .knowledge_ui import KnowledgeControl
 from .providers_ui import ProvidersDialog, ask_consent
 from .render import TranscriptRenderer
+from .voice_ui import VoiceControl
 
 __all__ = ["AgentWindow", "run_app"]
 
@@ -400,6 +401,8 @@ class AgentWindow(WindowBase):
         self.compose_left.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
         self.plus_btn = FlatButton(self.compose_left, t, text="+", command=self._show_plus_menu)
         self.plus_btn.grid(row=0, column=0, sticky="w")
+        # микрофон рядом с «+»: виден, только если человек сам включил голосовой ввод; строка состояния под кнопками
+        self.voice = VoiceControl(self, self.compose_left, self.input_card)
 
         # выбор модели рядом с «Отправить»; когда не помещается, уезжает отдельной строкой ниже (_place_selectors)
         self.model_frame = ttk.Frame(self.input_card, style="CardInner.TFrame")
@@ -622,6 +625,7 @@ class AgentWindow(WindowBase):
         menu.add_command(label="Приложить выделенное", command=self._append_selection)
         menu.add_command(label="Набросок на виде", command=self._start_sketch)
         self.knowledge.add_to_menu(menu)
+        self.voice.add_to_menu(menu)
         menu.add_separator()
         menu.add_command(label="Сделать автоматизацию", command=self._automation_make)
         from mkga import automations as automations_mod
@@ -2347,6 +2351,7 @@ class AgentWindow(WindowBase):
             self._cancel.set()
         except Exception:  # noqa: BLE001
             pass
+        self.voice.close()
         self._shutdown_worker()
         try:
             self.acp.close()
