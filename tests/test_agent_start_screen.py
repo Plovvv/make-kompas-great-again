@@ -182,7 +182,7 @@ class StartScreenTests(unittest.TestCase):
             window._show_plus_menu()
         self.assertEqual(menu.labels, ["Прикрепить файл", "Приложить выделенное", "Набросок на виде",
                                        "Новая папка знаний…", "Знания",
-                                       "Сделать автоматизацию", "Доработать автоматизацию",
+                                       "Голосовой ввод…", "Сделать автоматизацию", "Доработать автоматизацию",
                                        "Объединить автоматизации", "Вернуть прежнюю версию"])
         self.assertEqual(menu.commands[0], window.attachments.choose)
 
