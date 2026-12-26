@@ -241,6 +241,20 @@ class Session:
         self._save()
         return report
 
+    def discard(self) -> None:
+        """Забыть сессию, в которой ничего не изменилось (например, файл взяли под защиту, а запись не разрешили).
+
+        Отказывает, если хоть один файл уже не такой, как до сессии: тогда снимок нужен.
+        """
+        for op in self.info.operations:
+            p = Path(op.path)
+            now = sha256_of(p) if p.is_file() else None
+            if now != op.sha_before:
+                raise SafeIOError(f"файл уже изменён, снимок сохраняется: {op.path}")
+        self._closed = True
+        if not self.dry_run:
+            shutil.rmtree(self._dir, ignore_errors=True)
+
     def __enter__(self) -> "Session":
         return self
 
