@@ -80,7 +80,9 @@ class KompasExporter:
                 if int(com_iface.get(doc, manager, "CurrentEmbodimentIndex")) != index:
                     raise ExportError(f"КОМПАС не переключил исполнение {index}")
                 if table:                                   # КОМПАС переменные сам не переключает (детали из рецепта)
-                    embodiments.apply_row(part, index)
+                    # TopPart берётся заново: взятый до переключения относится к прежнему исполнению, и строка на
+                    # нём не действует (живой v25, 26.12.2026).
+                    embodiments.apply_row(Part.existing(self.kompas, doc), index)
                 # Дважды, как в развёртке: после пересчёта v25 может считать копию изменённой.
                 for _ in range(2):
                     doc.RebuildDocument()
