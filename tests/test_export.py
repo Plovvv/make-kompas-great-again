@@ -8,10 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mkga.core import com_iface, embodiments, export
 from mkga.core import constants as C
-from mkga.core import export
 from mkga.core.export_com import KompasExporter
 from mkga.core.fake import FakeDocument, make_fake_kompas
+from mkga.core.model3d import Part
 from mkga.core.safe_io import BackupStore
 from tests.test_ui import display_available
 
@@ -254,6 +255,32 @@ class EmbodimentTests(Base):
         self.assertEqual(len(report.saved), 3)
         self.assertEqual(switched, [0, 2])                  # исполнение 1 уже сохранено текущим
         self.assertEqual(self.project.hashes(), before)
+
+
+class TableTests(Base):
+    """Деталь из рецепта: значения исполнений лежат в таблице переменных, КОМПАС сам их не переключает."""
+
+    def top(self):
+        return self.k.app7.saved[next(k for k in self.k.app7.saved if k.endswith("plate.m3d"))]
+
+    def follows(self, rows, current=0):
+        part = Part(self.k, self.k.app7.Documents.Open(str(self.project.plate), False, True), owned=False)
+        com_iface.call(part.top, "IPart7", "AddVariable", "L", 20.0, "Длина")
+        table = com_iface.get(part.top, "IPart7", "VariableTable")
+        com_iface.call(table, "IVariableTable", "AddColumn", "L")
+        for number, value in enumerate(rows):
+            com_iface.call(table, "IVariableTable", "AddRow", str(number))
+            com_iface.put(table, "IVariableTable", "Cell", number, 0, value)
+        return embodiments.row_follows_embodiments(part, current, 2)
+
+    def test_recipe_table_is_recognised(self):
+        self.assertTrue(self.follows([20.0, 35.0]))
+
+    def test_size_table_is_left_alone(self):
+        self.assertFalse(self.follows([10.0, 20.0]))          # строка текущего не совпадает с деталью
+
+    def test_table_of_other_length_is_left_alone(self):
+        self.assertFalse(self.follows([20.0, 35.0, 50.0]))
 
 
 class RunTests(Base):

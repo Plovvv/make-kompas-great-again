@@ -1063,6 +1063,12 @@ class FakeVariableTable:
             return None
         if (kind, member) == ("get", "Cell"):
             return self.rows[int(args[0])][int(args[1])]
+        if (kind, member) == ("get", "RowsCount"):
+            return len(self.rows) if self.columns else -1
+        if (kind, member) == ("get", "VarNames"):
+            return tuple(self.columns)
+        if (kind, member) == ("get", "TableRow"):
+            return tuple(self.rows[int(args[0])])
         if (kind, member) == ("call", "ApplyVars"):
             row = self.rows[int(args[0])]
             for name, value in zip(self.columns, row):

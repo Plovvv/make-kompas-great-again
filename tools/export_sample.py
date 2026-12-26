@@ -12,9 +12,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from mkga.core import constants as C  # noqa: E402
-from mkga.core import drawing2d  # noqa: E402
+from mkga.core import com_iface, drawing2d, embodiments  # noqa: E402
 from mkga.core.edges import select_edges  # noqa: E402
 from mkga.core.model3d import Part  # noqa: E402
+from mkga.core.variables import depth_variable, link_expression  # noqa: E402
 
 #: Развёртка листа 80 x 60, отгиб 90° длиной 20, радиус 3, толщина 2, K=0,4 (живой v25, A25).
 FLAT_SIZE = (105.969, 60.0)
@@ -78,6 +79,40 @@ def _assembly(kompas, store, path: Path, title: str, marking: str, parts) -> Pat
     finally:
         kompas.close_document(doc)
     return path
+
+
+def table_embodiments(kompas, store, folder: Path) -> Path:
+    """Деталь как из рецепта: цилиндр R10, высота L = 20, исполнение -01 с L = 35 в таблице переменных."""
+    with Part.new(kompas) as part:
+        with part.sketch("XOY") as sk:
+            sk.circle(0, 0, 10)
+        feature = part.extrude(sk, 20)
+        var = com_iface.call(part.top, "IPart7", "AddVariable", "L", 20.0, "Длина")
+        com_iface.put(var, "IVariable7", "External", True)
+        link_expression(depth_variable(feature), "L")
+        part.doc.RebuildDocument()
+        embodiments.build_table(part, ["L"], [("основное", {"L": 20.0}), ("-01", {"L": 35.0})])
+        embodiments.register_embodiments(part, ["-01"])
+        part.top.Marking = "МКГА.003"
+        part.top.Update()
+        return _save_part(kompas, store, part, folder / "table.m3d")
+
+
+def native_embodiments(kompas, store, folder: Path) -> Path:
+    """Исполнение средствами КОМПАС: в новом исполнении добавлен цилиндр (объём 4000 и 4000 + 250π)."""
+    with Part.new(kompas) as part:
+        with part.sketch("XOY") as sk:
+            sk.rect(0, 0, 20, 20)
+        part.extrude(sk, 10)
+        part.top.Marking = "МКГА.004"
+        part.top.Update()
+        com_iface.call(part.doc, "IEmbodimentsManager", "AddEmbodiment", 0, False, "", "-01", "")
+        com_iface.call(part.doc, "IEmbodimentsManager", "SetCurrentEmbodiment", 1)
+        with part.sketch("XOY") as sk:
+            sk.circle(40, 10, 5)
+        part.extrude(sk, 10)
+        com_iface.call(part.doc, "IEmbodimentsManager", "SetCurrentEmbodiment", 0)
+        return _save_part(kompas, store, part, folder / "native.m3d")
 
 
 def build(kompas, store, folder: Path) -> dict[str, Path]:
