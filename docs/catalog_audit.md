@@ -5,7 +5,7 @@
 Живая проверка 22.12.2026: падение КОМПАС на `festo-qsy-union-y` не повторилось (все Y-тройники и полный тест каталога прошли); объём шкивов GT2 расходится на величину до 1,2e-4 из-за расчёта массы в КОМПАС, модель верна.
 Решения: оставить, переименовано, форма исправлена, исправить форму, спорно (решает владелец).
 
-С 0.21.22 добавлены площадки опорные, новые сухари и заглушки: снимков из КОМПАС у них пока нет.
+Новые детали 0.21.22, построенные в КОМПАС v25 26.12.2026: [лист 1](catalog_audit/c07-0.21.22-1.jpg), [лист 2](catalog_audit/c07-0.21.22-2.jpg).
 
 **Итог на 23.12.2026 (каталог 0.21.17):** у всех файлов есть решение; «исправить форму» и «убрать» не осталось, ни одна деталь не удалена,
 поэтому миграция избранного и своих имён не нужна. PR №46 и №47 (уголок Р.С.И. 2029, уши KFL) слиты в main. Порядок в дереве: сначала СОБЕРИЗАВОД, потом остальные
@@ -178,8 +178,8 @@
 | `profile-50` | tslot_profile | Профиль серии 50 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
 | `profile-60` | tslot_profile | Профиль серии 60 (паз 10) | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `leveling-foot` | leveling_foot | Опора регулируемая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
-| `soberizavod-base-bracket` | base_bracket | Площадка опорная под профиль | СОБЕРИЗАВОД | СОБЕРИЗАВОД |  | нет | оставить |  |
-| `soberizavod-base-cross` | base_cross | Площадка опорная с рёбрами | СОБЕРИЗАВОД | СОБЕРИЗАВОД |  | нет | оставить |  |
+| `soberizavod-base-bracket` | base_bracket | Площадка опорная под профиль | СОБЕРИЗАВОД | СОБЕРИЗАВОД | f3399b5 | нет | оставить |  |
+| `soberizavod-base-cross` | base_cross | Площадка опорная с рёбрами | СОБЕРИЗАВОД | СОБЕРИЗАВОД | f3399b5 | нет | оставить |  |
 | `soberizavod-rubber-foot` | rubber_foot | Резиновая ножка | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `soberizavod-swivel-foot` | swivel_foot | Опора шарнирная резьбовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `sz-handle-plastic` | handle_u | Ручка-скоба пластиковая 90-140 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_plastikovaya_90_mm_a813/) | a0d4bf7 | нет | оставить |  |
@@ -200,14 +200,14 @@
 | `romb-nut` | romb_nut | Ромб-гайка, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
 | `romb-sukhar` | romb_nut | Ромб-сухарь, паз 6 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
 | `sz-nut-square-slot` | slot_block | Гайка квадратная, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/gayka_kvadratnaya_m4_paz_6_f27/) | a0d4bf7 | нет | оставить |  |
-| `sz-stanochny-sukhar` | hammer_nut | Станочный сухарь, паз 8-32 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m6_paz_8_kl_pr_10_9_c135/) |  | нет | оставить |  |
+| `sz-stanochny-sukhar` | hammer_nut | Станочный сухарь, паз 8-32 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m6_paz_8_kl_pr_10_9_c135/) | f3399b5 | нет | оставить |  |
 | `sz-sukhar-slot` | slot_block | Сухарь пазовый, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m3_paz_6_a131/) | a0d4bf7 | нет | оставить |  |
-| `sz-sukhar-slot-40` | slot_block | Сухарь длинный 20 мм, паз 8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m4_paz_8_seriya_40_c391/) |  | нет | оставить |  |
-| `sz-sukhar-slot-a` | slot_block | Сухарь пазовый, исполнение 2 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_a263/) |  | нет | оставить |  |
-| `sz-sukhar-slot-c` | slot_block | Сухарь с канавкой, паз 8-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m4_paz_8_c50/) |  | нет | оставить |  |
-| `sz-sukhar-slot-h` | slot_block | Сухарь пазовый узкий, паз 6 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m3_paz_6_s34/) |  | нет | оставить |  |
-| `sz-sukhar-slot-stainless` | slot_block | Сухарь пазовый нерж., паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_nerzh_a865/) |  | нет | оставить |  |
-| `sz-t-track-nut` | hammer_nut | Сухарь для T-track M6-M8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m6_siniy_b724/) |  | нет | оставить |  |
+| `sz-sukhar-slot-40` | slot_block | Сухарь длинный 20 мм, паз 8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m4_paz_8_seriya_40_c391/) | f3399b5 | нет | оставить |  |
+| `sz-sukhar-slot-a` | slot_block | Сухарь пазовый, исполнение 2 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_a263/) | f3399b5 | нет | оставить |  |
+| `sz-sukhar-slot-c` | slot_block | Сухарь с канавкой, паз 8-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m4_paz_8_c50/) | f3399b5 | нет | оставить |  |
+| `sz-sukhar-slot-h` | slot_block | Сухарь пазовый узкий, паз 6 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m3_paz_6_s34/) | f3399b5 | нет | оставить |  |
+| `sz-sukhar-slot-stainless` | slot_block | Сухарь пазовый нерж., паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_nerzh_a865/) | f3399b5 | нет | оставить |  |
+| `sz-t-track-nut` | hammer_nut | Сухарь для T-track M6-M8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m6_siniy_b724/) | f3399b5 | нет | оставить |  |
 | `t-bolt` | t_bolt | Болт Т-образный, паз 8 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
 | `t-nut-profile` | t_nut_swivel | Т-гайка поворотная, паз 6-10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | форма исправлена | поворотная гайка B802-B809 вместо бруска McMaster |
 | `tnut-slot` | hammer_nut | Т-гайка молоток | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
