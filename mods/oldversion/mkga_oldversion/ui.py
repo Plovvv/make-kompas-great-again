@@ -172,6 +172,9 @@ class OldVersionWindow(ModWindow):
             self.log(f"Копия для {name} сделана, но проверьте:\n" + "\n".join(report.warnings), tag="warn")
         else:
             self.log(f"Готово: копия для {name} в папке {report.folder}. Отдайте получателю всю папку.", tag="ok")
+        if self.plan is not None and len({p.parent for p in self.plan.files}) > 1:
+            self.log("Файлы были в разных папках: на этом компьютере КОМПАС может открыть деталь из старого места. "
+                     "У получателя она возьмётся из папки копии.")
 
     def cancel(self) -> None:
         self.cancel_event.set()

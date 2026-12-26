@@ -60,6 +60,8 @@ class FakeBackend:
         if path.name == self.fail:
             raise KompasError("КОМПАС отказался")
         self.converted.append((path.name, code))
+        if path.suffix == ".cdw":
+            path.with_name(path.name + ".bak").write_bytes(b"old")
         _kompas_file(path, version="16.1")
         before = {"mass_g": 10.0, "features": 2}
         return {"before": before, "after": self.after or before}

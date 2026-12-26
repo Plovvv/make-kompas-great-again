@@ -70,6 +70,8 @@ class KompasBackend:
                     if not name:
                         continue
                     file = Path(name)
-                    if not file.is_file() or file.resolve().parent != folder:
+                    # Ссылка на старое место (оригинал в подпапке) не беда, пока копия лежит рядом: после
+                    # переноса КОМПАС берёт одноимённый файл из папки сборки (проверено на v25).
+                    if not (folder / file.name).is_file():
                         out.append(name)
         return out
