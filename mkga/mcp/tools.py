@@ -201,7 +201,9 @@ def all_tools(read_only: bool = False) -> list[Tool]:
     from . import company_tools
     from . import knowledge_tools
     from . import read_tools
+    from . import step_tools
     tools: list[Tool] = list(read_tools.TOOLS) + list(knowledge_tools.TOOLS) + list(company_tools.TOOLS)
+    tools += list(step_tools.TOOLS)          # размеры детали из STEP в рецепт (A31)
     try:
         from . import create_tools
     except ImportError:  # A05 ещё не подключена

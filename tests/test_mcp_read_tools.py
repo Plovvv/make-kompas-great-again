@@ -39,7 +39,8 @@ WRITE_NAMES = {"recipe_create", "part_create_from_standard", "assembly_create", 
 READ_ONLY_EXTRA = {"kompas_selection", "knowledge_list", "knowledge_search", "knowledge_read", "recipe_preview", "assembly_preview", "assembly_part_preview", "assembly_fasten_preview", "vcs_status", "vcs_log",
                    "modeling_guide", "recipe_examples", "recipe_example", "part_params",
                    "model_info", "model_edit_preview", "assembly_parts", "assembly_mass",
-                   "assembly_material_preview", "assembly_export_preview", "drawing_preview", "automation_list", "automation_get", "job_list", "job_status"}
+                   "assembly_material_preview", "assembly_export_preview", "drawing_preview", "automation_list", "automation_get", "job_list", "job_status",
+                    "step_to_recipe"}
 
 
 _OLD_HOME: str | None = None

@@ -62,6 +62,7 @@ TOOL_LABELS = {
     "part_inspect": "Читаю деталь…",
     "part_image": "Снимаю вид детали…",
     "recipe_validate": "Проверяю рецепт…",
+    "step_to_recipe": "Читаю размеры из STEP…",
     "recipe_preview": "Строю предпросмотр…",
     "part_create_from_standard": "Создаю деталь из каталога…",
     "recipe_create": "Создаю деталь…",
