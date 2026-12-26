@@ -24,7 +24,7 @@ MKGA_READ_GROUP = "mkga_read"
 #: случайно оставить без классификации; фактический набор правил берётся из реестра (`writes=False`).
 READ_ONLY_TOOLS = frozenset({
     "kompas_status", "kompas_selection", "catalog_search", "catalog_describe", "part_inspect", "part_image",
-    "recipe_validate",
+    "recipe_validate", "step_to_recipe",
     "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview", "assembly_part_preview", "assembly_fasten_preview", "part_params",
     "model_info", "model_edit_preview", "drawing_preview", "vcs_status", "vcs_log", "automation_list", "automation_get", "job_list", "job_status",
     "knowledge_list", "knowledge_search", "knowledge_read",

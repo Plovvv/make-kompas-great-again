@@ -194,7 +194,7 @@ Claude Code собирает функция `default_rules(agent_id, project_dir
 Для Claude Code в него входят:
 
 - все инструменты MKGA, которые не пишут; в том числе `kompas_status`, `catalog_search`, `catalog_describe`, `part_inspect`,
-  `part_image`, `recipe_validate`, `modeling_guide`, `recipe_examples`, `recipe_example`, `recipe_preview`,
+  `part_image`, `recipe_validate`, `step_to_recipe`, `modeling_guide`, `recipe_examples`, `recipe_example`, `recipe_preview`,
   `assembly_preview`, `part_params`, `model_info`, `model_edit_preview`, `vcs_status`, `vcs_log`;
 - чтение файлов (`Read`) в папке проекта, если она известна, и в папке данных MKGA `%APPDATA%\MKGA\data`
   (там рабочая папка агента, диалоги, вложения и настройки разрешений).
