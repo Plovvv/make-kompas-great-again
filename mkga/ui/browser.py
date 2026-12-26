@@ -388,12 +388,15 @@ class BrowserApp:
         return self._ensure_window(window_id)
 
     def show_home(self) -> None:
-        """Ctrl+T / «+»: домашняя страница главного окна; из оторванного окна поднимаем главное."""
+        """Ctrl+T / «+»: список модов на главной (не открытая раньше страница мода); из оторванного окна поднимаем главное."""
         main = self._target_window(None)
         home = main.model_window.tabs[0] if main.model_window.tabs else None
         if home is not None:
             self.model.activate(home.id)
             main.ensure_mounted(home)
+            page = main._home_pages.get(home.id)
+            if page is not None:
+                page.show_list()
         self.raise_window(main)
 
     # --- команды второго экземпляра --------------------------------------------------------

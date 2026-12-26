@@ -26,7 +26,6 @@ from mkga.core import materials as M
 from mkga.core import printmass as P
 from mkga.core.api5 import document_path
 from mkga.core.model3d import Part
-from mkga.release_stage import label as stage_label
 from mkga.ui.base import com_thread
 from mkga.ui.popup import PopupMenu
 from mkga.ui.scroll import ScrollFrame
@@ -161,16 +160,13 @@ class MaterialsWindow(ModWindow):
         style.configure("Materials.Small.TLabel", background=p.surface, foreground=p.muted, font=small)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
-        header = self.header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
+        header = self.header = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(0, weight=1)
-        ttk.Label(header, text=title, style="Title.TLabel").grid(row=0, column=0, sticky="w")
         intro = ttk.Label(header, text="Поставьте материал своей детали, и КОМПАС посчитает её массу.",
                           style="Muted.TLabel", justify="left")
-        intro.grid(row=1, column=0, columnspan=2, sticky="w")
+        intro.grid(row=0, column=0, sticky="w")
         header.bind("<Configure>", lambda e: intro.configure(wraplength=max(t.px(200), e.width - 2 * t.pad)), add="+")
-        ttk.Label(header, text=f"Версия мода {stage_label(version)}" if version else "",
-                  style="Small.Muted.TLabel").grid(row=0, column=1, sticky="e")
 
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")
@@ -237,7 +233,7 @@ class MaterialsWindow(ModWindow):
             self.tree.configure(height=rows)
 
     def _trim(self) -> None:
-        """Отдельное узкое окно низкое: название уже стоит в заголовке окна, а нижняя строка нужна только по делу."""
+        """Отдельное узкое окно низкое: пояснение не помещается, а нижняя строка нужна только по делу."""
         compact = bool(self._narrow) and not self.embedded
         footer = getattr(self, "footer", None)
         for part, hide in ((self.header, compact), (footer, compact and not self._busy)):

@@ -24,7 +24,6 @@ from tkinter import ttk
 from typing import Callable, Iterable
 
 from ..core.safe_io import Change
-from ..release_stage import label as stage_label
 from ..runner import ModContext
 from .base import WindowBase
 from .scroll import ScrollFrame
@@ -39,7 +38,7 @@ class ModWindow(WindowBase):
                  palette: Palette | None = None, parent=None, min_size: tuple[int, int] = (800, 540)):
         super().__init__(ctx, f"{title}: MKGA", size=size, min_size=min_size, palette=palette, parent=parent)
         self.register("changes", self._show_changes)
-        self._build(title, version)
+        self._build(title, version)     # title и version для модов со своим _build
 
     # --- контракт вкладки (TabMod) ------------------------------------------------------------
     @property
@@ -61,16 +60,15 @@ class ModWindow(WindowBase):
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
-        # Шапка: название и версия слева, статус КОМПАСа справа
-        header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
-        header.grid(row=0, column=0, sticky="ew")
+        # Названия и версии мода здесь нет: название стоит на вкладке (или в заголовке окна), версия на странице мода.
+        # Сверху только статус КОМПАСа в своём окне; во вкладке хаба плашки нет, и строка места не занимает.
+        header = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         header.columnconfigure(0, weight=1)
-        ttk.Label(header, text=title, style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text=f"Версия мода {stage_label(version)}" if version else "", style="Small.Muted.TLabel"
-                  ).grid(row=1, column=0, sticky="w")
         pill, check = self.build_kompas_pill(header)
-        pill.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, t.pad_small))
-        check.grid(row=0, column=2, rowspan=2, sticky="e")
+        if not self.embedded:
+            header.grid(row=0, column=0, sticky="ew")
+            pill.grid(row=0, column=1, sticky="e", padx=(0, t.pad_small))
+            check.grid(row=0, column=2, sticky="e")
 
         settings = getattr(self.ctx, "settings", None)
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
