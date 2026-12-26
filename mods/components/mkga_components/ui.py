@@ -1859,7 +1859,7 @@ class ComponentsWindow(WindowBase):
             return
         where = drawing.render_tk(self.canvas, d, self.theme.palette, self.theme.font_small, w, h,
                                   dpi_scale=max(1.0, self.theme.px(10) / 10),
-                                  picture=pictures.picture_for(self.catalog.standards, std))
+                                  picture=pictures.picture_for(self.catalog.standards, std, size))
         names = list(d.caption) + ([("Общий вид", where)] if where else [])
         self.views_hint.configure(text="   ·   ".join(f"{name}: {side}" for name, side in names))
 

@@ -1,4 +1,8 @@
-"""Общий вид (изометрия) каждой детали каталога: картинки `mods/components/data/iso/<id>.png`.
+"""Общий вид (изометрия) каждой детали каталога: картинки `mods/components/data/iso/`.
+
+У каждого типоразмера своя картинка: `<id>.png` (средний типоразмер и свои стандарты той же формы) и `<id>~<n>.png`
+для типоразмеров, которые выглядят иначе; какая чья, записано в `sizes.json`. Типоразмеры, отличающиеся только
+масштабом (и на глаз неразличимые), делят одну картинку.
 
 Только для разработки (нужны numpy и Pillow), КОМПАС не нужен. Картинка строится из тех же операций, что и
 3D-модель (`Shape.build` на записи из `tests/csg_eval.py`), поэтому показывает именно то, что построится. Луч из
@@ -28,6 +32,10 @@ from tests import csg_eval  # noqa: E402
 
 OUT = MOD_DIR / "data" / "iso"
 INDEX = OUT / "index.json"
+SIZES = OUT / "sizes.json"                  # id -> {типоразмер: номер картинки}; без записи это `<id>.png`
+# Одна картинка на два типоразмера, только если они различаются не больше чем этой долей точек. У профилей и пластин
+# пазы и отверстия мелкие, поэтому им общая картинка только при совпадении построения с точностью до масштаба.
+ALIKE, EXACT = 0.05, {"tslot_profile", "plate_poly", "angle_profile", "angle_bracket"}
 SIZE, SS, TILE = 420, 3, 48                 # сторона картинки, сглаживание, плитка лучей
 ARC_STEPS = 96                              # для картинки дуги грубее, чем для объёма
 
@@ -38,6 +46,7 @@ TURN: dict[str, tuple[float, float, float]] = {
     "end_cap_grid": (-90.0, 0.0, 0.0),
     "base_cross": (-90.0, 0.0, 0.0),
     "flat_nut": (180.0, 0.0, 0.0),                # бобышка снизу пластины
+    "end_cap": (180.0, 0.0, 0.0),                     # штырями к зрителю, иначе это просто пластинка
 }
 
 
@@ -54,16 +63,20 @@ PLAIN = {
 
 
 def representative(std):
-    """Средний типоразмер и длина, при которой деталь не превращается в палку."""
+    """Средний типоразмер."""
     sizes = list(std.sizes)
-    size = sizes[len(sizes) // 2]
+    return sizes[len(sizes) // 2]
+
+
+def shown(std, size):
+    """Размеры и длина, при которой деталь не превращается в палку."""
     dims = std.dims(size)
     length = None
     if std.has_length:
         lengths = list(std.lengths_for(size)) or [std.length_default]
         across = max(dims.get(k, 0.0) for k in ("d", "D", "dk", "s", "a", "H", "W", "B")) or 10.0
         length = min(lengths, key=lambda v: abs(v - 3.0 * across))
-    return size, dims, length
+    return dims, length
 
 
 def body_of(shape, dims, length):
@@ -74,10 +87,10 @@ def body_of(shape, dims, length):
         csg_eval.ARC_STEPS = before                     # тестам объёма нужна своя точность дуг
 
 
-def signature(body) -> str:
+def signature(body, scale: float = 1.0) -> str:
     """Отпечаток построения: картинка устарела, когда форма или размеры изменились."""
     def r(v):
-        return round(v, 3) + 0.0 if math.isfinite(v) else str(v)     # +0.0: без «-0.0», разные libm
+        return round(v / scale, 3) + 0.0 if math.isfinite(v) else str(v)     # +0.0: без «-0.0», разные libm
 
     parts = []
     for op in body.ops:
@@ -85,6 +98,19 @@ def signature(body) -> str:
         parts.append([op.kind, sk.plane, op.cut, r(op.lo), r(op.hi), op.axis,
                       [[r(a) for a in c] for c in sk.circles], [[[r(a) for a in p] for p in loop] for loop in sk.loops]])
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def bodies(std):
+    """(типоразмер, размеры, тело) по всем типоразмерам."""
+    for size in std.sizes:
+        dims, length = shown(std, size)
+        yield size, dims, body_of(std.shape_obj, dims, length)
+
+
+def stamp(built) -> str:
+    """Отпечаток всех типоразмеров стандарта по результату `bodies`."""
+    text = json.dumps([[size, signature(body)] for size, _dims, body in built])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 # --- грани ---------------------------------------------------------------------------------------------
@@ -238,7 +264,7 @@ def _cone(index, axis, h1, r1, h2, r2, np):
 
 
 # --- картинка ------------------------------------------------------------------------------------------
-def render(shape_id, body, dims):
+def render(shape_id, body, dims, side=SIZE, ss=SS):
     import numpy as np
     from PIL import Image
 
@@ -260,7 +286,7 @@ def render(shape_id, body, dims):
     corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
     xs, ys, zs = corners @ right, corners @ up, corners @ back
     span = max(np.ptp(xs), np.ptp(ys)) * 1.02
-    n = SIZE * SS
+    n = side * ss
     step = span / n
     cx, cy = (xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2
     depth0 = zs.max() + span
@@ -361,7 +387,7 @@ def render(shape_id, body, dims):
         off = np.maximum(np.abs((gap * normals[a]).sum(-1)), np.abs((gap * normals[b]).sum(-1)))
         e = (mask[a] != mask[b]) | (both & (bend | (off > step * 2.5)))
         edge[a] |= e
-    width = max(1, SS - 1)
+    width = max(1, ss - 1)
     wide = edge.copy()
     for k in range(1, width + 1):
         wide[k:, :] |= edge[:-k, :]
@@ -376,28 +402,74 @@ def render(shape_id, body, dims):
     alpha = np.where(mask | wide, 255.0, 0.0)
 
     def shrink(a):
-        return a.reshape(SIZE, SS, SIZE, SS).mean((1, 3))
+        return a.reshape(side, ss, side, ss).mean((1, 3))
 
     a = shrink(alpha)
     g = shrink(gray * alpha / 255.0) * 255.0 / np.maximum(a, 1e-9)
-    image = Image.merge("LA", [Image.fromarray(np.clip(np.round(x / 4) * 4, 0, 255).astype(np.uint8)) for x in (g, a)])
+    image = Image.merge("LA", [Image.fromarray(np.clip(np.round(x / 16) * 16, 0, 255).astype(np.uint8)) for x in (g, a)])
     return image.crop(image.getchannel("A").getbbox())
+
+
+def differs(a, b) -> float:
+    """Доля заметно разных точек двух картинок (по отношению к точкам детали)."""
+    import numpy as np
+    from PIL import Image
+
+    wa, wb = a.width / a.height, b.width / b.height
+    if abs(wa - wb) > 0.04 * max(wa, wb):
+        return 1.0
+    side = (160, max(1, round(160 / wa)))
+    x, y = (np.asarray(i.resize(side, Image.BOX), float) for i in (a, b))
+    change = np.maximum(np.abs(x[..., 1] - y[..., 1]), np.abs(x[..., 0] * x[..., 1] - y[..., 0] * y[..., 1]) / 255.0)
+    body = max(1, int(((x[..., 1] > 64) | (y[..., 1] > 64)).sum()))
+    return float((change > 60).sum()) / body
+
+
+def pictures_of(std, built):
+    """Картинки стандарта и номер картинки каждого типоразмера; первая картинка у среднего типоразмера."""
+    middle = representative(std)
+    built = sorted(built, key=lambda item: item[0] != middle)
+    images, looks, numbers, seen = [], [], {}, {}
+    exact = std.shape_obj.id in EXACT
+    for size, dims, body in built:
+        lo, hi = body.bbox()
+        key = signature(body, max(b - a for a, b in zip(lo, hi)))
+        if key not in seen:
+            n = None
+            if not exact:                                   # сравниваются быстрые маленькие наброски
+                look = render(std.shape_obj.id, body, dims, side=160, ss=2)
+                close = min(((differs(look, other), i) for i, other in enumerate(looks)), default=(1.0, 0))
+                n = close[1] if close[0] <= ALIKE else None
+                if n is None:
+                    looks.append(look)
+            if n is None:
+                n = len(images)
+                images.append(render(std.shape_obj.id, body, dims))
+            seen[key] = n
+        numbers[size] = seen[key]
+    return images, numbers
+
+
+def file_name(std_id: str, number: int) -> str:
+    return f"{std_id}~{number}.png" if number else f"{std_id}.png"
 
 
 def _one(job):
     from mkga_components.catalog import load_catalog
 
-    std_id, force, old = job
+    std_id, force, old, old_numbers = job
     std = load_catalog(MOD_DIR / "data").standards[std_id]
-    size, dims, length = representative(std)
-    shape = std.shape_obj
-    body = body_of(shape, dims, length)
-    sig = signature(body)
-    out = OUT / f"{std_id}.png"
-    if not force and old == sig and out.exists():
-        return std_id, sig, "без изменений"
-    render(shape.id, body, dims).save(out, optimize=True)
-    return std_id, sig, "готово"
+    built = list(bodies(std))
+    sig = stamp(built)
+    files = [OUT / file_name(std_id, n) for n in {0, *old_numbers.values()}]
+    if not force and old == sig and all(f.exists() for f in files):
+        return std_id, sig, old_numbers, "без изменений"
+    images, numbers = pictures_of(std, built)
+    for stale in OUT.glob(f"{std_id}~*.png"):
+        stale.unlink()
+    for n, image in enumerate(images):
+        image.save(OUT / file_name(std_id, n), optimize=True)
+    return std_id, sig, {size: numbers[size] for size in std.sizes if numbers[size]}, f"готово, картинок {len(images)}"
 
 
 def main(argv=None) -> int:
@@ -410,22 +482,29 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     index = json.loads(INDEX.read_text(encoding="utf-8")) if INDEX.exists() else {}
+    sizes = json.loads(SIZES.read_text(encoding="utf-8")) if SIZES.exists() else {}
     catalog = load_catalog(MOD_DIR / "data")
     ids = args.ids or sorted(i for i, s in catalog.standards.items() if s.shape_obj.id not in PLAIN)
-    jobs = [(i, args.all or bool(args.ids), index.get(i)) for i in ids]
+    jobs = [(i, args.all or bool(args.ids), index.get(i), sizes.get(i, {})) for i in ids]
     failed = 0
     with ProcessPoolExecutor(args.jobs) as pool:
         futures = {job[0]: pool.submit(_one, job) for job in jobs}
         for std_id, future in futures.items():
             try:
-                _, sig, state = future.result()
+                _, sig, numbers, state = future.result()
                 index[std_id] = sig
+                sizes[std_id] = numbers
                 print(std_id, state, flush=True)
             except Exception as error:                      # одна сломанная форма не должна прятать остальные
                 failed += 1
                 print(std_id, "ОШИБКА", type(error).__name__, error, flush=True)
-    INDEX.write_text(json.dumps({k: index[k] for k in sorted(index) if k in ids or (args.ids and k in catalog.standards)}, indent=0) + "\n",
-                     encoding="utf-8", newline="\n")
+
+    def kept(table):
+        return {k: table[k] for k in sorted(table) if k in ids or (args.ids and k in catalog.standards)}
+
+    for path, table in ((INDEX, kept(index)), (SIZES, {k: v for k, v in kept(sizes).items() if v})):
+        lines = ",\n".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in table.items())
+        path.write_text("{\n" + lines + "\n}\n", encoding="utf-8", newline="\n")
     return 1 if failed else 0
 
 

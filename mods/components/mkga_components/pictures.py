@@ -1,16 +1,18 @@
-"""Общий вид детали (изометрия): готовые картинки `data/iso/<id>.png` из `tools/render_iso.py`.
+"""Общий вид детали (изометрия): готовые картинки `data/iso/` из `tools/render_iso.py`, своя у каждого типоразмера.
 
 Простому крепежу (винты, гайки, шайбы, штифты) картинка не нужна, поэтому её у них нет.
 """
 from __future__ import annotations
 
 import base64
+import json
 from pathlib import Path
 
 from mkga import png
 
 FOLDER = Path(__file__).resolve().parent.parent / "data" / "iso"
 _loaded: dict[Path, "Picture"] = {}
+_numbers: dict[str, dict[str, int]] = {}
 
 
 def places(width: int, height: int, unit: float = 1.0):
@@ -52,9 +54,17 @@ class Picture:
         return photos[key]
 
 
-def picture_for(standards, std) -> Picture | None:
-    """Картинка стандарта; для своего стандарта без картинки берётся картинка стандарта той же формы."""
-    path = FOLDER / f"{std.id}.png"
+def _number(std_id: str, size: str | None) -> int:
+    if not _numbers:
+        path = FOLDER / "sizes.json"
+        _numbers.update(json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {})
+    return _numbers.get(std_id, {}).get(size, 0)
+
+
+def picture_for(standards, std, size: str | None = None) -> Picture | None:
+    """Картинка типоразмера; для своего стандарта без картинки берётся картинка стандарта той же формы."""
+    number = _number(std.id, size)
+    path = FOLDER / (f"{std.id}~{number}.png" if number else f"{std.id}.png")
     if not path.is_file():
         path = next((FOLDER / f"{other.id}.png" for other in standards.values()
                      if other.shape == std.shape and (FOLDER / f"{other.id}.png").is_file()), None)
