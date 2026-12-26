@@ -288,6 +288,8 @@ def check(base: Path, label: str) -> int:
         for name in ("top.a3d", "sub.a3d", "parts/plate.m3d", "screw.m3d", "plate.cdw"):
             def one(name=name):
                 path = moved / name
+                if not path.is_file():                  # комплект в одной папке
+                    path = moved / Path(name).name
                 describe_file(path)
                 if path.suffix == ".cdw":
                     doc = open_hidden(kompas, path, read_only=True)
@@ -340,10 +342,65 @@ def com_iface_views(doc) -> list:
     return out
 
 
+def modes(base: Path) -> int:
+    """Что пишет каждое значение версии: перечисления из библиотек констант и пробы на копии одной детали."""
+    from mkga.core import typelib
+
+    for title, guid in (("3D", typelib.CONSTANTS3D_TYPELIB), ("2D", typelib.CONSTANTS_TYPELIB)):
+        def dump(guid=guid, title=title):
+            for name, members in typelib.read_enums(guid).items():
+                if "ver" in name.lower() or any("ver5" in m.lower() or "version" in m.lower() for m in members):
+                    print(f"  {title} enum {name}: {members}")
+        step(f"перечисления {title}", dump)
+    kompas = connect()
+    out = Path(tempfile.mkdtemp(prefix="mkga-oldver-modes-")).resolve()
+    watcher = Watcher()
+    watcher.start()
+    for mode in (-4, -3, -2, -1, 0, 1, 2, 3, 4):
+        def one(mode=mode):
+            source = out / f"src_{mode}.m3d"
+            shutil.copy2(base / "src" / "screw.m3d", source)
+            target = out / f"mode_{mode}.m3d"
+            convert_api7(kompas, source, target, mode)
+            if target.is_file():
+                with zipfile.ZipFile(target) as zf:
+                    text = zf.read("FileInfo").decode("utf-16", errors="ignore")
+                print("   ", [t for t in text.split() if "Version" in t])
+            else:
+                print("    файл не записан")
+        step(f"версия {mode}", one)
+    watcher.stop.set()
+    print("новые окна:", [t for _, t in watcher.seen.values()] or "не было")
+    print("файлы:", out)
+    return 0
+
+
+def flat(base: Path) -> int:
+    """Все файлы комплекта в ОДНОЙ папке, пересохранённые на месте (потом: check <папка> flat)."""
+    kompas = connect()
+    target = base / "copy_flat"
+    target.mkdir()
+    names = ["parts/plate.m3d", "screw.m3d", "sub.a3d", "top.a3d", "plate.cdw"]
+    for name in names:
+        shutil.copy2(base / "src" / name, target / Path(name).name)
+    watcher = Watcher()
+    watcher.start()
+    for name in names:
+        path = target / Path(name).name
+        step(f"flat: {path.name}", lambda path=path: convert_api7(kompas, path, path, -1))
+    watcher.stop.set()
+    print("новые окна:", [t for _, t in watcher.seen.values()] or "не было")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ensure_utf8_output()
     if argv[:1] == ["check"]:
         return check(Path(argv[1]), argv[2])
+    if argv[:1] == ["modes"]:
+        return modes(Path(argv[1]))
+    if argv[:1] == ["flat"]:
+        return flat(Path(argv[1]))
     enums7 = step("библиотека типов API7", lambda: dump_typelib("API7", API7_TYPELIB)) or {}
     step("библиотека типов API5", lambda: dump_typelib("API5", API5_TYPELIB))
     if "api" in argv:
