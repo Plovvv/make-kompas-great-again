@@ -148,7 +148,26 @@ class KompasExporter:
                 raise KompasError(f"конвертер не сохранил PDF для {drawing.name}")
 
     # --- DXF развёртки ----------------------------------------------------------------------------
+    def _refuse_unsaved(self) -> None:
+        """На время чертежа КОМПАС отвечает «Нет» на вопросы (:meth:`_quiet`), поэтому несохранённых документов
+        в это время быть не должно: иначе такой ответ мог бы отбросить чужие правки. Не прочиталось: считаем, что есть.
+        """
+        unsaved = []
+        with com_errors("открытые документы"):
+            docs = self.kompas.app7.Documents
+            for index in range(int(docs.Count)):
+                doc = docs.Item(index)
+                changed = True
+                with contextlib.suppress(Exception):
+                    changed = bool(doc.Changed)
+                if changed:
+                    unsaved.append(str(getattr(doc, "Name", "") or "без имени"))
+        if unsaved:
+            raise ExportError("для DXF развёртки сначала сохраните или закройте документы в КОМПАС: "
+                              + ", ".join(unsaved[:3]))
+
     def flat_dxf(self, source: Path, target: Path) -> None:
+        self._refuse_unsaved()
         with tempfile.TemporaryDirectory(prefix="mkga-flat-", ignore_cleanup_errors=True) as tmp:
             copy = Path(tmp) / source.name
             shutil.copy2(source, copy)

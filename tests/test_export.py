@@ -283,6 +283,51 @@ class TableTests(Base):
         self.assertFalse(self.follows([20.0, 35.0, 50.0]))
 
 
+class QuietTests(Base):
+    """`HideMessage` действует на весь КОМПАС: только на время чертежа и только без несохранённых документов."""
+
+    def exporter(self, fail: bool = False):
+        seen = []
+        app = self.k.app7
+        app.HideMessage = 0
+
+        class Probe(KompasExporter):
+            def _unfold_copy(self, doc):
+                seen.append(app.HideMessage)
+                return 2
+
+            def _flat_drawing(self, copy, thin, target):
+                seen.append(app.HideMessage)
+                if fail:
+                    raise export.ExportError("сбой")
+
+            def _save_dxf(self, drawing, target):
+                seen.append(app.HideMessage)
+
+        return Probe(self.k), app, seen
+
+    def test_quiet_only_while_drawing(self):
+        exporter, app, seen = self.exporter()
+        exporter.flat_dxf(self.project.sheet, self.out / "a.dxf")
+        self.assertEqual(seen, [0, 2, 0])
+        self.assertEqual(app.HideMessage, 0)
+
+    def test_previous_value_returns_after_error(self):
+        exporter, app, _seen = self.exporter(fail=True)
+        with self.assertRaises(export.ExportError):
+            exporter.flat_dxf(self.project.sheet, self.out / "a.dxf")
+        self.assertEqual(app.HideMessage, 0)
+
+    def test_unsaved_user_document_is_never_answered_for(self):
+        exporter, app, seen = self.exporter()
+        doc = self.k.app7.Documents.Open(str(self.project.plate), True, False)
+        doc.Changed = True
+        with self.assertRaises(export.ExportError) as caught:
+            exporter.flat_dxf(self.project.sheet, self.out / "a.dxf")
+        self.assertIn("plate.m3d", str(caught.exception))
+        self.assertEqual((seen, app.HideMessage, doc.closed_with), ([], 0, None))
+
+
 class RunTests(Base):
     def run_all(self, jobs, exporter=None, **kw):
         with self.store.begin("export", "тест") as session:
