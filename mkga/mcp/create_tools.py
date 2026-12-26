@@ -195,6 +195,7 @@ class _Preview:
     variables: tuple = ()          # параметры, ставшие переменными детали (A33)
     linked: tuple = ()             # связи глубин с переменными
     embodiments: tuple = ()        # исполнения с объёмом и массой
+    flat_mm: tuple | None = None   # размер развёртки листовой детали
 
 
 def _temp_dir(env: ToolEnv) -> Path:
@@ -235,10 +236,12 @@ def _preview(env: ToolEnv, kompas, recipe: Recipe, stem: str) -> _Preview:
     result: BuildResult | None = None
     started = time.monotonic()
     extras: tuple = ((), (), ())
+    flat: tuple | None = None
     try:
         result = build(recipe, kompas)          # несовпадение `expect` это RecipeError, окно не покажется
         seconds = time.monotonic() - started
         extras = (result.variables, result.linked, result.embodiments)
+        flat = result.flat_mm
         result.part.save_as(session, m3d)       # единственный разрешённый способ записи .m3d
         _close(result)
         result = None                           # сводка и картинка читают уже сохранённый файл
@@ -261,7 +264,7 @@ def _preview(env: ToolEnv, kompas, recipe: Recipe, stem: str) -> _Preview:
         ops=ops,
         seconds=seconds,
         expect=evaluated.get("expect") or {},
-        variables=extras[0], linked=extras[1], embodiments=extras[2],
+        variables=extras[0], linked=extras[1], embodiments=extras[2], flat_mm=flat,
     )
 
 
@@ -301,6 +304,9 @@ def _measure_text(preview: _Preview) -> list[str]:
     lines = [f"Объём: {_num(preview.volume_mm3)} мм³"]
     if preview.bbox_mm is not None:
         lines.append(f"Габарит (x1, y1, z1, x2, y2, z2): {_bbox(preview.bbox_mm)} мм")
+    if preview.flat_mm:
+        lines.append(f"Развёртка листа: {_num(preview.flat_mm[0])} × {_num(preview.flat_mm[1])} мм "
+                     "(неподвижная грань записана в модель)")
     lines.append(f"Операций: {preview.ops}")
     lines.append(f"Ожидание рецепта (expect): {_expect_text(preview.expect)}")
     if preview.variables:

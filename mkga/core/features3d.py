@@ -134,7 +134,53 @@ class FeatureOps:
         _check_built(body, "листовое тело", built)
         self._additive += 1
         self.sheet_thickness = float(thickness)
+        self.sheet_base = (getattr(sketch, "plane", "XOY"), float(getattr(sketch, "offset", 0.0)))
         return body
+
+    def sheet_line_bend(self, start, end, fixed, angle: float, radius: float, *, up: bool = True):
+        """Сгиб листа по прямой `start`-`end` (команда «Сгиб по линии»), точки в координатах эскиза листа.
+
+        `fixed`: точка листа на той стороне от линии, которая остаётся на месте; другая сторона отгибается на `angle`
+        градусов вверх (+Z) или вниз. Длина развёртки не меняется, сгиб начинается от линии в сторону отгибаемой части.
+        Живой v25 (26.12.2026): `SheetMetalLineBends.Add()`, `Faces` = грань в плоскости эскиза листа, `Line` = ребро
+        эскиза с отрезком; `Direction` True это отгиб вниз, `BendLeftSideFixed` True оставляет сторону справа от
+        направления отрезка. Только лист на XOY.
+        """
+        thickness = getattr(self, "sheet_thickness", None)
+        if thickness is None:
+            _fail("сгиб по линии: нет листового тела (сначала операция sheet)")
+        plane, offset = self.sheet_base
+        if plane != "XOY":
+            _fail("сгиб по линии пока только для листа с эскизом на XOY")
+        if not 0 < angle < 180 or radius <= 0:
+            _fail("сгиб по линии: угол от 0 до 180, радиус больше нуля")
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        side = (fixed[0] - start[0]) * dy - (fixed[1] - start[1]) * dx      # > 0: справа от направления отрезка
+        if abs(side) <= 1e-9:
+            _fail("сгиб по линии: точка fixed лежит на самой линии, укажите точку на неподвижной стороне")
+        with self.sketch("XOY", offset) as sketch:
+            sketch.line(start[0], start[1], end[0], end[1])
+        before = self.volume_mm3
+        with com_errors("сгиб по линии"):
+            edges = com_iface.get(sketch.raw, "IFeature7", "ModelObjects", C.o3d_edge)
+            line = edges[0] if isinstance(edges, (tuple, list)) else edges
+            faces = self.planar_faces_at(2, "min", (0.0, 0.0, offset, 0.0, 0.0, offset))
+        if line is None or not faces:
+            _fail("сгиб по линии: не найдены отрезок эскиза или грань листа")
+        with com_errors("сгиб по линии"):
+            bend = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalLineBends").Add()
+            bend.Faces = faces
+            bend.Line = line
+            bend.Angle = float(angle)
+            bend.Radius = float(radius)
+            bend.InternalRadius = True
+            bend.Direction = not up
+            bend.BendLeftSideFixed = side > 0
+            built = bend.Update()
+        _check_built(bend, "сгиб по линии", built)
+        if abs(self.volume_mm3 - before) <= before * 1e-9:
+            _fail("КОМПАС не построил сгиб (линия не пересекает лист?)")
+        return bend
 
     def sheet_flange(self, edge, angle: float, length: float, radius: float, *, up: bool = True):
         """Отгиб листа по прямому ребру `edge` (mkga.core.edges.Edge): угол, прямая часть `length`, радиус.
@@ -160,6 +206,45 @@ class FeatureOps:
         if self.volume_mm3 <= before * (1 + 1e-9):
             _fail("КОМПАС не построил отгиб (ребро не принадлежит листовому телу?)")
         return bend
+
+    def sheet_unfold(self) -> tuple[float, float]:
+        """Записать в модель параметры развёртки (неподвижная грань) и вернуть размер развёртки (длина, ширина), мм.
+
+        Деталь остаётся согнутой (`Unfold=False`): параметры сохраняются в модели. Живой v25 (23.12.2026):
+        без неподвижной грани `Unfold=True` габарит не меняет. Грань подбирается перебором плоских граней:
+        у настоящей развёртки наименьший размер габарита равен толщине листа; из таких берётся самая длинная.
+        """
+        from . import inspect3d      # позже: inspect3d сам импортирует model3d, а тот этот модуль
+        thickness = getattr(self, "sheet_thickness", None)
+        if thickness is None:
+            _fail("развёртка: нет листового тела (сначала операция sheet)")
+        with com_errors("параметры развёртки"):
+            params = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+            faces = [face for face in self.faces() if face.IsPlanar]
+        best = None
+        for face in faces:
+            try:
+                params.UnfoldPlane = face
+                params.FixedFaces = [face]
+                params.Unfold = True
+                bounds = inspect3d.read_bounds(self.top)
+            except Exception:      # noqa: BLE001 - эта грань не годится
+                continue
+            finally:
+                try:
+                    params.Unfold = False
+                except Exception:  # noqa: BLE001
+                    pass
+            sizes = sorted(float(bounds[i + 3]) - float(bounds[i]) for i in range(3))
+            if abs(sizes[0] - thickness) < 1e-3 and (best is None or (sizes[2], sizes[1]) > best[0]):
+                best = ((sizes[2], sizes[1]), face)
+        if best is None:
+            _fail("КОМПАС не развернул деталь ни от одной плоской грани")
+        with com_errors("параметры развёртки"):
+            params.UnfoldPlane = best[1]
+            params.FixedFaces = [best[1]]
+        self.flat_size = (round(best[0][0], 3), round(best[0][1], 3))
+        return self.flat_size
 
     # --- оболочка ---------------------------------------------------------------------------------------
     def shell(self, thickness: float, open_faces: Sequence):
