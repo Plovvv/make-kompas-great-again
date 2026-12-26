@@ -37,6 +37,7 @@ TURN: dict[str, tuple[float, float, float]] = {
     "base_bracket": (-90.0, 0.0, 0.0),
     "end_cap_grid": (-90.0, 0.0, 0.0),
     "base_cross": (-90.0, 0.0, 0.0),
+    "flat_nut": (180.0, 0.0, 0.0),                # бобышка снизу пластины
 }
 
 

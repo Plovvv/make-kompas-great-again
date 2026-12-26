@@ -1,0 +1,102 @@
+{
+  "id": "sz-sukhar-flat",
+  "category": "profiles",
+  "subcategory": "slot-hw",
+  "number": "(плоский)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Сухарь пазовый плоский, паз 6-10",
+  "aliases": [],
+  "kind_name": "Сухарь пазовый",
+  "full_name": "Сухарь пазовый плоский",
+  "section": "other",
+  "shape": "flat_nut",
+  "material": {
+    "name": "Сталь (оцинкованная)",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} плоский {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): A210 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_ploskiy_m3_paz_6_a210/, C254 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_ploskiy_m4_paz_6_c254/, A209 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_ploskiy_m5_paz_6_a209/, A482 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_ploskiy_m5_paz_8_a482/, A481 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_ploskiy_m6_paz_8_a481/, A480 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_10/sukhar_pazovyy_ploskiy_m8_paz_10_a480/",
+  "verified": false,
+  "notes": "Скругления рёбер, фаски бобышки и отверстия не моделируются, резьба показывается условным изображением. На чертеже A480 в подписи M6, на самом чертеже и на странице товара M8: взято M8. Масса по плотности стали 7,85 г/см3.",
+  "sizes": {
+    "M3 паз 6": {
+      "M": 3,
+      "P": 0.5,
+      "L": 15,
+      "W": 10,
+      "t": 1.5,
+      "R": 0,
+      "rc": 0.5,
+      "d": 6,
+      "h": 1,
+      "e": 0,
+      "di": 2.5
+    },
+    "M4 паз 6": {
+      "M": 4,
+      "P": 0.7,
+      "L": 15,
+      "W": 10,
+      "t": 1.5,
+      "R": 0,
+      "rc": 1,
+      "d": 5.5,
+      "h": 1.5,
+      "e": 0,
+      "di": 3.3
+    },
+    "M5 паз 6": {
+      "M": 5,
+      "P": 0.8,
+      "L": 15,
+      "W": 10,
+      "t": 1.5,
+      "R": 0,
+      "rc": 0.5,
+      "d": 6,
+      "h": 2,
+      "e": 0,
+      "di": 4.0
+    },
+    "M5 паз 8": {
+      "M": 5,
+      "P": 0.8,
+      "L": 20.55,
+      "W": 13,
+      "t": 3,
+      "R": 12.8,
+      "rc": 0,
+      "d": 6.4,
+      "h": 2.1,
+      "e": 3.7,
+      "di": 4.5
+    },
+    "M6 паз 8": {
+      "M": 6,
+      "P": 1,
+      "L": 20.55,
+      "W": 13,
+      "t": 3,
+      "R": 12.8,
+      "rc": 0,
+      "d": 7.4,
+      "h": 2.5,
+      "e": 3.6,
+      "di": 5.25
+    },
+    "M8 паз 10": {
+      "M": 8,
+      "P": 1.25,
+      "L": 25,
+      "W": 16,
+      "t": 3,
+      "R": 12.17,
+      "rc": 0,
+      "d": 9.4,
+      "h": 3.4,
+      "e": 5.5,
+      "di": 7.0
+    }
+  }
+}
