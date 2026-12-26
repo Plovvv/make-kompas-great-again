@@ -15,7 +15,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = {"components": "components", "agent": "agent", "bom": "bom", "export": "export",
            "materials": "materials-window", "visibility": "visibility", "versions": "versions",
-           "automations": "automations"}
+           "automations": "automations", "explorer": "explorer"}
 VIEWPORT = (620, 245, 1800, 965)      # область модели в кадре 1920x1080
 VIEWPORT_SIZE = (VIEWPORT[2] - VIEWPORT[0], VIEWPORT[3] - VIEWPORT[1])
 PARTS = (("05-catalog-din912", 28), ("06-catalog-series", 41), ("06-catalog-series", 57),
