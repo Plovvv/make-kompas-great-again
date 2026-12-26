@@ -22,6 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from mkga.core import assembly_bulk as bulk
 from mkga.core import constants as C
+from mkga.core import dnsfile
 from mkga.core import materials as M
 from mkga.core import printmass as P
 from mkga.core.api5 import document_path
@@ -765,6 +766,7 @@ class MaterialsWindow(ModWindow):
         menu.add_command(label="Вернуть готовые материалы", command=self._add_seed)
         menu.add_command(label="Загрузить список из файла…", command=self._import)
         menu.add_command(label="Сохранить список в файл…", command=self._export)
+        self._add_dns_items(menu)
         menu.add_separator()
         menu.add_command(label="Скрыть подробности" if self._log_shown else "Показать подробности",
                          command=self._toggle_log)
@@ -780,6 +782,55 @@ class MaterialsWindow(ModWindow):
         else:
             self.log_card.grid_remove()
         self.scroll.refresh()
+
+    # --- список плотностей самого КОМПАС (по желанию) ------------------------------------------------
+    def _add_dns_items(self, menu) -> None:
+        files = dnsfile.find_files()
+        if not files:
+            return
+        written = False
+        for path in files.values():
+            with contextlib.suppress(OSError, dnsfile.DnsError):
+                written = written or bool(dnsfile.our_names(path))
+        menu.add_separator()
+        menu.add_command(label="Обновить их в списке КОМПАС…" if written else "Добавить в список самого КОМПАС…",
+                         command=lambda: self._kompas_list(remove=False))
+        if written:
+            menu.add_command(label="Убрать из списка КОМПАС…", command=lambda: self._kompas_list(remove=True))
+
+    def _kompas_list(self, *, remove: bool) -> None:
+        items = [] if remove else dnsfile.writable(self.library.items())
+        if not remove and not items:
+            self._show_result("error", "В вашем списке нет материалов.", "")
+            return
+        what = ("Из списка плотностей КОМПАС пропадёт раздел «Свои материалы MKGA». Ваш список в этом окне и "
+                "детали не изменятся." if remove else
+                f"В окне выбора плотности КОМПАС появится раздел «{dnsfile.TITLE}»: материалов {len(items)}.\n"
+                "Изменится файл самого КОМПАС (GRAPHIC.DNS), прежний сохранится в копии. Убрать раздел можно здесь "
+                "же, в меню «Ещё». После обновления КОМПАС добавьте заново.")
+        question = (what + "\n\nКОМПАС должен быть закрыт. Windows может спросить разрешение администратора "
+                    "для «Обработчика команд Windows»: это копирование файла.")
+        if not messagebox.askyesno("Список КОМПАС", question, parent=self.root):
+            return
+        self._show_result("ok", "", "")
+        self.run_in_background(lambda ctx: self._write_kompas_list(ctx, items), "Меняю список КОМПАС")
+
+    def _write_kompas_list(self, ctx, items) -> None:
+        done, failed = [], []
+        for version, path in dnsfile.find_files().items():
+            try:
+                dnsfile.apply(path, items, version=version, store=ctx.store())
+                done.append(version)
+            except Exception as exc:  # noqa: BLE001 - причина показывается в окне
+                failed.append(f"КОМПАС {version}: {explain(exc)}")
+        if failed:
+            self._fail(ctx, "Список КОМПАС не изменён. " + "; ".join(failed)
+                       + (f" Изменён в версиях: {', '.join(done)}." if done else ""))
+            return
+        text = "Готово: из списка КОМПАС убрано." if not items else f"Готово: в списке КОМПАС материалов {len(items)}."
+        ctx.log(text, tag="ok")
+        self.post("result", "ok", text, "Запустите КОМПАС: раздел появится в окне выбора плотности."
+                  if items else "")
 
     def _new(self) -> None:
         MaterialDialog(self, None)

@@ -324,47 +324,6 @@ def apply_to_open_part(kompas, doc, material: Material, printing=None) -> dict:
     return {"old_material": old, "mass_before_g": before, "mass_after_g": part.mass_g, "estimate": estimate}
 
 
-# --- справочник плотностей КОМПАС (только разбор и сборка текста, файл не пишется) ----------------------
-
-DNS_BEGIN = "{ MKGA materials begin }"
-DNS_END = "{ MKGA materials end }"
-
-
-def dns_line(m: Material) -> str:
-    """Строка `Название = плотность | библиотека штриховок | номер стиля`: формат из справки КОМПАС v24."""
-    density = f"{m.density:g}"
-    hatch = m.hatch if m.hatch.isdigit() else ""
-    return f"{m.name} = {density}" + (f" | | {hatch}" if hatch else "")
-
-
-def dns_block(materials: Iterable[Material]) -> str:
-    return "\n".join([DNS_BEGIN, *(dns_line(m) for m in materials), DNS_END]) + "\n"
-
-
-def dns_remove_block(text: str) -> str:
-    start, end = text.find(DNS_BEGIN), text.find(DNS_END)
-    if start < 0 or end < start:
-        return text
-    tail = text[end + len(DNS_END):].lstrip("\r\n")
-    return text[:start].rstrip("\r\n") + ("\n" if text[:start].strip() else "") + tail
-
-
-def dns_insert_block(text: str, materials: Iterable[Material]) -> str:
-    """Свой раздел в конец файла (старый раздел MKGA заменяется)."""
-    base = dns_remove_block(text).rstrip("\r\n")
-    return (base + "\n" if base else "") + dns_block(materials)
-
-
-def dns_names(text: str) -> set[str]:
-    """Имена материалов файла плотностей (для проверки, каких не хватает): строки вида `Имя = число ...`."""
-    names = set()
-    for line in text.splitlines():
-        m = re.match(r"\s*([^={}|;][^=]*?)\s*=\s*[\d.,]+", line)
-        if m:
-            names.add(m.group(1).strip().casefold())
-    return names
-
-
 # --- стартовый набор: только плотности с источником --------------------------------------------------
 
 def _seed(name: str, density: float, group: str, source: str, note: str = "") -> Material:
