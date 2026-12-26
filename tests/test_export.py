@@ -203,6 +203,59 @@ class CheckTests(unittest.TestCase):
                 self.check(data, fmt)
 
 
+class EmbodimentTests(Base):
+    MARKINGS = ["АБВ.001", "АБВ.001-01", "АБВ.001-02"]
+
+    def setUp(self):
+        super().setUp()
+        key = next(k for k in self.k.app7.saved if k.endswith("plate.m3d"))
+        self.k.app7.saved[key].fake_embodiments = {"names": ["Деталь"] * 3, "current": 1,
+                                                   "markings": list(self.MARKINGS)}
+
+    def plate(self):
+        return self.item(self.listing(), "plate.m3d")
+
+    def test_listing_reads_markings_and_current(self):
+        plate = self.plate()
+        self.assertEqual((plate.embodiments, plate.current_embodiment), (3, 1))
+        self.assertEqual(plate.embodiment_markings, self.MARKINGS)
+        self.assertEqual(plate.embodiment_label(0), "основное (АБВ.001)")
+
+    def test_all_embodiments_give_a_file_each_and_one_pdf(self):
+        listing = self.listing()
+        key = str(self.project.plate)
+        jobs = export.make_plan(listing.items, {key: ["step", "pdf"]}, self.out,
+                                executions={key: export.ALL_EMBODIMENTS})
+        self.assertEqual([j.target.name for j in jobs], [
+            "АБВ.001 Плита - 1 шт.stp", "АБВ.001-01 Плита - 1 шт.stp", "АБВ.001-02 Плита - 1 шт.stp",
+            "АБВ.001 Плита - 1 шт.pdf"])
+        jobs = export.make_plan(listing.items, {key: ["step"]}, self.out, "{наименование}",
+                                executions={key: export.ALL_EMBODIMENTS})
+        self.assertEqual([j.target.stem for j in jobs], ["Плита", "Плита исп. 1", "Плита исп. 2"])
+        with self.assertRaises(export.ExportError):
+            export.make_plan(listing.items, {key: ["step"]}, self.out, executions={key: 3})
+
+    def test_other_embodiment_is_exported_from_a_switched_copy(self):
+        listing = self.listing()
+        key = str(self.project.plate)
+        before = self.project.hashes()
+        switched = []
+
+        class Spy(KompasExporter):
+            def embodiment_copy(self, source, index, folder):
+                switched.append(index)
+                return super().embodiment_copy(source, index, folder)
+
+        jobs = export.make_plan(listing.items, {key: ["step"]}, self.out,
+                                executions={key: export.ALL_EMBODIMENTS})
+        with self.store.begin("export", "тест") as session:
+            report = export.run_jobs(jobs, Spy(self.k), session)
+        self.assertEqual(report.failed, [])
+        self.assertEqual(len(report.saved), 3)
+        self.assertEqual(switched, [0, 2])                  # исполнение 1 уже сохранено текущим
+        self.assertEqual(self.project.hashes(), before)
+
+
 class RunTests(Base):
     def run_all(self, jobs, exporter=None, **kw):
         with self.store.begin("export", "тест") as session:
@@ -290,6 +343,20 @@ class WindowTests(Base):
         w._toggle_format("pdf")
         self.assertEqual(len(w.preview()), 2)
         self.assertEqual(len(w.changes_tree.get_children()), 2)
+
+    def test_execution_choice(self):
+        key = next(k for k in self.k.app7.saved if k.endswith("plate.m3d"))
+        self.k.app7.saved[key].fake_embodiments = {"names": ["Деталь"] * 2, "current": 0,
+                                                   "markings": ["АБВ.001", "АБВ.001-01"]}
+        w = self.win
+        w._on_listing(self.listing())
+        plate = next(i for i, item in w._rows.items() if item.path == self.project.plate)
+        self.assertEqual(w.tree.set(plate, "execution"), "как в файле ▾")
+        w.set_execution(plate, export.ALL_EMBODIMENTS)
+        self.assertEqual(w.tree.set(plate, "execution"), "все (2) ▾")
+        self.assertEqual(sum(j.item.path == self.project.plate and j.fmt == "step" for j in w.preview()), 2)
+        w.set_execution(plate, None)
+        self.assertEqual(sum(j.item.path == self.project.plate and j.fmt == "step" for j in w.preview()), 1)
 
     def test_preview_without_listing(self):
         self.assertIsNone(self.win.preview())

@@ -290,6 +290,19 @@ class _FakeSpecDescriptions:
         return _FakeSpecDescription(self.doc)
 
 
+class FakeEmbodiment:
+    """Запись исполнения: обозначение берётся из `fake_embodiments["markings"]` (по умолчанию пустое)."""
+
+    def __init__(self, state: dict, index: int):
+        self.state, self.index = state, index
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        if (iface, member) == ("IEmbodiment", "GetMarking"):
+            markings = self.state.get("markings") or []
+            return markings[self.index] if self.index < len(markings) else ""
+        raise NotImplementedError(f"фейк: {iface}.{member}")
+
+
 class FakeDocument:
     """Документ-заглушка. SaveAs/Save записывают маленький файл, чтобы откат можно было проверить.
 
@@ -372,7 +385,7 @@ class FakeDocument:
             return self.selection_manager
         # менеджер исполнений (`IEmbodimentsManager`, A33): число записей и текущее; значения хранит таблица переменных
         if iface == "IEmbodimentsManager":
-            emb = self.__dict__.setdefault("fake_embodiments", {"names": ["Деталь"], "current": 0})
+            emb = self.TopPart.__dict__.setdefault("fake_embodiments", {"names": ["Деталь"], "current": 0})
             if (kind, member) == ("get", "EmbodimentCount"):
                 return len(emb["names"])
             if (kind, member) == ("get", "CurrentEmbodimentIndex"):
@@ -381,6 +394,8 @@ class FakeDocument:
                 emb["names"].append("Деталь")
                 emb["current"] = len(emb["names"]) - 1
                 return True
+            if (kind, member) == ("get", "Embodiment"):
+                return FakeEmbodiment(emb, int(args[0]))
             if (kind, member) == ("call", "SetCurrentEmbodiment"):
                 emb["current"] = int(args[0])
                 return True
