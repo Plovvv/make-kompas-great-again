@@ -89,6 +89,7 @@ _OP_ORDER = {
     "pattern_linear": ("op", "ops", "axis", "count", "step", "axis2", "count2", "step2"),
     "mirror": ("op", "ops", "plane"),
     "shell": ("op", "thickness", "open"),
+    "unfold": ("op",),
     "sweep": ("op", "id", "sketch", "path", "cut"),
     "loft": ("op", "id", "sketches", "cut"),
 }
@@ -446,6 +447,10 @@ def _validate(recipe: Recipe, existing: int = 0) -> None:
     bodies = existing  # сколько операций уже добавили материал (основание, приклеивание, вращение)
     for index, op in enumerate(ops, 1):
         bodies += _validate_op(op, index, declared, features, bodies)
+    if any(op.get("op") == "unfold" for op in ops[:-1]):
+        raise RecipeError("unfold: развёртка это последняя операция рецепта")
+    if ops[-1].get("op") == "unfold" and not any(op.get("op") == "sheet" for op in ops):
+        raise RecipeError("unfold: развёртка только для листовой детали (нужна операция sheet)")
 
     if "props" in recipe:
         _validate_props(recipe["props"])

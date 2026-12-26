@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import copy
 import math
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -1141,6 +1142,7 @@ class FakePart7:
         self.Shells = FakeAdd("shell", self, record=self.created, tree=True)
         self.SheetMetalBodies = FakeAdd("sheet", self, record=self.created, tree=True)
         self.SheetMetalBends = FakeAdd("sheetbend", self, record=self.created, tree=True)
+        self.SheetMetalBendUnfoldParameters = SimpleNamespace(UnfoldPlane=None, FixedFaces=None, Unfold=False)
         self.Lofts = FakeAdd("loft", self, record=self.created, tree=True)
 
     # --- имена и дерево построения ------------------------------------------------------------------
@@ -1186,6 +1188,8 @@ class FakePart7:
             return self.SheetMetalBodies
         if (iface, member) == ("ISheetMetalContainer", "SheetMetalBends"):
             return self.SheetMetalBends
+        if (iface, member) == ("ISheetMetalContainer", "SheetMetalBendUnfoldParameters"):
+            return self.SheetMetalBendUnfoldParameters
         if (iface, member) == ("IAuxiliaryGeomContainer", "Planes3D"):
             return self.Planes3D
         if (iface, member) == ("IAuxiliaryGeomContainer", "Spirals3D"):
@@ -1473,7 +1477,27 @@ class FakePart7:
         """Габарит (x1, y1, z1, x2, y2, z2) по упрощённой модели; `fake_bbox_mm` переопределяет."""
         if self.fake_bbox_mm is not None:
             return tuple(float(v) for v in self.fake_bbox_mm)
+        params = self.__dict__.get("SheetMetalBendUnfoldParameters")
+        if params is not None and params.Unfold and params.FixedFaces:
+            return self._flat_bbox()
         return self._material()[1]
+
+    def _flat_bbox(self) -> tuple[float, ...] | None:
+        """Развёртка: лист плюс отгибы, уложенные в плоскость по нейтральному слою k=0,4 (как у КОМПАСа)."""
+        sheet = next((i for i in self.model_items if i.kind == "sheet"), None)
+        if sheet is None:
+            return self._material()[1]
+        t = float(sheet.Thickness)
+        bends = [i for i in self.model_items if i.kind == "sheetbend"]
+        flat = [i for i in self.model_items if i.kind != "sheetbend"]
+        self.model_items[:], saved = flat, list(self.model_items)
+        try:
+            box = list(self._material()[1])
+        finally:
+            self.model_items[:] = saved
+        for bend in bends:
+            box[3] += float(bend.Length) + math.radians(float(bend.Angle)) * (float(bend.Radius) + 0.4 * t)
+        return tuple(box)
 
     @property
     def Mass(self) -> float:

@@ -502,6 +502,20 @@ class BuildTests(RecipeCase):
         self.assert_error([sk, sheet, dict(bend, angle=200)], "angle")
         self.assert_error([bend], "не из чего")
 
+    def test_unfold(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        bend = {"op": "sheet_bend", "edges": {"kind": "line", "at": {"x": 40}, "max": "z"}, "angle": 90, "length": 20,
+                "radius": 3}
+        result, _ = self.build_ok([sk, sheet, bend, {"op": "unfold"}],
+                                  80 * 60 * 2 + 60 * (2 * 20 + PI / 2 * (25 - 9) / 2))
+        self.assertEqual(result.flat_mm, (105.969, 60.0))       # 100 + (3 + 0,4*2)*pi/2
+        params = result.part.top.SheetMetalBendUnfoldParameters
+        self.assertFalse(params.Unfold)                         # деталь остаётся согнутой
+        self.assertTrue(params.FixedFaces)
+        self.assert_error([sk, sheet, {"op": "unfold"}, bend], "последняя")
+        self.assert_error(plate() + [{"op": "unfold"}], "листовой")
+
 
 if __name__ == "__main__":
     unittest.main()

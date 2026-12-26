@@ -161,6 +161,45 @@ class FeatureOps:
             _fail("КОМПАС не построил отгиб (ребро не принадлежит листовому телу?)")
         return bend
 
+    def sheet_unfold(self) -> tuple[float, float]:
+        """Записать в модель параметры развёртки (неподвижная грань) и вернуть размер развёртки (длина, ширина), мм.
+
+        Деталь остаётся согнутой (`Unfold=False`): параметры сохраняются в модели. Живой v25 (23.12.2026):
+        без неподвижной грани `Unfold=True` габарит не меняет. Грань подбирается перебором плоских граней:
+        у настоящей развёртки наименьший размер габарита равен толщине листа; из таких берётся самая длинная.
+        """
+        from . import inspect3d      # позже: inspect3d сам импортирует model3d, а тот этот модуль
+        thickness = getattr(self, "sheet_thickness", None)
+        if thickness is None:
+            _fail("развёртка: нет листового тела (сначала операция sheet)")
+        with com_errors("параметры развёртки"):
+            params = com_iface.get(self.top, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
+            faces = [face for face in self.faces() if face.IsPlanar]
+        best = None
+        for face in faces:
+            try:
+                params.UnfoldPlane = face
+                params.FixedFaces = [face]
+                params.Unfold = True
+                bounds = inspect3d.read_bounds(self.top)
+            except Exception:      # noqa: BLE001 - эта грань не годится
+                continue
+            finally:
+                try:
+                    params.Unfold = False
+                except Exception:  # noqa: BLE001
+                    pass
+            sizes = sorted(float(bounds[i + 3]) - float(bounds[i]) for i in range(3))
+            if abs(sizes[0] - thickness) < 1e-3 and (best is None or (sizes[2], sizes[1]) > best[0]):
+                best = ((sizes[2], sizes[1]), face)
+        if best is None:
+            _fail("КОМПАС не развернул деталь ни от одной плоской грани")
+        with com_errors("параметры развёртки"):
+            params.UnfoldPlane = best[1]
+            params.FixedFaces = [best[1]]
+        self.flat_size = (round(best[0][0], 3), round(best[0][1], 3))
+        return self.flat_size
+
     # --- оболочка ---------------------------------------------------------------------------------------
     def shell(self, thickness: float, open_faces: Sequence):
         """Оболочка толщиной `thickness` внутрь тела; `open_faces` удаляются (открытая сторона).

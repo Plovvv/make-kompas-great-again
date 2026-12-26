@@ -12,7 +12,7 @@ from typing import Any, Mapping
 from . import recipe as R
 from .expr import RecipeError
 
-KINDS = ("sheet_bend", "sheet", "rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft")
+KINDS = ("sheet_bend", "sheet", "rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft", "unfold")
 MAX_INSTANCES = 200
 MAX_LOFT_SECTIONS = 20
 _AXIS_PAIR = ("max", "min")
@@ -97,6 +97,8 @@ def validate_op(op: Mapping[str, Any], where: str, declared: set[str], features:
     """Проверить операцию из `KINDS`; вернуть, на сколько выросло число тел."""
     kind = op["op"]
     rules = _rules()
+    if kind == "unfold":
+        return 0
     if kind == "sheet_bend":
         R._require_body(bodies, where, "сделать отгиб")
         R._validate_selector(R._require_field(op, "edges", where), f"{where}: edges")
@@ -228,6 +230,8 @@ def evaluate_op(op: Mapping[str, Any], where: str, params: Mapping[str, float], 
         if "counterbore" in out and "depth" in out and out["counterbore"]["depth"] >= out["depth"]:
             raise RecipeError(f"{where}: counterbore.depth должен быть меньше глубины отверстия")
         out["thread"] = bool(op.get("thread", False))
+        return
+    if kind == "unfold":
         return
     if kind == "sheet_bend":
         numbers = R._numbers(op, where, rules["sheet_bend"], params, required=("angle", "length"))
