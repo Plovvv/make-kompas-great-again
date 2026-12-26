@@ -502,6 +502,25 @@ class BuildTests(RecipeCase):
         self.assert_error([sk, sheet, dict(bend, angle=200)], "angle")
         self.assert_error([bend], "не из чего")
 
+    def test_sheet_line_bend(self):
+        sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        bend = {"op": "sheet_line_bend", "line": [[10, -30], [10, 30]], "fixed": [20, 0], "angle": 90, "radius": 3}
+        volume = 9600 + PI / 2 * 60 * (8 - 3.8 * 2)
+        result, _ = self.build_ok([sk, sheet, bend, {"op": "unfold"}], volume)
+        self.assertEqual(result.flat_mm, (80.0, 60.0))
+        made, = result.part.top.SheetMetalLineBends.items
+        self.assertEqual((made.BendLeftSideFixed, made.Direction, made.Radius), (True, False, 3.0))
+        result, _ = self.build_ok([sk, sheet, dict(bend, fixed=[0, 0], direction="down")], volume)
+        made, = result.part.top.SheetMetalLineBends.items
+        self.assertEqual((made.BendLeftSideFixed, made.Direction), (False, True))
+        self.assert_error([sk, sheet, dict(bend, fixed=[10, 0])], "на самой линии", at_evaluate=True)
+        self.assert_error([sk, sheet, dict(bend, angle=180)], "angle")
+        self.assert_error([sk, sheet, dict(bend, line=[[10, 0], [10, 0]])], "совпадают", at_evaluate=True)
+        self.assert_error([sk, sheet, {k: v for k, v in bend.items() if k != "fixed"}], "fixed")
+        with self.assertRaisesRegex(RecipeError, "XOY"):
+            build(recipe(dict(sk, plane="XOZ"), sheet, bend), make_fake_kompas())
+
     def test_unfold(self):
         sk = {"op": "sketch", "id": "s", "plane": "XOY", "shapes": [{"rect": {"x": -40, "y": -30, "w": 80, "h": 60}}]}
         sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}

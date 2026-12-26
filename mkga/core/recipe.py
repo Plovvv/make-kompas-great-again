@@ -90,6 +90,7 @@ _OP_ORDER = {
     "mirror": ("op", "ops", "plane"),
     "shell": ("op", "thickness", "open"),
     "unfold": ("op",),
+    "sheet_line_bend": ("op", "id", "line", "fixed", "angle", "radius", "direction"),
     "sweep": ("op", "id", "sketch", "path", "cut"),
     "loft": ("op", "id", "sketches", "cut"),
 }

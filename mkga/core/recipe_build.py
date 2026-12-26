@@ -282,6 +282,15 @@ def _op_sheet_bend(part: Part, op: Mapping, _sketches, _features) -> Any:
     return part.sheet_flange(found[0], op["angle"], op["length"], radius, up=op["direction"] == "up")
 
 
+def _op_sheet_line_bend(part: Part, op: Mapping, _sketches, _features) -> Any:
+    """Сгиб листа по линии; радиус по умолчанию равен толщине листа."""
+    radius = op["radius"] if op["radius"] is not None else getattr(part, "sheet_thickness", None)
+    if radius is None:
+        raise RecipeError("сгиб по линии: нет листового тела (сначала операция sheet)")
+    start, end = op["line"]
+    return part.sheet_line_bend(start, end, op["fixed"], op["angle"], radius, up=op["direction"] == "up")
+
+
 def _op_unfold(part: Part, _op: Mapping, _sketches, _features) -> Any:
     """Параметры развёртки в модели; размер развёртки остаётся в `part.flat_size`."""
     return part.sheet_unfold()
@@ -366,6 +375,7 @@ _FEATURE_OPERATIONS = {
     "sheet": _op_sheet,
     "sheet_bend": _op_sheet_bend,
     "unfold": _op_unfold,
+    "sheet_line_bend": _op_sheet_line_bend,
     "rib": _op_rib,
     "hole": _op_hole,
     "pattern_circular": _op_pattern_circular,

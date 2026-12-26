@@ -62,6 +62,7 @@ _NAME_PREFIXES = {
     "arc": "Дуга",
     "sheet": "Листовое тело",
     "sheetbend": "Отгиб",
+    "sheetlinebend": "Сгиб по линии",
     "fillet": "Скругление",
     "chamfer": "Фаска",
     "polyline": "Ломаная",
@@ -587,6 +588,12 @@ class FakeSketch(FakeShape):
         """Окружности контура: (xc, yc, радиус)."""
         return [(float(s.Xc), float(s.Yc), float(s.Radius)) for s in self.shapes
                 if s.kind == "circle" and hasattr(s, "Radius")]
+
+    def _iface_(self, iface: str, kind: str, member: str, args: tuple):
+        """Рёбра эскиза (`IFeature7.ModelObjects(o3d_edge)`): его отрезки."""
+        if (iface, member) == ("IFeature7", "ModelObjects"):
+            return tuple(self.view.LineSegments.items)
+        raise NotImplementedError(f"фейк: у эскиза нет {iface}.{member}")
 
     def segments(self) -> list[tuple[float, float, float, float]]:
         """Отрезки контура: (x1, y1, x2, y2)."""
@@ -1142,6 +1149,7 @@ class FakePart7:
         self.Shells = FakeAdd("shell", self, record=self.created, tree=True)
         self.SheetMetalBodies = FakeAdd("sheet", self, record=self.created, tree=True)
         self.SheetMetalBends = FakeAdd("sheetbend", self, record=self.created, tree=True)
+        self.SheetMetalLineBends = FakeAdd("sheetlinebend", self, record=self.created, tree=True)
         self.SheetMetalBendUnfoldParameters = SimpleNamespace(UnfoldPlane=None, FixedFaces=None, Unfold=False)
         self.Lofts = FakeAdd("loft", self, record=self.created, tree=True)
 
@@ -1188,6 +1196,8 @@ class FakePart7:
             return self.SheetMetalBodies
         if (iface, member) == ("ISheetMetalContainer", "SheetMetalBends"):
             return self.SheetMetalBends
+        if (iface, member) == ("ISheetMetalContainer", "SheetMetalLineBends"):
+            return self.SheetMetalLineBends
         if (iface, member) == ("ISheetMetalContainer", "SheetMetalBendUnfoldParameters"):
             return self.SheetMetalBendUnfoldParameters
         if (iface, member) == ("IAuxiliaryGeomContainer", "Planes3D"):
@@ -1341,6 +1351,14 @@ class FakePart7:
                 else:
                     lo[2] = min(lo[2], bbox[2] - reach)
                 bbox = (*lo, *hi)
+            elif item.kind == "sheetlinebend":      # сгиб по линии: развёртка та же, объём по нейтральному слою k=0,4
+                sheet = next((i for i in self.model_items if i.kind == "sheet"), None)
+                line = getattr(item, "Line", None)
+                if sheet is None or line is None:
+                    continue
+                t, r = float(sheet.Thickness), float(item.Radius)
+                length = math.hypot(line.X2 - line.X1, line.Y2 - line.Y1)
+                volume += math.radians(float(item.Angle)) * length * (((r + t) ** 2 - r ** 2) / 2 - (r + 0.4 * t) * t)
             elif item.kind == "rotated":
                 profile = item.Profile
                 if not isinstance(profile, FakeSketch) or profile.bbox_2d() is None:

@@ -82,6 +82,24 @@ class LiveFeatureTests(unittest.TestCase):
             with self.subTest(angle=angle, direction=up):
                 self.check([self.SHEET, sheet, bend], 80 * 60 * 2 + 60 * (40 + math.radians(angle) * 8))
 
+    def test_sheet_line_bend(self):
+        """Обе стороны, оба направления и угол 45: объём по k=0,4, неподвижная сторона на месте, развёртка 80×60."""
+        sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
+        for angle, up, fixed, line in ((90, "up", [30, 0], [[10, -30], [10, 30]]),
+                                       (90, "down", [0, 0], [[10, -30], [10, 30]]),
+                                       (90, "up", [0, 0], [[10, 30], [10, -30]]),
+                                       (45, "down", [30, 0], [[10, 30], [10, -30]])):
+            bend = {"op": "sheet_line_bend", "line": line, "fixed": fixed, "angle": angle, "radius": 3,
+                    "direction": up}
+            volume = 9600 + math.radians(angle) * 60 * (8 - 3.8 * 2)
+            with self.subTest(angle=angle, direction=up, fixed=fixed, line=line):
+                with build({"schema": 1, "ops": [self.SHEET, sheet, bend, {"op": "unfold"}],
+                            "expect": {"volume_mm3": volume, "volume_tol": 1e-6}}, self.kompas) as result:
+                    box = result.bbox_mm
+                    self.assertAlmostEqual(box[3] if fixed[0] > 10 else box[0], 40 if fixed[0] > 10 else -40, 2)
+                    self.assertGreater(box[5] if up == "up" else -box[2], 10)
+                    self.assertEqual(result.flat_mm, (80.0, 60.0))
+
     def test_sheet_unfold_stays_in_saved_part(self):
         sheet = {"op": "sheet", "sketch": "s", "thickness": 2, "radius": 3}
         bend = {"op": "sheet_bend", "edges": {"kind": "line", "at": {"x": 40}, "max": "z"}, "angle": 90,
@@ -95,9 +113,11 @@ class LiveFeatureTests(unittest.TestCase):
                 session = BackupStore(Path(tmp) / "backups").begin("test", "развёртка")
                 path = Path(tmp) / "unfold.m3d"
                 result.part.save_as(session, path)
-                result.part.doc.RebuildDocument()      # иначе КОМПАС спросит «Сохранить?» при закрытии
-                result.part.save_as(session, path)
                 session.commit()
+                result.part.doc.RebuildDocument()      # иначе КОМПАС спросит «Сохранить?» при закрытии
+                again = BackupStore(Path(tmp) / "backups").begin("test", "развёртка, повторно")
+                result.part.save_as(again, path)       # одна сессия не пишет один файл дважды
+                again.commit()
                 result.close()
                 with params3d._opened(self.kompas, path, read_only=True) as doc:
                     params = com_iface.get(doc.TopPart, "ISheetMetalContainer", "SheetMetalBendUnfoldParameters")
