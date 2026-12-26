@@ -35,6 +35,7 @@ ARC_STEPS = 96                              # для картинки дуги �
 TURN: dict[str, tuple[float, float, float]] = {
     "latch_bolt": (-90.0, 0.0, 0.0),
     "base_bracket": (-90.0, 0.0, 0.0),
+    "end_cap_grid": (-90.0, 0.0, 0.0),
     "base_cross": (-90.0, 0.0, 0.0),
 }
 
