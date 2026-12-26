@@ -109,7 +109,7 @@ class LiveFeatureTests(unittest.TestCase):
             self.assertAlmostEqual(result.flat_mm[1], 60, 2)
             self.assertAlmostEqual(result.bbox_mm[3] - result.bbox_mm[0], 85, 2)     # осталась согнутой
             # параметры записаны в модель и переживают сохранение: сохранить во временную папку и открыть заново
-            with tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 session = BackupStore(Path(tmp) / "backups").begin("test", "развёртка")
                 path = Path(tmp) / "unfold.m3d"
                 result.part.save_as(session, path)

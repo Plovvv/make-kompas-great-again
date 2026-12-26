@@ -1150,7 +1150,8 @@ class FakePart7:
         self.SheetMetalBodies = FakeAdd("sheet", self, record=self.created, tree=True)
         self.SheetMetalBends = FakeAdd("sheetbend", self, record=self.created, tree=True)
         self.SheetMetalLineBends = FakeAdd("sheetlinebend", self, record=self.created, tree=True)
-        self.SheetMetalBendUnfoldParameters = SimpleNamespace(UnfoldPlane=None, FixedFaces=None, Unfold=False)
+        self.SheetMetalBendUnfoldParameters = SimpleNamespace(UnfoldPlane=None, FixedFaces=None, Unfold=False,
+                                                              _iface_=lambda *args: True)
         self.Lofts = FakeAdd("loft", self, record=self.created, tree=True)
 
     # --- имена и дерево построения ------------------------------------------------------------------

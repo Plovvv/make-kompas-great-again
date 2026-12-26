@@ -243,6 +243,7 @@ class FeatureOps:
         with com_errors("параметры развёртки"):
             params.UnfoldPlane = best[1]
             params.FixedFaces = [best[1]]
+            com_iface.call(params, "ISheetMetalBendUnfoldParameters", "UpdateParam")     # записать в модель
         self.flat_size = (round(best[0][0], 3), round(best[0][1], 3))
         return self.flat_size
 
