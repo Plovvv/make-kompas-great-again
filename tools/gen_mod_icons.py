@@ -22,7 +22,7 @@ from mkga.ui import raster, vector  # noqa: E402
 SIZE = 256
 TILE, EDGE, INK = "#222228", "#4A4A55", "#FFFFFF"
 GLYPHS = {"components": "bolt", "versions": "git-branch", "agent": "sparkles", "bom": "list-checks",
-          "automations": "workflow", "materials": "layers", "visibility": "eye", "export": "upload"}
+          "automations": "workflow", "materials": "layers", "visibility": "eye", "export": "upload", "explorer": "folder-open"}
 
 
 def draw(mod_id: str, size: int = SIZE) -> raster.Image:
