@@ -397,12 +397,45 @@ def flat(base: Path, mode: int) -> int:
     return 0
 
 
+def mod(base: Path) -> int:
+    """Сам мод на живом КОМПАС: `oldversion.run` из base/src в base/copy_mod30 и copy_mod29."""
+    from mkga.core import oldversion
+    from mkga.core.oldversion_com import KompasBackend
+    from mkga.core.safe_io import BackupStore
+
+    kompas = connect()
+    store = BackupStore(base / "backups", trash=lambda p: p.unlink())
+    watcher = Watcher()
+    watcher.start()
+    for version, code in oldversion.VERSIONS.items():
+        def one(version=version, code=code):
+            plan = oldversion.collect(base / "src" / "top.a3d")
+            print("    состав:", [p.name for p in plan.files])
+            out = base / f"copy_mod{code}"
+            if out.exists():
+                shutil.rmtree(out)
+            with store.begin("oldversion", f"проба v{version}") as session:
+                report = oldversion.run(plan, out, version, KompasBackend(kompas), session,
+                                        on_step=lambda n, total, name: print(f"    {n}/{total} {name}"))
+            print("    замечания:", report.warnings or "нет")
+            for path in sorted(out.iterdir()):
+                describe_file(path)
+        step(f"мод, версия v{version} ({code})", one)
+    watcher.stop.set()
+    print("новые окна:", [t for _, t in watcher.seen.values()] or "не было")
+    docs = kompas.app7.Documents
+    print("открыты после:", [str(docs.Item(i).Name) for i in range(int(docs.Count))])
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ensure_utf8_output()
     if argv[:1] == ["check"]:
         return check(Path(argv[1]), argv[2])
     if argv[:1] == ["modes"]:
         return probe_modes(Path(argv[1]) if len(argv) > 1 else None)
+    if argv[:1] == ["mod"]:
+        return mod(Path(argv[1]))
     if argv[:1] == ["flat"]:
         return flat(Path(argv[1]), int(argv[2]))
     enums7 = step("библиотека типов API7", lambda: dump_typelib("API7", API7_TYPELIB)) or {}
