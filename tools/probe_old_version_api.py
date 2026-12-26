@@ -10,11 +10,14 @@
 
 За окнами КОМПАС следит отдельный поток: новое окно записывается в отчёт, а если оно не закрылось за 40 с,
 ему посылается WM_CLOSE (это «Отмена», мышь и клавиатура не используются).
+
+    python tools/probe_old_version_api.py check <папка пробы> api7_m1   # перенесённая копия, свежий КОМПАС
 """
 
 from __future__ import annotations
 
 import ctypes
+import json
 import re
 import shutil
 import sys
@@ -263,8 +266,77 @@ def portability_check(kompas, src: Path, copy: Path, moved: Path, names: list[st
         hidden.rename(src)
 
 
+def check(base: Path, label: str) -> int:
+    """Отдельный запуск на СВЕЖЕМ КОМПАС: перенесённая копия без оригиналов (после пробы его надо перезапустить)."""
+    from mkga.core import inspect3d
+
+    kompas = connect()
+    docs = kompas.app7.Documents
+    print("открыты до проверки:", [str(docs.Item(i).Name) for i in range(int(docs.Count))])
+    src, copy = base / "src", base / f"copy_{label}"
+    moved = Path(tempfile.mkdtemp(prefix="mkga-oldver-moved-")).resolve() / "set"
+    shutil.copytree(copy, moved)
+    hidden = [(d, d.with_name(d.name + "_hidden")) for d in (src, copy)]
+    watcher = Watcher()
+    watcher.start()
+    try:
+        for d, h in hidden:
+            d.rename(h)
+        for name in ("top.a3d", "sub.a3d", "parts/plate.m3d", "screw.m3d", "plate.cdw"):
+            def one(name=name):
+                path = moved / name
+                describe_file(path)
+                if path.suffix == ".cdw":
+                    doc = open_hidden(kompas, path, read_only=True)
+                    try:
+                        views = com_iface_views(doc)
+                        print("    виды:", views)
+                    finally:
+                        doc.Close(0)
+                    return
+                if path.suffix == ".a3d":
+                    doc = open_hidden(kompas, path, read_only=True)
+                    try:
+                        for line in components(doc):
+                            print(f"    компонент {line}")
+                    finally:
+                        doc.Close(0)
+                print("    сводка:", json.dumps(inspect3d.summarize(kompas, path), ensure_ascii=False,
+                                               default=str)[:1800])
+            step(f"проверка {name}", one)
+    finally:
+        for d, h in hidden:
+            if h.exists():
+                h.rename(d)
+        watcher.stop.set()
+    time.sleep(0.5)
+    print("новые окна:", [t for _, t in watcher.seen.values()] or "не было")
+    print("открыты после проверки:", [str(docs.Item(i).Name) for i in range(int(docs.Count))])
+    print("перенесённая копия:", moved)
+    return 0
+
+
+def com_iface_views(doc) -> list:
+    """Виды чертежа и файл модели, на который ссылается ассоциативный вид."""
+    from mkga.core import com_iface
+
+    manager = com_iface.get(doc, "IKompasDocument2D", "ViewsAndLayersManager")
+    views = manager.Views
+    out = []
+    for i in range(int(views.Count)):
+        view = views.View(i)
+        try:
+            source = com_iface.get(view, "IAssociationView", "SourceFileName")
+        except Exception as e:  # noqa: BLE001 - системный вид не ассоциативный
+            source = f"нет ({type(e).__name__})"
+        out.append(f"{view.Name}: {source}")
+    return out
+
+
 def main(argv: list[str]) -> int:
     ensure_utf8_output()
+    if argv[:1] == ["check"]:
+        return check(Path(argv[1]), argv[2])
     enums7 = step("библиотека типов API7", lambda: dump_typelib("API7", API7_TYPELIB)) or {}
     step("библиотека типов API5", lambda: dump_typelib("API5", API5_TYPELIB))
     if "api" in argv:
