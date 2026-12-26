@@ -34,6 +34,7 @@ _ENUM_NAMES = {"step": "format_STEP", "stl": "format_STL"}
 PDF_LIBRARY = "Pdf2d.dll"
 _SYSTEM_PATH_BIN = 5          # ksSystemPath(5): папка с библиотеками КОМПАС (по примерам на форуме, не проверено)
 _STANDARD_VIEWS = (1, 3, 5)   # спереди, сверху, слева
+_HIDE_ANSWER_NO = 2           # IApplication.HideMessage (ksHideMessageEnum): не показывать вопрос, ответить «Нет»
 
 
 def format_code(fmt: str) -> int:
@@ -157,8 +158,29 @@ class KompasExporter:
             # и зависает на AddStandartViews. Закрывается копия без сохранения.
             with params3d._opened(self.kompas, copy, read_only=False) as doc:
                 thin = self._unfold_copy(doc)
-                self._flat_drawing(copy, thin, drawing)
+                with self._quiet():
+                    self._flat_drawing(copy, thin, drawing)
             self._save_dxf(drawing, target)
+
+    @contextlib.contextmanager
+    def _quiet(self):
+        """Пока строится чертёж по временной копии, КОМПАС сам отвечает «Нет» на вопросы.
+
+        Живой v25 (26.12.2026): внутри `AddStandartViews` появлялся вопрос «Обновлены массо-центровочные
+        характеристики. Сохранить изменения в документе …\\sheet.m3d?» и держал вызов без конца. Прежняя настройка
+        возвращается сразу после чертежа; в остальное время сообщения КОМПАС не подавляются.
+        """
+        app = self.kompas.app7
+        previous = None
+        with contextlib.suppress(Exception):
+            previous = int(app.HideMessage)
+            app.HideMessage = _HIDE_ANSWER_NO
+        try:
+            yield
+        finally:
+            if previous is not None:
+                with contextlib.suppress(Exception):
+                    app.HideMessage = previous
 
     def _unfold_copy(self, doc) -> int:
         """Развернуть открытую КОПИЮ детали и сохранить её; вернуть ось толщины листа (0 X, 1 Y, 2 Z)."""
@@ -174,12 +196,12 @@ class KompasExporter:
             params.Unfold = True
             doc.RebuildDocument()
             box = read_bounds(top)
-            # Дважды: после пересчёта v25 может считать копию изменённой.
+            # Дважды: после пересчёта v25 может считать копию изменённой. Последним идёт сохранение, а не пересчёт.
             # Save() в живом v25 возвращает None, а не True: ошибкой считаем только False.
             for _ in range(2):
+                doc.RebuildDocument()
                 if doc.Save() is False:
                     raise ExportError("КОМПАС не сохранил копию с развёрткой")
-                doc.RebuildDocument()
         sizes = [box[i + 3] - box[i] for i in range(3)]
         return sizes.index(min(sizes))
 
