@@ -1,0 +1,72 @@
+{
+  "id": "sz-sukhar-slot-40",
+  "category": "profiles",
+  "subcategory": "slot-hw",
+  "number": "(паз 8, серия 40)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Сухарь длинный 20 мм, паз 8",
+  "aliases": [],
+  "kind_name": "Сухарь пазовый",
+  "full_name": "Сухарь пазовый для профиля серии 40",
+  "section": "other",
+  "shape": "slot_block",
+  "material": {
+    "name": "Сталь (оцинкованная)",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): C391 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m4_paz_8_seriya_40_c391/, C392 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m5_paz_8_seriya_40_c392/, C393 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m6_paz_8_seriya_40_c393/, C394 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m8_paz_8_seriya_40_c394/",
+  "verified": false,
+  "notes": "Форма slot_block: шейка, полки и скос снизу; продольная канавка на верхней грани (R1,6 у C391, R1,9 у C392, R2 у C394; у C393 канавки нет) и скругления R1/R0,5 не моделируются, резьба показывается условным изображением. У C391 и C392 размеры по STEP 13,2×9,2 и 13,1×9,1 мм, на чертеже округлено 13×9. Фаски отверстия: C391 1,4×45°, C392 0,4×45°, C393 0,5×45°, C394 0,6×45°. Масса по плотности стали 7,85 г/см3.",
+  "sizes": {
+    "M4 паз 8": {
+      "d": 4,
+      "P": 0.7,
+      "B": 13.2,
+      "b": 7.9,
+      "H": 9.2,
+      "h": 6.4,
+      "hc": 3.4,
+      "bb": 6.4,
+      "L": 20,
+      "c": 1.4
+    },
+    "M5 паз 8": {
+      "d": 5,
+      "P": 0.8,
+      "B": 13.1,
+      "b": 7.6,
+      "H": 9.1,
+      "h": 6.4,
+      "hc": 3.4,
+      "bb": 6.3,
+      "L": 20,
+      "c": 0.4
+    },
+    "M6 паз 8": {
+      "d": 6,
+      "P": 1.0,
+      "B": 13.0,
+      "b": 8.0,
+      "H": 9.0,
+      "h": 6.0,
+      "hc": 3.0,
+      "bb": 7.0,
+      "L": 20,
+      "c": 0.5
+    },
+    "M8 паз 8": {
+      "d": 8,
+      "P": 1.25,
+      "B": 13.1,
+      "b": 8.0,
+      "H": 9.0,
+      "h": 6.5,
+      "hc": 2.55,
+      "bb": 8.0,
+      "L": 20,
+      "c": 0.6
+    }
+  }
+}
