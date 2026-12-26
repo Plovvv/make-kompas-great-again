@@ -242,11 +242,13 @@ def convert_api5(kompas, path: Path, target: Path, mode: int):
 
 
 def portability_check(kompas, src: Path, copy: Path, moved: Path, names: list[str]) -> None:
-    """Открывает ли копия СВОИ файлы: оригиналы на время спрятаны, копия перенесена."""
+    """Открывает ли копия СВОИ файлы: оригиналы на время спрятаны, копия скопирована в другое место.
+
+    Путь, напечатанный у компонента, должен вести в `moved`."""
     hidden = src.with_name(src.name + "_hidden")
     src.rename(hidden)
     try:
-        copy.rename(moved)
+        shutil.copytree(copy, moved)       # саму copy КОМПАС может держать: переименовать нельзя
         for name in names:
             path = moved / name
             describe_file(path)
