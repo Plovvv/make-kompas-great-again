@@ -14,7 +14,6 @@ from tkinter import ttk
 
 from mkga.core import visibility as V
 from mkga.core.kompas import KompasError, KompasVersionError, com_thread
-from mkga.release_stage import label as stage_label
 from mkga.ui import dock
 from mkga.ui.base import WindowBase
 from mkga.ui.theme import Palette
@@ -39,23 +38,16 @@ class VisibilityWindow(WindowBase):
         self.fastener_var = tk.StringVar(value=saved if saved in dict(FASTENER_CHOICES) else V.FASTENERS_SAME)
         self.topmost_var = tk.BooleanVar(value=bool(settings.get("topmost", True)))
         self.register("state", self._show_state)
-        self._build(version or "0.1.0")
+        self._build()
         self._apply_topmost()
 
     # --- построение -------------------------------------------------------------------------------
-    def _build(self, version: str) -> None:
+    def _build(self) -> None:
         t, root = self.theme, self.page
         root.columnconfigure(0, weight=1)
         root.rowconfigure(2, weight=1)
-        header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
-        header.grid(row=0, column=0, sticky="ew")
-        header.columnconfigure(0, weight=1)
-        ttk.Label(header, text=TITLE, style="Heading.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text=f"Версия мода {stage_label(version)}", style="Small.Muted.TLabel").grid(
-            row=1, column=0, sticky="w")
-
         card = t.card(root)
-        card.grid(row=1, column=0, sticky="ew", padx=t.pad)
+        card.grid(row=1, column=0, sticky="ew", padx=t.pad, pady=(t.pad, 0))
         card.columnconfigure(0, weight=1)
         self.doc_var = tk.StringVar(value="Ищу открытую сборку…")
         self.count_var = tk.StringVar(value="")

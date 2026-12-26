@@ -273,6 +273,20 @@ class BrowserWindowTests(unittest.TestCase):
         self.assertFalse([t for t in win.model_window.tabs if t.kind == MOD])
 
     # --- вкладки одного мода ---------------------------------------------------------------
+    def test_plus_shows_the_mod_list_not_the_last_mod_page(self):
+        window = self.app.main_window
+        self.app.show_home()
+        self.settle()
+        home = window.model_window.tabs[0]
+        page = window._home_pages[home.id]
+        page.show_mod("alpha")
+        self.assertEqual(page.selected, "alpha")
+        window.open_mod("alpha")
+        self.settle()
+        window.strip.on_new()
+        self.settle()
+        self.assertIsNone(page.selected)
+
     def test_open_two_tabs_of_the_same_mod(self):
         win = self.app.main_window
         first = win.open_mod("alpha")
