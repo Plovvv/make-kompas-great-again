@@ -22,7 +22,7 @@ from . import table
 from .kompas_read import read_with_kompas
 
 #: Ширина колонок в точках при 96 DPI.
-_WIDTHS = {"file": 200, "kind": 116, "designation": 130, "name": 245, "material": 210, "mass": 84, "format": 74,
+_WIDTHS = {"file": 260, "kind": 116, "designation": 130, "name": 245, "material": 210, "mass": 84, "format": 74,
            "sheets": 60, "version": 70, "modified": 130, "folder": 180, "note": 320}
 _ANCHORS = {"mass": "e", "format": "center", "sheets": "center"}
 
