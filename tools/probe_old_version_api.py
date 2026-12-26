@@ -359,7 +359,7 @@ def probe_modes(base: Path | None) -> int:
     out = Path(tempfile.mkdtemp(prefix="mkga-oldver-modes-")).resolve()
     watcher = Watcher()
     watcher.start()
-    for mode in (-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6):
+    for mode in (-1, 19, 28, 29, 30):     # ksSaveDocumentVersionEnum: Prev, 16, 22, 23, 24
         def one(mode=mode):
             source = out / f"src_{mode}.m3d"
             shutil.copy2(base / "src" / "screw.m3d", source)
@@ -367,7 +367,8 @@ def probe_modes(base: Path | None) -> int:
             convert_api7(kompas, source, target, mode)
             if target.is_file():
                 with zipfile.ZipFile(target) as zf:
-                    text = zf.read("FileInfo").decode("utf-16", errors="ignore")
+                    raw = zf.read("FileInfo")
+                text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "cp1251", errors="ignore")
                 print("   ", [t for t in text.split() if "Version" in t])
             else:
                 print("    файл не записан")
@@ -378,10 +379,10 @@ def probe_modes(base: Path | None) -> int:
     return 0
 
 
-def flat(base: Path) -> int:
-    """Все файлы комплекта в ОДНОЙ папке, пересохранённые на месте (потом: check <папка> flat)."""
+def flat(base: Path, mode: int) -> int:
+    """Все файлы комплекта в ОДНОЙ папке, пересохранённые на месте (потом: check <папка> flat<версия>)."""
     kompas = connect()
-    target = base / "copy_flat"
+    target = base / f"copy_flat{mode}"
     target.mkdir()
     names = ["parts/plate.m3d", "screw.m3d", "sub.a3d", "top.a3d", "plate.cdw"]
     for name in names:
@@ -390,7 +391,7 @@ def flat(base: Path) -> int:
     watcher.start()
     for name in names:
         path = target / Path(name).name
-        step(f"flat: {path.name}", lambda path=path: convert_api7(kompas, path, path, -1))
+        step(f"flat: {path.name}", lambda path=path: convert_api7(kompas, path, path, mode))
     watcher.stop.set()
     print("новые окна:", [t for _, t in watcher.seen.values()] or "не было")
     return 0
@@ -403,7 +404,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["modes"]:
         return probe_modes(Path(argv[1]) if len(argv) > 1 else None)
     if argv[:1] == ["flat"]:
-        return flat(Path(argv[1]))
+        return flat(Path(argv[1]), int(argv[2]))
     enums7 = step("библиотека типов API7", lambda: dump_typelib("API7", API7_TYPELIB)) or {}
     step("библиотека типов API5", lambda: dump_typelib("API5", API5_TYPELIB))
     if "api" in argv:
