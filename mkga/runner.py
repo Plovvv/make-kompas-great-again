@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import os
 import inspect
 import sys
 import threading
@@ -224,6 +225,19 @@ class ModTabError(Exception):
 # но получают разные ModContext. Ключ: абсолютный путь к entry-файлу.
 _TAB_MODULES: dict[str, ModuleType] = {}
 _TAB_MODULES_LOCK = threading.RLock()
+
+
+def forget_mod(mod_dir: str | Path) -> None:
+    """Забыть загруженный код мода (после обновления или удаления), чтобы вкладка взяла новые файлы без перезапуска."""
+    roots = tuple({os.path.normcase(str(p)) + os.sep for p in (Path(mod_dir).absolute(), Path(mod_dir).resolve())})
+    with _TAB_MODULES_LOCK:
+        for key in [k for k in _TAB_MODULES if os.path.normcase(k).startswith(roots)]:
+            del _TAB_MODULES[key]
+        for name, module in list(sys.modules.items()):
+            file = getattr(module, "__file__", None)
+            if isinstance(file, str) and os.path.normcase(os.path.abspath(file)).startswith(roots):
+                del sys.modules[name]
+    importlib.invalidate_caches()
 
 
 def _log_exception(log: Callable[[str], None]) -> None:

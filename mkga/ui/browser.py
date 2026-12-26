@@ -18,6 +18,7 @@ import queue
 import time
 import traceback
 import webbrowser
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
@@ -29,7 +30,7 @@ from tkinter import messagebox, ttk
 from .. import home_model
 from ..appdata import visible_path
 from ..bundled import BundledMod, bundled_by_id, load_bundled, merge_entries
-from ..hub_model import UPDATE, build_rows, parse_version, plan_text
+from ..hub_model import UPDATE, build_rows, parse_version, plan_text, source_note
 from ..core.safe_io import BackupStore
 from ..core.settings import Settings
 from ..hub_log import LogFile, default_log_dir
@@ -532,9 +533,9 @@ class BrowserApp:
                 if tab is not None:
                     break
             who = f"{display_title(tab)} ({owner})" if tab is not None else owner
-            self.log(f"Сторож: интерфейс не отвечает, COM-поток занят вкладкой {who}.{where}", tag="error")
+            self.log(f"Сторож: интерфейс не отвечает, COM-поток занят вкладкой {who}.{where}", tag="muted")
         else:
-            self.log(f"Сторож: интерфейс не отвечает, COM-поток свободен.{where}", tag="error")
+            self.log(f"Сторож: интерфейс не отвечает, COM-поток свободен.{where}", tag="muted")
 
     def log(self, text: str, tag: str = "") -> None:
         window = self.main_window or next(iter(self.windows.values()), None)
@@ -596,7 +597,6 @@ class BrowserApp:
 
 
 class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
-    show_result_bar = False
     """Окно хаба-браузера: полоса вкладок, рамки содержимого, домашняя и служебные страницы."""
 
     _quiet_status: str | None = None     # сообщение внизу главной уже показано, строку можно убрать
@@ -639,6 +639,7 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self._tab_log_visible: set[str] = set()
         self._crash_tabs: set[str] = set()
         self._hub_log: list[tuple[str, str]] = []
+        self._journal: deque[str] = deque(maxlen=500)     # для «Подробностей» под итогом действия
         self.tab_close_callbacks: dict[str, list[Callable[[], bool]]] = {}
         self._home_pages: dict[str, HomePage] = {}
         self._card_cache: dict[tuple, tuple] = {}
@@ -737,8 +738,10 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
         self.strip.grid(row=0, column=0, sticky="ew")
         self.content = ttk.Frame(self.page)
         self.content.grid(row=1, column=0, sticky="nsew")
+        self.log_text = None  # type: ignore[assignment]  # журнал хаба живёт на странице «Журнал»
         self.footer = self.build_footer(self.page)
         self.footer.grid(row=2, column=0, sticky="ew")
+        self.result_bar.close.configure(command=self._close_result)
         self._status_var.trace_add("write", lambda *_args: self._on_status())
         self.strip.bind_shortcuts(self.root)
 
@@ -807,9 +810,14 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             self._hub_log.append((text, tag))
             if len(self._hub_log) > 2000:
                 del self._hub_log[:1000]
+            self._journal.append(text)
             self._write_log(text, tag)
+            self._collect_result(text, tag)
             return
         super()._handle(item)
+
+    def journal_text(self) -> str:
+        return "\n".join(self._journal)
 
     def _write_log(self, text: str, tag: str) -> None:
         widget = getattr(self, "log_text", None)
@@ -1008,11 +1016,19 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
             return
         shown = getattr(self, "_shown_tab", None)
         status = self._status_var.get() if self._status_var is not None else "Готово"
-        idle = not self._busy and status in ("Готово", self._quiet_status)
+        shown_result = self.result_bar is not None and self.result_bar.kind
+        idle = not self._busy and not shown_result and status in ("", "Готово", self._quiet_status)
         if shown in self._mounted_mods() or (shown in self._home_pages and idle):
             footer.grid_remove()
         else:
             footer.grid()
+
+    def on_result_shown(self) -> None:
+        self._update_footer()      # итог действия (получилось или почему нет) виден и на главной
+
+    def _close_result(self) -> None:
+        self.result_bar.hide()
+        self._update_footer()
 
     def _on_status(self) -> None:
         """Новое сообщение строки состояния видно на главной несколько секунд; ошибка остаётся."""
@@ -1333,12 +1349,12 @@ class BrowserWindow(HubUpdateMixin, HubPagesMixin, WindowBase):
                 plan = plan_text([c for e in entries for c in self._plan_entry(e)])
             except (InstallError, OSError) as e:
                 plan = f"План составить не удалось: {e}"
-            if not self.ask(f"Обновить моды?\n\n{listing}\n\n{plan}\n\nВаши данные модов (настройки, свои детали, "
+            note = source_note(entries)
+            if not self.ask(f"Обновить моды?\n\n{listing}\n\n{note + chr(10) + chr(10) if note else ''}{plan}\n\nВаши данные модов (настройки, свои детали, "
                             "имена) не затрагиваются. Закройте вкладки и окна этих модов.", question="Обновить?"):
-                ctx.log("Обновление модов отменено: ничего не изменено.", tag="muted")
+                ctx.log("Обновление модов отменено: ничего не изменено.", tag="info")
                 return
-            for entry in entries:
-                self._install_entry(ctx, entry)
+            self._install_entries(ctx, entries)
 
         self.run_in_background(self._friendly(work), "Обновление модов")
 
