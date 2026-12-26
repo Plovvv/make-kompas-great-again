@@ -1,0 +1,58 @@
+{
+  "id": "soberizavod-swivel-foot-hex",
+  "category": "profiles",
+  "subcategory": "feet",
+  "number": "(шарнирная)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Опора шарнирная, шестигранник",
+  "aliases": [],
+  "kind_name": "Опора шарнирная",
+  "full_name": "Опора резьбовая шарнирная с основанием-конусом",
+  "section": "other",
+  "shape": "swivel_hex",
+  "material": {
+    "name": "Пластик и сталь",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), раздел «Опоры регулируемые»: чертежи PDF и модели STEP товаров https://www.soberizavod.ru/catalog/opory_reguliruemye/opora_rezbovaya_sharnirnaya_f25_m10kh30_a952/, https://www.soberizavod.ru/catalog/opory_reguliruemye/opora_rezbovaya_sharnirnaya_f50_m12kh45_a955/",
+  "verified": false,
+  "notes": "Основание пластик, стержень сталь: масса по одной плотности приблизительна. Шарнир, сопряжения и фаски шестигранника не моделируются; дуга купола у A955 приближает кривую модели производителя. A954 не добавлена: снизу она полая с рёбрами.",
+  "sizes": {
+    "Ф25 M10x30 (A952)": {
+      "dome": 0,
+      "F": 24.6,
+      "rc": 0,
+      "mr": 0,
+      "my": 0,
+      "Dt": 0,
+      "Hd": 0,
+      "Rs": 0,
+      "ys": 0,
+      "ysh": 14.75,
+      "hh": 4.5,
+      "s": 10,
+      "d": 10,
+      "P": 1.5,
+      "L": 49.25
+    },
+    "Ф50 M12x45 (A955)": {
+      "dome": 1,
+      "F": 50,
+      "rc": 0.5,
+      "mr": 20.36,
+      "my": 11.01,
+      "Dt": 25,
+      "Hd": 20,
+      "Rs": 11,
+      "ys": 20,
+      "ysh": 25.22,
+      "hh": 9,
+      "s": 17,
+      "d": 12,
+      "P": 1.75,
+      "L": 79.22
+    }
+  }
+}

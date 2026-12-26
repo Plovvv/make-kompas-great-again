@@ -5,8 +5,6 @@
 Живая проверка 22.12.2026: падение КОМПАС на `festo-qsy-union-y` не повторилось (все Y-тройники и полный тест каталога прошли); объём шкивов GT2 расходится на величину до 1,2e-4 из-за расчёта массы в КОМПАС, модель верна.
 Решения: оставить, переименовано, форма исправлена, исправить форму, спорно (решает владелец).
 
-Новые детали 0.21.22, построенные в КОМПАС v25 26.12.2026: [лист 1](catalog_audit/c07-0.21.22-1.jpg), [лист 2](catalog_audit/c07-0.21.22-2.jpg).
-
 **Итог на 23.12.2026 (каталог 0.21.17):** у всех файлов есть решение; «исправить форму» и «убрать» не осталось, ни одна деталь не удалена,
 поэтому миграция избранного и своих имён не нужна. PR №46 и №47 (уголок Р.С.И. 2029, уши KFL) слиты в main. Порядок в дереве: сначала СОБЕРИЗАВОД, потом остальные
 (`catalog.py`, сортировка по `vendor`); в 0.21.15 подкатегория «Уголки» разложена по исполнению (профиль L, крепёжные, литые и кубы, внутренние).
@@ -164,6 +162,7 @@
 | `rsi-inner-flat-angle` | angle_rsi_flat | Уголок плоский, паз 8 · РСИ | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/vnutrennie-uglovye-soediniteli/325.1200A.01.pdf) | 1d85b26 | нет | переименовано |  |
 | `sob-corner-inner` | inner_threaded | Уголок внутр. · СОБЕРИЗАВОД | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/vnutrennie_uglovye_soediniteli/) | #75 | нет | оставить |  |
 | `sz-end-cap` | end_cap | Заглушка торцевая 20-60 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_20_h17/) | a0d4bf7 | нет | оставить |  |
+| `sz-end-cap-wide` | end_cap_grid | Заглушка торцевая широкая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_60_h27/) |  | нет | оставить |  |
 | `sz-slot-cover` | slot_cap | Заглушка в паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_6_mm_chernaya_z15/) | a0d4bf7 | нет | оставить |  |
 | `ldo-gt2-toothed-idler` | pulley_gt2 | Ролик натяжной GT2 · LDO | LDO | [ссылка](https://ooznest.co.uk/wp-content/uploads/2020/02/2GT-Toothed-Idler-20-Tooth-5mm-Bore-6mm-Belt-Drawing.pdf) | 1d85b26 | нет | переименовано |  |
 | `lead-screw` | lead_screw | Винт ходовой Tr | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
@@ -182,6 +181,7 @@
 | `soberizavod-base-cross` | base_cross | Площадка опорная с рёбрами | СОБЕРИЗАВОД | СОБЕРИЗАВОД | f3399b5 | нет | оставить |  |
 | `soberizavod-rubber-foot` | rubber_foot | Резиновая ножка | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
 | `soberizavod-swivel-foot` | swivel_foot | Опора шарнирная резьбовая | СОБЕРИЗАВОД | СОБЕРИЗАВОД | #75 | нет | оставить |  |
+| `soberizavod-swivel-foot-hex` | swivel_hex | Опора шарнирная, шестигранник | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/opory_reguliruemye/opora_rezbovaya_sharnirnaya_f25_m10kh30_a952/) |  | нет | оставить |  |
 | `sz-handle-plastic` | handle_u | Ручка-скоба пластиковая 90-140 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_plastikovaya_90_mm_a813/) | a0d4bf7 | нет | оставить |  |
 | `sz-handle-tube` | handle_tube | Ручка из трубы 200-400 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/ruchki/ruchka_dvernaya_alyuminievaya_200_mm_a344/) | a0d4bf7 | нет | оставить |  |
 | `sz-hinge-alu` | hinge | Петля алюминиевая 20-40 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/petli_zamki_zashchelki_serii_20/petlya_alyuminievaya_20_20_h42/) | a0d4bf7 | нет | оставить |  |
