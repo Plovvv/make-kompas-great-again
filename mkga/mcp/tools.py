@@ -220,6 +220,8 @@ def all_tools(read_only: bool = False) -> list[Tool]:
         tools += list(fasten_tools.TOOLS)
         from . import bulk_tools              # действия над всей сборкой (A32)
         tools += list(bulk_tools.TOOLS)
+        from . import export_tools            # экспорт всей сборки (A32 на ядре M05)
+        tools += list(export_tools.TOOLS)
         from . import drawing_tools           # чертёж по модели (A29)
         tools += list(drawing_tools.TOOLS)
         from . import automation_tools        # автоматизации (A34)

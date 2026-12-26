@@ -185,6 +185,8 @@ Refresh в Manage MCP Servers. Старые сборки IDE читают `%USER
 | `assembly_mass` | те же | Масса под фильтр, итог и по материалам | нет |
 | `assembly_material_preview` | те же и `set_material`, `density_g_cm3` | Что изменится и как изменится масса, считается на копиях деталей | нет |
 | `assembly_material_apply` | те же | После окна подтверждения со списком деталей записывает материал всем деталям под фильтр одной сессией отката; открытые в КОМПАС детали пропускаются (A32, на живом КОМПАС см. `tests/test_live_assembly_bulk.py`) | **да, с подтверждением** |
+| `assembly_export_preview` | `path` (сборка .a3d), `formats` (step, stl, dxf, pdf), `folder`, `name`, `section`, `material`, `template`, `subfolders`, `overwrite`, `all_embodiments` | Какие файлы даст экспорт всей сборки. Ничего не создаёт | нет |
+| `assembly_export` | те же | После окна подтверждения со списком файлов делает STEP и STL деталей, DXF развёрток, PDF готовых чертежей и пишет их одной сессией отката ([EXPORT.md](EXPORT.md)) | **да, с подтверждением** |
 | `drawing_preview` | `path`, `format`, `scale`, `views`, `section`, `requirements`, `dimensions`, `stamp`, `replace` | Чертёж детали по ЕСКД во временной папке: масштаб, виды, разрез, технические требования, число размеров, основная надпись, картинка листа. Файлы не пишет | нет |
 | `drawing_create` | те же | После окна подтверждения пишет `<деталь>.cdw` рядом с деталью одной сессией отката | **да, с подтверждением** |
 | `automation_save` | `name`, `description`, `category`, `code`, `params`, `needs_kompas`, `replace` | Сохраняет скрипт `run(ctx, params)` как автоматизацию после окна подтверждения (код виден, страж проверил); файлы пользователя скрипт меняет только через сессию отката | **да, с подтверждением** |
@@ -249,7 +251,7 @@ Refresh в Manage MCP Servers. Старые сборки IDE читают `%USER
 ## Режим «только чтение»
 
 Запуск сервера с `--read-only` или переменная окружения `MKGA_MCP_READONLY=1` убирают из `tools/list` все
-инструменты с записью (`recipe_create`, `part_create_from_standard`, `assembly_create`, `assembly_part_add`, `assembly_fasten`, `part_params_set`, `model_edit_apply`, `assembly_material_apply`, `drawing_create`, `automation_save`, `automation_run`, `automation_restore`, `automation_merge`, `job_submit`, `job_cancel`, `job_rollback`, `vcs_commit`, `vcs_restore`). Чтение, предпросмотр и проверка рецепта
+инструменты с записью (`recipe_create`, `part_create_from_standard`, `assembly_create`, `assembly_part_add`, `assembly_fasten`, `part_params_set`, `model_edit_apply`, `assembly_material_apply`, `assembly_export`, `drawing_create`, `automation_save`, `automation_run`, `automation_restore`, `automation_merge`, `job_submit`, `job_cancel`, `job_rollback`, `vcs_commit`, `vcs_restore`). Чтение, предпросмотр и проверка рецепта
 остаются доступны.
 Это удобно, если вы не хотите, чтобы ИИ создавал файлы.
 
