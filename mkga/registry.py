@@ -84,11 +84,13 @@ def load_registry(source: str | Path) -> list[RegistryEntry]:
     s = str(source)
     if s.startswith(("http://", "https://")):
         with urllib.request.urlopen(s, timeout=20) as resp:  # noqa: S310 (URL задаёт пользователь/конфиг)
-            text = resp.read().decode("utf-8")
+            raw = resp.read()
     else:
-        text = Path(s).read_text(encoding="utf-8")
+        raw = Path(s).read_bytes()
     try:
-        return parse_registry(json.loads(text))
+        return parse_registry(json.loads(raw.decode("utf-8-sig")))
+    except UnicodeDecodeError as e:
+        raise RegistryError("файл каталога не в кодировке UTF-8") from e
     except json.JSONDecodeError as e:
         raise RegistryError(f"некорректный JSON: {e}") from e
 

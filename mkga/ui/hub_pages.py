@@ -29,7 +29,7 @@ from ..appdata import visible_path
 from ..hub_log import LogFile, default_log_dir
 from ..hub_model import (
     AVAILABLE, INSTALLED, LOCAL, UPDATE, HistoryRow, ModRow, build_rows, check_history_row, filter_rows, fit_middle,
-    history_rows, missing_requirements, plan_text, undo_plan_text,
+    history_rows, missing_requirements, plan_text, source_note, undo_plan_text,
 )
 from ..installer import (
     InstallError, PlannedChange, install_from_registry, install_zip, list_installed, plan_install, plan_install_entry,
@@ -39,7 +39,7 @@ from ..launcher import start_mod
 from ..manifest import ManifestError
 from ..registry import RegistryEntry, RegistryError, load_registry
 from .. import updater
-from ..runner import ModContext
+from ..runner import ModContext, forget_mod
 from . import mod_icon
 from .base import WindowBase
 from .split import Split
@@ -320,7 +320,8 @@ class CatalogPageMixin:
         self.set_status("Загрузка каталога…")
         if self.catalog_error or not self.catalog_loaded:
             self.catalog_error = ""
-            self._render_list()
+            if self._live_widget("tree"):     # в браузере страницу «Каталог» могли ещё не открывать
+                self._render_list()
 
         def work() -> None:
             try:
@@ -337,7 +338,8 @@ class CatalogPageMixin:
             self.set_status(f"Каталог загружен: модов {len(entries)}")
         else:
             self.catalog_error = error
-            self.log(error, tag="error")
+            bundled = " Моды из комплекта программы ставятся и без интернета." if self._bundled else ""
+            self.log(error + bundled, tag="error")
             self.set_status("Каталог недоступен")
         if self._live_widget("tree"):
             self.refresh_rows()
@@ -365,11 +367,14 @@ class CatalogPageMixin:
         def work(ctx: ModContext) -> None:
             # план без побочных эффектов, затем вопрос; ничего не скачивается и не пишется до «Да»
             plan = self._plan_entry(entry)
-            if not self.ask(f"{verb} «{entry.name}» {stage_label(entry.tag)}?\n\n{plan_text(plan)}",
+            note = source_note([entry])
+            closing = self._uninstall_note(entry.id) if row.is_installed else ""
+            if not self.ask(f"{verb} «{entry.name}» {stage_label(entry.tag)}?\n\n"
+                            f"{note + chr(10) + chr(10) if note else ''}{plan_text(plan)}{closing}",
                             question=f"{verb}?"):
-                ctx.log(f"Установка «{entry.name}» отменена: ничего не изменено.", tag="muted")
+                ctx.log(f"Установка «{entry.name}» отменена: ничего не изменено.", tag="info")
                 return
-            self._install_entry(ctx, entry)
+            self._install_entries(ctx, [entry])
 
         self.run_in_background(self._friendly(work), "Установка")
 
@@ -380,15 +385,30 @@ class CatalogPageMixin:
             return plan_install(bundle.path, self.mods_dir, expected_id=entry.id)
         return plan_install_entry(entry, self.mods_dir)
 
+    def _install_entries(self, ctx: ModContext, entries: list[RegistryEntry]) -> None:
+        """Поставить несколько модов; неудача одного называется по имени и не останавливает остальные."""
+        for entry in entries:
+            try:
+                self._install_entry(ctx, entry)
+            except (InstallError, ManifestError, RegistryError, OSError) as e:
+                ctx.log(f"«{entry.name}» не установлен: {e}", tag="error")
+
+    def _release_for_change(self, mod_id: str) -> None:
+        """Перед заменой установленного мода закрыть его вкладку и окна (рабочий поток)."""
+        if (self.mods_dir / mod_id).exists() and not self._release_mod(mod_id):
+            raise InstallError("вкладка мода не закрылась, прежняя версия осталась на месте")
+
     def _install_entry(self, ctx: ModContext, entry: RegistryEntry) -> None:
         """Установить или обновить мод из каталога или из поставки (рабочий поток). Данные мода (`data/<id>`) не затрагиваются."""
         bundle = self._bundled.get(entry.id) if entry.repo == BUNDLED_REPO else None
+        self._release_for_change(entry.id)
         if bundle is not None:
             ctx.log(f"Ставлю «{entry.name}» {entry.tag} из поставки (без сети) и проверяю хеш…", tag="muted")
             manifest = self._zip_installer(bundle.path, self.mods_dir, expected_id=entry.id, expected_sha256=entry.sha256)
         else:
             ctx.log(f"Скачиваю «{entry.name}» {entry.tag} и проверяю хеш…", tag="muted")
             manifest = self._installer(entry, self.mods_dir)
+        forget_mod(self.mods_dir / entry.id)
         ctx.log(f"Установлено: {manifest.name} {manifest.version}", tag="ok")
 
     def _offer_mod_updates(self) -> None:
@@ -412,7 +432,9 @@ class CatalogPageMixin:
             plan = plan_text([c for r in due for c in self._plan_entry(r.entry)])
         except (InstallError, OSError) as e:
             plan = f"План составить не удалось: {e}"
-        if not messagebox.askyesno("Обновление модов", f"Есть новые версии установленных модов:\n\n{listing}\n\n{plan}\n\n"
+        note = source_note([r.entry for r in due])
+        if not messagebox.askyesno("Обновление модов", f"Есть новые версии установленных модов:\n\n{listing}\n\n"
+                                   f"{note + chr(10) + chr(10) if note else ''}{plan}\n\n"
                                    "Обновить сейчас? Ваши данные мода (настройки, свои детали, имена) не затрагиваются; "
                                    "закройте окна этих модов.", parent=self.root):
             self.ctx.settings.set("mods_update_declined", signature)
@@ -420,8 +442,7 @@ class CatalogPageMixin:
         entries = [r.entry for r in due]
 
         def work(ctx: ModContext) -> None:
-            for entry in entries:
-                self._install_entry(ctx, entry)
+            self._install_entries(ctx, entries)
 
         self.run_in_background(self._friendly(work), "Обновление модов")
 
@@ -438,9 +459,12 @@ class CatalogPageMixin:
             plan = plan_install(path, self.mods_dir)
             if not self.ask("Мод выполняет код на вашем компьютере, а этот архив не проверялся каталогом.\n"
                             f"Устанавливайте только то, чему доверяете.\n\n{plan_text(plan)}", question="Установить?"):
-                ctx.log("Установка из файла отменена: ничего не изменено.", tag="muted")
+                ctx.log("Установка из файла отменена: ничего не изменено.", tag="info")
                 return
+            mod_id = plan[0].mod_id
+            self._release_for_change(mod_id)
             manifest = self._zip_installer(path, self.mods_dir)
+            forget_mod(self.mods_dir / mod_id)
             ctx.log(f"Установлено из файла: {manifest.name} {manifest.version}", tag="ok")
 
         self.run_in_background(self._friendly(work), "Установка из файла")
@@ -464,6 +488,7 @@ class CatalogPageMixin:
                 ctx.log(f"Вкладка мода «{row.name}» не закрылась, удаление отменено: ничего не изменено.", tag="error")
                 return
             removed = self._remover(row.id, self.mods_dir)
+            forget_mod(self.mods_dir / row.id)
             ctx.log(f"Удалено: {row.name}" if removed else f"Мод {row.name} не найден", tag="ok" if removed else "muted")
 
         self.run_in_background(self._friendly(work), "Удаление")
