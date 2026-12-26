@@ -19,7 +19,7 @@ tmp = Path(tempfile.mkdtemp(prefix="mkga-shots-")); mods = tmp/"mods"
 for m in ("components", "versions", "agent", "bom"):
     shutil.copytree(ROOT/"mods"/m, mods/m, ignore=shutil.ignore_patterns("tests", "__pycache__"))
 from mkga.bundled import load_bundled, write_bundle
-write_bundle([ROOT/"mods"/m for m in ("components", "versions", "agent", "bom", "automations", "materials", "visibility", "export")],
+write_bundle([ROOT/"mods"/m for m in ("components", "versions", "agent", "bom", "automations", "materials", "visibility", "export", "explorer")],
              tmp/"bundled", changelog=(ROOT/"CHANGELOG.md").read_text(encoding="utf-8"), root=ROOT)
 manifest = mods/"versions"/"mkga-mod.json"                 # на главной виден мод с обновлением
 manifest.write_text(manifest.read_text(encoding="utf-8").replace('"version": "0.4.3"', '"version": "0.4.0"'), encoding="utf-8")
