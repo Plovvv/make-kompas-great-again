@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "name": "Корпус 120x80x40 с четырьмя бобышками",
+  "params": {
+    "W": 120,
+    "H": 80,
+    "T": 40,
+    "s": 2,
+    "Db": 8,
+    "Hb": 10,
+    "dh": 2.5,
+    "xa": 50,
+    "ya": 30
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "body_outline",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["-W/2", "-H/2"],
+              ["W/2", "-H/2"],
+              ["W/2", "H/2"],
+              ["-W/2", "H/2"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "body_outline",
+      "depth": "T"
+    },
+    {
+      "op": "shell",
+      "thickness": "s",
+      "open": {"max": "z"}
+    },
+    {
+      "op": "sketch",
+      "id": "bosses",
+      "plane": "XOY",
+      "shapes": [
+        {"circle": {"x": "-xa", "y": "-ya", "r": "Db/2"}},
+        {"circle": {"x": "xa", "y": "-ya", "r": "Db/2"}},
+        {"circle": {"x": "-xa", "y": "ya", "r": "Db/2"}},
+        {"circle": {"x": "xa", "y": "ya", "r": "Db/2"}}
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "bosses",
+      "depth": "Hb+s"
+    },
+    {
+      "op": "hole",
+      "plane": "XOY",
+      "offset": "Hb+s",
+      "diameter": "dh",
+      "depth": "Hb",
+      "direction": "reverse",
+      "at": [
+        ["-xa", "-ya"],
+        ["xa", "-ya"],
+        ["-xa", "ya"],
+        ["xa", "ya"]
+      ]
+    }
+  ],
+  "props": {
+    "title": "Корпус 120x80x40"
+  },
+  "expect": {
+    "volume_mm3": "W*H*T - (W-2*s)*(H-2*s)*(T-s) + pi*Hb*(Db**2-dh**2)",
+    "volume_tol": 1e-6,
+    "bbox_mm": ["-W/2", "-H/2", 0, "W/2", "H/2", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}
