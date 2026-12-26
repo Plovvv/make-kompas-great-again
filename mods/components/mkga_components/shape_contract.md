@@ -72,5 +72,5 @@ from .drawing import Drawing, Line, Circle, Poly, OUTLINE, THIN, CENTER, HIDDEN,
 `tests.test_components` и весь набор целиком (там тесты окон, они открывают окна на рабочем столе).
 
 Общий вид (изометрия) рисуется не здесь: `python tools/render_iso.py <id>` строит картинку из `build` формы и кладёт в
-`data/iso/`. Форму простого крепежа впишите в `PLAIN` того же файла. Тест `tests/test_general_views.py` напомнит, если
+`data/iso/` (по картинке на каждый типоразмер, который выглядит иначе; соответствие в `sizes.json`). Форму простого крепежа впишите в `PLAIN` того же файла. Тест `tests/test_general_views.py` напомнит, если
 картинки нет или она устарела.
