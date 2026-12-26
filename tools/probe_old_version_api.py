@@ -342,21 +342,24 @@ def com_iface_views(doc) -> list:
     return out
 
 
-def modes(base: Path) -> int:
+def probe_modes(base: Path | None) -> int:
     """Что пишет каждое значение версии: перечисления из библиотек констант и пробы на копии одной детали."""
     from mkga.core import typelib
 
     for title, guid in (("3D", typelib.CONSTANTS3D_TYPELIB), ("2D", typelib.CONSTANTS_TYPELIB)):
         def dump(guid=guid, title=title):
             for name, members in typelib.read_enums(guid).items():
-                if "ver" in name.lower() or any("ver5" in m.lower() or "version" in m.lower() for m in members):
+                if ("ver" in name.lower() or "save" in name.lower() or
+                        any("version" in m.lower() or "ver5" in m.lower() or "5_11" in m for m in members)):
                     print(f"  {title} enum {name}: {members}")
         step(f"перечисления {title}", dump)
+    if base is None:                      # только библиотеки типов, КОМПАС не нужен
+        return 0
     kompas = connect()
     out = Path(tempfile.mkdtemp(prefix="mkga-oldver-modes-")).resolve()
     watcher = Watcher()
     watcher.start()
-    for mode in (-4, -3, -2, -1, 0, 1, 2, 3, 4):
+    for mode in (-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6):
         def one(mode=mode):
             source = out / f"src_{mode}.m3d"
             shutil.copy2(base / "src" / "screw.m3d", source)
@@ -398,7 +401,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["check"]:
         return check(Path(argv[1]), argv[2])
     if argv[:1] == ["modes"]:
-        return modes(Path(argv[1]))
+        return probe_modes(Path(argv[1]) if len(argv) > 1 else None)
     if argv[:1] == ["flat"]:
         return flat(Path(argv[1]))
     enums7 = step("библиотека типов API7", lambda: dump_typelib("API7", API7_TYPELIB)) or {}
