@@ -1,0 +1,60 @@
+{
+  "id": "sz-sukhar-slot-h",
+  "category": "profiles",
+  "subcategory": "slot-hw",
+  "number": "(паз 6, серия H/S)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Сухарь пазовый узкий, паз 6",
+  "aliases": [],
+  "kind_name": "Сухарь пазовый",
+  "full_name": "Сухарь пазовый узкий для паза 6",
+  "section": "other",
+  "shape": "slot_block",
+  "material": {
+    "name": "Сталь (оцинкованная)",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): S34 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m3_paz_6_s34/, H25 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_h25/, H34 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m5_paz_6_h34/",
+  "verified": false,
+  "notes": "Наружные скругления R0,3 не моделируются, резьба показывается условным изображением. Фаска отверстия: у S34 1×45°, у H25 и H34 0,3×45°. Масса по плотности стали 7,85 г/см3.",
+  "sizes": {
+    "M3 паз 6": {
+      "d": 3,
+      "P": 0.5,
+      "B": 9.4,
+      "b": 5.8,
+      "H": 4.5,
+      "h": 3,
+      "hc": 1.5,
+      "bb": 5.8,
+      "L": 10.2,
+      "c": 1.0
+    },
+    "M4 паз 6": {
+      "d": 4,
+      "P": 0.7,
+      "B": 9.4,
+      "b": 5.8,
+      "H": 4.5,
+      "h": 3,
+      "hc": 1.5,
+      "bb": 5.8,
+      "L": 10.2,
+      "c": 0.3
+    },
+    "M5 паз 6": {
+      "d": 5,
+      "P": 0.8,
+      "B": 9.4,
+      "b": 5.8,
+      "H": 4.5,
+      "h": 3,
+      "hc": 1.5,
+      "bb": 5.8,
+      "L": 10.2,
+      "c": 0.3
+    }
+  }
+}
