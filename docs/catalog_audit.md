@@ -5,6 +5,8 @@
 Живая проверка 22.12.2026: падение КОМПАС на `festo-qsy-union-y` не повторилось (все Y-тройники и полный тест каталога прошли); объём шкивов GT2 расходится на величину до 1,2e-4 из-за расчёта массы в КОМПАС, модель верна.
 Решения: оставить, переименовано, форма исправлена, исправить форму, спорно (решает владелец).
 
+Новые детали 0.21.25 (КОМПАС v25, 27.12.2026): [плоские сухари](catalog_audit/c07-0.21.25-1.jpg), [алюминиевые заглушки](catalog_audit/c07-0.21.25-2.jpg).
+
 Новые детали 0.21.23 (КОМПАС v25, 27.12.2026): [заглушки сверху](catalog_audit/c07-0.21.23-1.jpg), [опоры](catalog_audit/c07-0.21.23-2.jpg); заглушки со стороны штырьков (рисунок из операций построения, не КОМПАС): [лист](catalog_audit/c07-0.21.23-3.jpg).
 
 Новые детали 0.21.22, построенные в КОМПАС v25 26.12.2026: [лист 1](catalog_audit/c07-0.21.22-1.jpg), [лист 2](catalog_audit/c07-0.21.22-2.jpg).
@@ -166,7 +168,7 @@
 | `rsi-inner-flat-angle` | angle_rsi_flat | Уголок плоский, паз 8 · РСИ | Р.С.И. | [ссылка](https://www.rsi-llc.ru/catalog/vnutrennie-uglovye-soediniteli/325.1200A.01.pdf) | 1d85b26 | нет | переименовано |  |
 | `sob-corner-inner` | inner_threaded | Уголок внутр. · СОБЕРИЗАВОД | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/vnutrennie_uglovye_soediniteli/) | #75 | нет | оставить |  |
 | `sz-end-cap` | end_cap | Заглушка торцевая 20-60 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_20_h17/) | a0d4bf7 | нет | оставить |  |
-| `sz-end-cap-alu` | cap_plate | Заглушка торцевая алюминиевая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/alyuminievaya_tortsevaya_zaglushka_20kh20_chernaya_b510/) |  | нет | оставить |  |
+| `sz-end-cap-alu` | cap_plate | Заглушка торцевая алюминиевая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/alyuminievaya_tortsevaya_zaglushka_20kh20_chernaya_b510/) | 4a0dd97 | нет | оставить |  |
 | `sz-end-cap-wide` | end_cap_grid | Заглушка торцевая широкая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_60_h27/) | 5bd7d32 | нет | оставить |  |
 | `sz-slot-cover` | slot_cap | Заглушка в паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_6_mm_chernaya_z15/) | a0d4bf7 | нет | оставить |  |
 | `ldo-gt2-toothed-idler` | pulley_gt2 | Ролик натяжной GT2 · LDO | LDO | [ссылка](https://ooznest.co.uk/wp-content/uploads/2020/02/2GT-Toothed-Idler-20-Tooth-5mm-Bore-6mm-Belt-Drawing.pdf) | 1d85b26 | нет | переименовано |  |
@@ -206,7 +208,7 @@
 | `romb-sukhar` | romb_nut | Ромб-сухарь, паз 6 и 10 | СОБЕРИЗАВОД | СОБЕРИЗАВОД | 1d85b26 | нет | переименовано |  |
 | `sz-nut-square-slot` | slot_block | Гайка квадратная, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/gayka_kvadratnaya_m4_paz_6_f27/) | a0d4bf7 | нет | оставить |  |
 | `sz-stanochny-sukhar` | hammer_nut | Станочный сухарь, паз 8-32 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m6_paz_8_kl_pr_10_9_c135/) | f3399b5 | нет | оставить |  |
-| `sz-sukhar-flat` | flat_nut | Сухарь пазовый плоский, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_ploskiy_m3_paz_6_a210/) |  | нет | оставить |  |
+| `sz-sukhar-flat` | flat_nut | Сухарь пазовый плоский, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_ploskiy_m3_paz_6_a210/) | 4a0dd97 | нет | оставить |  |
 | `sz-sukhar-slot` | slot_block | Сухарь пазовый, паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m3_paz_6_a131/) | a0d4bf7 | нет | оставить |  |
 | `sz-sukhar-slot-40` | slot_block | Сухарь длинный 20 мм, паз 8 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m4_paz_8_seriya_40_c391/) | f3399b5 | нет | оставить |  |
 | `sz-sukhar-slot-a` | slot_block | Сухарь пазовый, исполнение 2 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_a263/) | f3399b5 | нет | оставить |  |
