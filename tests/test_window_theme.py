@@ -14,7 +14,7 @@ from unittest import mock
 from tests.test_ui import display_available
 
 ROOT = Path(__file__).resolve().parent.parent
-MODS = ("agent", "automations", "bom", "components", "export", "materials", "versions", "visibility")
+MODS = ("agent", "automations", "bom", "components", "explorer", "export", "materials", "versions", "visibility")
 
 
 @unittest.skipUnless(display_available(), "нет дисплея для tkinter")
