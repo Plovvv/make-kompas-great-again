@@ -37,6 +37,8 @@ sub = doc("sub.a3d", A, "Опора", "СТ.100", parts=[(bracket, 2), (screw, 4
 top = doc("top.a3d", A, "Станок", "СТ.000", parts=[(plate, 1), (screw, 8), (cover, 1), (sub, 2)])
 for name in ("СТ.000 СБ.cdw", "СТ.001 Плита опорная.cdw", "СТ.002 Кожух.cdw"):
     (folder / name).write_bytes(b"x")
+k.app7.saved[next(key for key in k.app7.saved if key.endswith("plate.m3d"))].fake_embodiments = {
+    "names": ["Деталь"] * 3, "current": 0, "markings": ["СТ.001", "СТ.001-01", "СТ.001-02"]}
 ctx = ModContext(mod_dir=ROOT / "mods" / "export", data_dir=tmp / "data", mod_id="export")
 ctx.data_dir.mkdir()
 w = ExportWindow(ctx, palette=DARK if theme == "dark" else LIGHT)
@@ -48,6 +50,7 @@ w.assembly_var.set("D:\\Проекты\\Станок\\top.a3d")
 w._on_listing(export.read_items(k, top))
 w.folder_var.set("D:\\Проекты\\Станок\\Экспорт")
 w.format_vars["dxf"].set(True); w._toggle_format("dxf")
+w.set_execution(next(i for i, item in w._rows.items() if item.path == plate), "all")
 w._queue.put(("kompas", "●  КОМПАС-3D v25.0.5.0 (полная)", "ok", (25, 0, 5, 0)))
 pump()
 def grab(name):
