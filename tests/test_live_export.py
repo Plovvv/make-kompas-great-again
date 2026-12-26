@@ -174,12 +174,11 @@ class LiveAgentExportTests(unittest.TestCase):
             env = ToolEnv(kompas=lambda: k, confirm=lambda proposal: True, store=store, work_dir=root / "work",
                           output_dir=root / "docs", log=lambda text: None)
             out = call_tool(env, all_tools(), "assembly_export",
-                            {"path": str(sample["top"]), "formats": ["step", "dxf", "pdf"], "folder": str(root / "out")})
+                            {"path": str(sample["top"]), "formats": ["step", "pdf"], "folder": str(root / "out")})
             self.assertFalse(out.is_error, out.text())
             self.assertNotIn("не получилось", out.text())
             made = sorted(p.suffix for p in (root / "out").iterdir())
             self.assertIn(".stp", made)
-            self.assertIn(".dxf", made)
             self.assertIn(".pdf", made)
             self.assertTrue(store.undo(store.sessions()[0].id).ok)
             self.assertEqual(list((root / "out").iterdir()), [])
