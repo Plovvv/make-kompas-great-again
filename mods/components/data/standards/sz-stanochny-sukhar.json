@@ -1,0 +1,145 @@
+{
+  "id": "sz-stanochny-sukhar",
+  "category": "profiles",
+  "subcategory": "slot-hw",
+  "number": "(M6-M27, паз 8-32)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Станочный сухарь, паз 8-32",
+  "aliases": [],
+  "kind_name": "Станочный сухарь",
+  "full_name": "Сухарь станочный для Т-паза стола станка",
+  "section": "other",
+  "shape": "hammer_nut",
+  "material": {
+    "name": "Сталь S45C",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): C135 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m6_paz_8_kl_pr_10_9_c135/, C126 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m8_paz_10_c126/, C136 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m8_paz_10_kl_pr_10_9_c136/, C127 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m10_paz_12_c127/, C137 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m10_paz_12_kl_pr_10_9_c137/, C128 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m12_paz_14_c128/, C138 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m12_paz_14_kl_pr_10_9_c138/, C129 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m14_paz_18_c129/, C130 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m16_paz_18_c130/, C140 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m16_paz_18_kl_pr_10_9_c140/, C131 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m18_paz_20_c131/, C141 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m18_paz_20_kl_pr_10_9_c141/, C132 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m20_paz_22_c132/, C142 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m20_paz_22_kl_pr_10_9_c142/, C133 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m24_paz_28_c133/, C143 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m24_paz_27_kl_pr_10_9_c143/, C134 https://www.soberizavod.ru/catalog/stanochnye_sukhari/stanochnyy_sukhar_m27_paz_32_c134/",
+  "verified": false,
+  "notes": "Форма hammer_nut: тело со скосом у дальней грани, шейка и сквозное резьбовое отверстие. У C129-C134, C140-C142 скругления R1 у дальней грани, у C133 и C143 — R1 и R3, они не моделируются; у C126-C128 и C135-C138 фаски 1×45° смоделированы. Отверстия в моделях производителя по радиусу немного отличаются от внутреннего диаметра резьбы, поэтому объём формы отличается от STEP (у C135 на +6,2 %); резьба показывается условным изображением. Пары C126/C136, C127/C137, C128/C138, C130/C140, C131/C141, C132/C142 имеют одинаковую модель и объединены в один типоразмер. C139 не добавлен: чертёж от паза 16, а STEP совпадает с моделью M14 паз 18. Масса по плотности стали 7,85 г/см3.",
+  "sizes": {
+    "M6 паз 8": {
+      "d": 6,
+      "P": 1.0,
+      "l": 13,
+      "w": 16,
+      "h": 10,
+      "hb": 4.5,
+      "bw": 8,
+      "tp": 1,
+      "th": 1
+    },
+    "M8 паз 10": {
+      "d": 8,
+      "P": 1.25,
+      "l": 15.8,
+      "w": 20.6,
+      "h": 12,
+      "hb": 7,
+      "bw": 9.6,
+      "tp": 1,
+      "th": 1
+    },
+    "M10 паз 12": {
+      "d": 10,
+      "P": 1.5,
+      "l": 17.7,
+      "w": 20.6,
+      "h": 14,
+      "hb": 7,
+      "bw": 11.7,
+      "tp": 1,
+      "th": 1
+    },
+    "M12 паз 14": {
+      "d": 12,
+      "P": 1.75,
+      "l": 21.8,
+      "w": 25,
+      "h": 15.6,
+      "hb": 8,
+      "bw": 13.7,
+      "tp": 1,
+      "th": 1
+    },
+    "M14 паз 18": {
+      "d": 14,
+      "P": 2.0,
+      "l": 27.5,
+      "w": 30,
+      "h": 19.7,
+      "hb": 10.2,
+      "bw": 17.7,
+      "tp": 0,
+      "th": 0
+    },
+    "M16 паз 18": {
+      "d": 16,
+      "P": 2.0,
+      "l": 27.5,
+      "w": 30,
+      "h": 19.7,
+      "hb": 10.2,
+      "bw": 17.7,
+      "tp": 0,
+      "th": 0
+    },
+    "M18 паз 20": {
+      "d": 18,
+      "P": 2.5,
+      "l": 31.8,
+      "w": 40,
+      "h": 30,
+      "hb": 17.5,
+      "bw": 19.8,
+      "tp": 0,
+      "th": 0
+    },
+    "M20 паз 22": {
+      "d": 20,
+      "P": 2.5,
+      "l": 35,
+      "w": 40,
+      "h": 28,
+      "hb": 14,
+      "bw": 21.8,
+      "tp": 0,
+      "th": 0
+    },
+    "M24 паз 28": {
+      "d": 24,
+      "P": 3.0,
+      "l": 44.5,
+      "w": 49.9,
+      "h": 35.75,
+      "hb": 20.15,
+      "bw": 26.8,
+      "tp": 0,
+      "th": 0
+    },
+    "M24 паз 27": {
+      "d": 24,
+      "P": 3.0,
+      "l": 45,
+      "w": 49.9,
+      "h": 36,
+      "hb": 20.3,
+      "bw": 26.7,
+      "tp": 0,
+      "th": 0
+    },
+    "M27 паз 32": {
+      "d": 27,
+      "P": 3.0,
+      "l": 53,
+      "w": 60,
+      "h": 44,
+      "hb": 23,
+      "bw": 31.8,
+      "tp": 0,
+      "th": 0
+    }
+  }
+}
