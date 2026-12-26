@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "name": "Кронштейн 60x40x5 со стенкой 45 и двумя рёбрами",
+  "params": {
+    "L": 60,
+    "W": 40,
+    "T": 5,
+    "TW": 5,
+    "HW": 45,
+    "TR": 3,
+    "LR": 30
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "base_s",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": "L",
+            "h": "W"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "base_s",
+      "depth": "T"
+    },
+    {
+      "op": "sketch",
+      "id": "wall_s",
+      "plane": "XOY",
+      "offset": "T",
+      "shapes": [
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": "TW",
+            "h": "W"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "wall_s",
+      "depth": "HW"
+    },
+    {
+      "op": "sketch",
+      "id": "rib1_s",
+      "plane": "XOZ",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["TW", "-T"],
+              ["TW + LR", "-T"],
+              ["TW", "-(T + LR)"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "rib1_s",
+      "depth": "TR"
+    },
+    {
+      "op": "sketch",
+      "id": "rib2_s",
+      "plane": "XOZ",
+      "offset": "W - TR",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["TW", "-T"],
+              ["TW + LR", "-T"],
+              ["TW", "-(T + LR)"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "rib2_s",
+      "depth": "TR"
+    }
+  ],
+  "props": {
+    "title": "Кронштейн"
+  },
+  "expect": {
+    "volume_mm3": "L*W*T + TW*W*HW + LR**2*TR",
+    "volume_tol": 1e-06,
+    "bbox_mm": [0, 0, 0, "L", "W", "T + HW"],
+    "bbox_tol_mm": 0.001
+  }
+}

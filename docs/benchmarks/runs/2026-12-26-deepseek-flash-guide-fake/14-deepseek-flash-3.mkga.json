@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "name": "Корпус 120x80x40 с бобышками",
+  "params": {
+    "W": 120,
+    "H": 80,
+    "T": 40,
+    "s": 2,
+    "Db": 8,
+    "Hb": 10,
+    "db": 2.5,
+    "bx": 50,
+    "by": 30
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "outer_sketch",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "rect": {
+            "x": "-W/2",
+            "y": "-H/2",
+            "w": "W",
+            "h": "H"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "outer_sketch",
+      "depth": "T",
+      "id": "outer_body"
+    },
+    {
+      "op": "shell",
+      "thickness": "s",
+      "open": {
+        "max": "z"
+      }
+    },
+    {
+      "op": "sketch",
+      "id": "bosses_sketch",
+      "plane": "XOY",
+      "offset": "s",
+      "shapes": [
+        {
+          "circle": {
+            "x": "-bx",
+            "y": "-by",
+            "r": "Db/2"
+          }
+        },
+        {
+          "circle": {
+            "x": "-bx",
+            "y": "by",
+            "r": "Db/2"
+          }
+        },
+        {
+          "circle": {
+            "x": "bx",
+            "y": "-by",
+            "r": "Db/2"
+          }
+        },
+        {
+          "circle": {
+            "x": "bx",
+            "y": "by",
+            "r": "Db/2"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "bosses_sketch",
+      "depth": "Hb",
+      "id": "bosses"
+    },
+    {
+      "op": "hole",
+      "plane": "XOY",
+      "offset": "s+Hb",
+      "diameter": "db",
+      "depth": "Hb",
+      "direction": "reverse",
+      "at": [
+        ["-bx", "-by"],
+        ["-bx", "by"],
+        ["bx", "-by"],
+        ["bx", "by"]
+      ]
+    }
+  ],
+  "props": {
+    "title": "Корпус 120x80x40 с бобышками"
+  },
+  "expect": {
+    "volume_mm3": "W*H*T - (W-2*s)*(H-2*s)*(T-s) + 4*pi*((Db/2)**2-(db/2)**2)*Hb",
+    "volume_tol": 1e-6,
+    "bbox_mm": ["-W/2", "-H/2", 0, "W/2", "H/2", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}

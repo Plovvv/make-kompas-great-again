@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "name": "Пластина 80x60x2 с отгибом 90° R3",
+  "params": {
+    "W": 80,
+    "B": 60,
+    "T": 2,
+    "R": 3,
+    "L": 20
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "profile",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "line": {
+            "x1": 0,
+            "y1": 0,
+            "x2": 0,
+            "y2": "T"
+          }
+        },
+        {
+          "line": {
+            "x1": 0,
+            "y1": 0,
+            "x2": "W",
+            "y2": 0
+          }
+        },
+        {
+          "line": {
+            "x1": 0,
+            "y1": "T",
+            "x2": "W",
+            "y2": "T"
+          }
+        },
+        {
+          "arc": {
+            "cx": "W",
+            "cy": "T+R",
+            "r": "R",
+            "start_deg": 270,
+            "end_deg": 360
+          }
+        },
+        {
+          "arc": {
+            "cx": "W",
+            "cy": "T+R",
+            "r": "R+T",
+            "start_deg": 270,
+            "end_deg": 360
+          }
+        },
+        {
+          "line": {
+            "x1": "W+R",
+            "y1": "T+R",
+            "x2": "W+R",
+            "y2": "T+R+L"
+          }
+        },
+        {
+          "line": {
+            "x1": "W+R+T",
+            "y1": "T+R",
+            "x2": "W+R+T",
+            "y2": "T+R+L"
+          }
+        },
+        {
+          "line": {
+            "x1": "W+R",
+            "y1": "T+R+L",
+            "x2": "W+R+T",
+            "y2": "T+R+L"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "profile",
+      "depth": "B"
+    }
+  ],
+  "props": {
+    "title": "Пластина 80x60x2 с отгибом 90° R3"
+  },
+  "expect": {
+    "volume_mm3": "B*(W*T + L*T + pi*((R+T)**2 - R**2)/4)",
+    "volume_tol": 1e-6,
+    "bbox_mm": [
+      0,
+      0,
+      0,
+      "W+R+T",
+      "T+R+L",
+      "B"
+    ],
+    "bbox_tol_mm": 0.001
+  }
+}

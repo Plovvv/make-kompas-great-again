@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "name": "Пластина с отгибом 80x60x2 R3 L20",
+  "params": {
+    "W": 80,
+    "H": 60,
+    "t": 2,
+    "r": 3,
+    "L": 20
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "profile",
+      "plane": "XOZ",
+      "shapes": [
+        {
+          "line": {
+            "x1": 0,
+            "y1": 0,
+            "x2": "W",
+            "y2": 0
+          }
+        },
+        {
+          "arc": {
+            "cx": "W",
+            "cy": "-(r+t)",
+            "r": "r+t",
+            "start_deg": 0,
+            "end_deg": 90
+          }
+        },
+        {
+          "line": {
+            "x1": "W+r+t",
+            "y1": "-(r+t)",
+            "x2": "W+r+t",
+            "y2": "-(r+t+L)"
+          }
+        },
+        {
+          "line": {
+            "x1": "W+r+t",
+            "y1": "-(r+t+L)",
+            "x2": "W+r",
+            "y2": "-(r+t+L)"
+          }
+        },
+        {
+          "line": {
+            "x1": "W+r",
+            "y1": "-(r+t+L)",
+            "x2": "W+r",
+            "y2": "-(r+t)"
+          }
+        },
+        {
+          "arc": {
+            "cx": "W",
+            "cy": "-(r+t)",
+            "r": "r",
+            "start_deg": 0,
+            "end_deg": 90
+          }
+        },
+        {
+          "line": {
+            "x1": "W",
+            "y1": "-t",
+            "x2": 0,
+            "y2": "-t"
+          }
+        },
+        {
+          "line": {
+            "x1": 0,
+            "y1": "-t",
+            "x2": 0,
+            "y2": 0
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "profile",
+      "depth": "H"
+    }
+  ],
+  "props": {
+    "title": "Пластина с отгибом 80x60x2 R3 L20"
+  },
+  "expect": {
+    "volume_mm3": "W*H*t + L*t*H + pi/4*((r+t)**2-r**2)*H",
+    "volume_tol": 0.001,
+    "bbox_mm": [0, 0, 0, "W+r+t", "H", "r+t+L"],
+    "bbox_tol_mm": 0.001
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "name": "Пластина 80x60 с отгибом 90 градусов",
+  "params": {
+    "W": 80,
+    "H": 60,
+    "t": 2,
+    "R": 3,
+    "flange": 20
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "base_sketch",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "rect": {
+            "x": -40,
+            "y": -30,
+            "w": "W",
+            "h": "H"
+          }
+        }
+      ]
+    },
+    {
+      "op": "sheet",
+      "sketch": "base_sketch",
+      "thickness": "t",
+      "radius": "R"
+    },
+    {
+      "op": "sheet_bend",
+      "edges": {
+        "kind": "line",
+        "parallel": "y",
+        "max": "x",
+        "at": {
+          "z": 2
+        }
+      },
+      "angle": 90,
+      "length": "flange",
+      "radius": "R",
+      "direction": "up"
+    }
+  ],
+  "props": {
+    "title": "Пластина 80x60 с отгибом"
+  }
+}

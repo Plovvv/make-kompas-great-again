@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "name": "Кронштейн 60x40x5 с вертикальной стенкой и двумя рёбрами",
+  "params": {
+    "L": 60,
+    "W": 40,
+    "t": 5,
+    "H": 45,
+    "s": 5,
+    "rt": 3,
+    "leg": 30
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "base_sketch",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": "L",
+            "h": "W"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "base_sketch",
+      "depth": "t"
+    },
+    {
+      "op": "sketch",
+      "id": "wall_sketch",
+      "plane": "XOY",
+      "offset": "t",
+      "shapes": [
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": "s",
+            "h": "W"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "wall_sketch",
+      "depth": "H"
+    },
+    {
+      "op": "sketch",
+      "id": "rib_sketch_1",
+      "plane": "XOZ",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["s", "-t"],
+              ["s", "-(t+leg)"],
+              ["s+leg", "-t"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "rib_sketch_1",
+      "depth": "rt"
+    },
+    {
+      "op": "sketch",
+      "id": "rib_sketch_2",
+      "plane": "XOZ",
+      "offset": "W-rt",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["s", "-t"],
+              ["s", "-(t+leg)"],
+              ["s+leg", "-t"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "rib_sketch_2",
+      "depth": "rt"
+    }
+  ],
+  "props": {
+    "title": "Кронштейн"
+  },
+  "expect": {
+    "volume_mm3": "L*W*t + s*W*H + 2*(leg*leg/2*rt)",
+    "volume_tol": 1e-6,
+    "bbox_mm": [0, 0, 0, "L", "W", "t+H"],
+    "bbox_tol_mm": 0.001
+  }
+}
