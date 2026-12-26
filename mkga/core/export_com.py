@@ -1,6 +1,6 @@
 """Сами файлы экспорта (M05): вызовы КОМПАС для STEP, STL, DXF развёртки и PDF чертежа.
 
-НА ЖИВОМ КОМПАС ЕЩЁ НЕ ПРОВЕРЕНО (23.12.2026). Проба: `tools/probe_export_api.py`, живой тест:
+Проверено на живом v25 (24.12.2026, переключение исполнений 26.12.2026). Проба: `tools/probe_export_api.py`, живой тест:
 `tests/test_live_export.py`, что и откуда взято: `docs/EXPORT.md`.
 
 - STEP, STL: API5 `ksDocument3D.SaveAsToAdditionFormat` на скрыто открытой детали (API7 `SaveAs("x.stp")` пишет
@@ -18,12 +18,14 @@ from __future__ import annotations
 import contextlib
 import shutil
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
-from . import api5, com_iface, constants as C, drawing2d, params3d
+from . import api5, com_iface, constants as C, drawing2d, embodiments, params3d
 from .export import ExportError, Item
 from .inspect3d import read_bounds
 from .kompas import KompasError, com_errors
+from .model3d import Part
 
 # Значения поля `format` (ksD3FormatConvType), если библиотеку типов прочитать нельзя. Из примеров на форуме
 # АСКОН (3 = STEP AP203, 6 = STL); на своей установке НЕ проверены, проба печатает настоящие.
@@ -53,6 +55,39 @@ class KompasExporter:
         self._codes: dict[str, int] = {}
 
     def make(self, item: Item, fmt: str, target: Path) -> None:
+        if fmt != "pdf" and item.embodiment is not None and item.embodiment != item.current_embodiment:
+            with tempfile.TemporaryDirectory(prefix="mkga-emb-", ignore_cleanup_errors=True) as tmp:
+                copy = self.embodiment_copy(item.path, item.embodiment, Path(tmp))
+                self._make(replace(item, path=copy, embodiment=None), fmt, target)
+            return
+        self._make(item, fmt, target)
+
+    def embodiment_copy(self, source: Path, index: int, folder: Path) -> Path:
+        """Копия детали в `folder`, в которой текущим сохранено исполнение `index`; оригинал не трогается."""
+        copy = folder / source.name
+        shutil.copy2(source, copy)
+        with params3d._opened(self.kompas, copy, read_only=False) as doc:
+            manager = "IEmbodimentsManager"
+            part = Part.existing(self.kompas, doc)
+            with com_errors("переключение исполнения"):
+                current = int(com_iface.get(doc, manager, "CurrentEmbodimentIndex"))
+                count = int(com_iface.get(doc, manager, "EmbodimentCount"))
+                table = False
+                with contextlib.suppress(KompasError):     # нет таблицы переменных: геометрию меняет сам КОМПАС
+                    table = embodiments.row_follows_embodiments(part, current, count)
+                com_iface.call(doc, manager, "SetCurrentEmbodiment", index)
+                if int(com_iface.get(doc, manager, "CurrentEmbodimentIndex")) != index:
+                    raise ExportError(f"КОМПАС не переключил исполнение {index}")
+                if table:                                   # КОМПАС переменные сам не переключает (детали из рецепта)
+                    embodiments.apply_row(part, index)
+                # Дважды, как в развёртке: после пересчёта v25 может считать копию изменённой.
+                for _ in range(2):
+                    doc.RebuildDocument()
+                    if doc.Save() is False:
+                        raise ExportError("КОМПАС не сохранил копию с исполнением")
+        return copy
+
+    def _make(self, item: Item, fmt: str, target: Path) -> None:
         if fmt in ("step", "stl"):
             self.model(item.path, fmt, target)
         elif fmt == "pdf":

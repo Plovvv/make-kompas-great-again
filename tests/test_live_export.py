@@ -89,5 +89,102 @@ class LiveExportTests(unittest.TestCase):
             doc.Close(0)
 
 
+@unittest.skipUnless(LIVE, "живая проверка: задайте MKGA_LIVE_KOMPAS=1 и запустите КОМПАС")
+class LiveEmbodimentTests(unittest.TestCase):
+    """Выбранное исполнение попадает в STEP; открытие STEP обратно сверяет объём."""
+
+    @classmethod
+    def setUpClass(cls):
+        from mkga.core.kompas import connect
+        from mkga.core.safe_io import BackupStore
+
+        cls.k = connect()
+        cls._tmp = tempfile.TemporaryDirectory(prefix="mkga-live-emb-", ignore_cleanup_errors=True)
+        cls.root = Path(cls._tmp.name).resolve()
+        cls.store = BackupStore(cls.root / "backups", trash=lambda p: p.unlink())
+        cls.count = cls.k.app7.Documents.Count
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def volumes(self, source: Path) -> list[float]:
+        from mkga.core import export
+        from mkga.core.export_com import KompasExporter
+        from mkga.core.model3d import Part
+
+        before = source.read_bytes()
+        item = export.Item(source, "part", quantity=1)
+        export.read_part_info(self.k, item)
+        self.assertEqual(item.embodiments, 2)
+        self.assertTrue(all(item.embodiment_markings), item.embodiment_markings)
+        key = str(source)
+        jobs = export.make_plan([item], {key: ["step"]}, self.root / f"out-{source.stem}",
+                                executions={key: export.ALL_EMBODIMENTS})
+        with self.store.begin("export", "исполнения") as session:
+            report = export.run_jobs(jobs, KompasExporter(self.k), session)
+        self.assertEqual([(j.target.name, why) for j, why in report.failed], [])
+        found = []
+        for job in jobs:
+            doc = self.k.open_document(job.target, visible=False, allow_import=True)
+            try:
+                found.append(Part(self.k, doc, owned=False).volume_mm3)
+            finally:
+                doc.Close(0)
+        self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(self.k.app7.Documents.Count, self.count)
+        return found
+
+    def test_recipe_table(self):
+        import math
+
+        import export_sample
+
+        first, second = self.volumes(export_sample.table_embodiments(self.k, self.store, self.root))
+        self.assertAlmostEqual(first, math.pi * 100 * 20, delta=0.5)
+        self.assertAlmostEqual(second, math.pi * 100 * 35, delta=0.5)
+
+    def test_kompas_embodiment(self):
+        import math
+
+        import export_sample
+
+        first, second = self.volumes(export_sample.native_embodiments(self.k, self.store, self.root))
+        self.assertAlmostEqual(first, 4000.0, delta=0.5)
+        self.assertAlmostEqual(second, 4000.0 + math.pi * 25 * 10, delta=0.5)
+
+
+@unittest.skipUnless(LIVE, "живая проверка: задайте MKGA_LIVE_KOMPAS=1 и запустите КОМПАС")
+class LiveAgentExportTests(unittest.TestCase):
+    """Инструмент агента `assembly_export`: сборка целиком в папку и откат."""
+
+    def test_export_and_undo(self):
+        import export_sample
+
+        from mkga.core.kompas import connect
+        from mkga.core.safe_io import BackupStore
+        from mkga.mcp.tools import ToolEnv, all_tools, call_tool
+
+        k = connect()
+        with tempfile.TemporaryDirectory(prefix="mkga-live-agent-", ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp).resolve()
+            store = BackupStore(root / "backups", trash=lambda p: p.unlink())
+            count = k.app7.Documents.Count
+            sample = export_sample.build(k, store, root / "sample")
+            env = ToolEnv(kompas=lambda: k, confirm=lambda proposal: True, store=store, work_dir=root / "work",
+                          output_dir=root / "docs", log=lambda text: None)
+            out = call_tool(env, all_tools(), "assembly_export",
+                            {"path": str(sample["top"]), "formats": ["step", "dxf", "pdf"], "folder": str(root / "out")})
+            self.assertFalse(out.is_error, out.text())
+            self.assertNotIn("не получилось", out.text())
+            made = sorted(p.suffix for p in (root / "out").iterdir())
+            self.assertIn(".stp", made)
+            self.assertIn(".dxf", made)
+            self.assertIn(".pdf", made)
+            self.assertTrue(store.undo(store.sessions()[0].id).ok)
+            self.assertEqual(list((root / "out").iterdir()), [])
+            self.assertEqual(k.app7.Documents.Count, count)
+
+
 if __name__ == "__main__":
     unittest.main()
