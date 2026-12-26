@@ -269,11 +269,14 @@ def portability_check(kompas, src: Path, copy: Path, moved: Path, names: list[st
 def check(base: Path, label: str) -> int:
     """Отдельный запуск на СВЕЖЕМ КОМПАС: перенесённая копия без оригиналов (после пробы его надо перезапустить)."""
     from mkga.core import inspect3d
+    from mkga.core.model3d import Part
 
     kompas = connect()
     docs = kompas.app7.Documents
     print("открыты до проверки:", [str(docs.Item(i).Name) for i in range(int(docs.Count))])
     src, copy = base / "src", base / f"copy_{label}"
+    if label == "plain" and not copy.exists():        # сравнение: копия v25 без пересохранения
+        shutil.copytree(src, copy)
     moved = Path(tempfile.mkdtemp(prefix="mkga-oldver-moved-")).resolve() / "set"
     shutil.copytree(copy, moved)
     hidden = [(d, d.with_name(d.name + "_hidden")) for d in (src, copy)]
@@ -298,9 +301,13 @@ def check(base: Path, label: str) -> int:
                     doc = open_hidden(kompas, path, read_only=True)
                     try:
                         for line in components(doc):
-                            print(f"    компонент {line}")
+                            found = Path(line.split(" <- ", 1)[1]).is_file()
+                            print(f"    компонент {line} (файл есть: {found})")
+                        print("    масса сборки, г:", Part(kompas, doc, owned=False).mass_g,
+                              "(должно быть 104.93 у top, 3.55 у sub)")
                     finally:
                         doc.Close(0)
+                    return
                 print("    сводка:", json.dumps(inspect3d.summarize(kompas, path), ensure_ascii=False,
                                                default=str)[:1800])
             step(f"проверка {name}", one)
