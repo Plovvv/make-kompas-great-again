@@ -12,7 +12,7 @@ from typing import Any, Mapping
 from . import recipe as R
 from .expr import RecipeError
 
-KINDS = ("sheet_bend", "sheet", "rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft")
+KINDS = ("sheet_bend", "sheet", "rib", "hole", "pattern_circular", "pattern_linear", "mirror", "shell", "sweep", "loft", "unfold", "sheet_line_bend")
 MAX_INSTANCES = 200
 MAX_LOFT_SECTIONS = 20
 _AXIS_PAIR = ("max", "min")
@@ -89,14 +89,39 @@ def _rules() -> dict[str, Any]:
         "sheet_bend": {"angle": R._NumberRule(positive=True, maximum=180.0), "length": R._POSITIVE,
                        "radius": R._NumberRule(minimum=0.0)},
         "sheet": {"thickness": R._POSITIVE, "radius": R._POSITIVE},
+        "sheet_line_bend": {"angle": R._NumberRule(positive=True, maximum=179.0), "radius": R._POSITIVE},
         "rib": {"thickness": R._POSITIVE, "offset": R._EXPR},
     }
+
+
+def _bend_points(op: Mapping[str, Any], where: str) -> tuple[list, list]:
+    """`line` это две точки [[x, y], [x, y]], `fixed` это одна точка [x, y]."""
+    line = R._require_field(op, "line", where)
+    fixed = R._require_field(op, "fixed", where)
+
+    def pair(point) -> bool:
+        return isinstance(point, (list, tuple)) and len(point) == 2
+
+    if not (isinstance(line, (list, tuple)) and len(line) == 2 and all(pair(p) for p in line)):
+        raise RecipeError(f"{where}: line это две точки [[x, y], [x, y]]")
+    if not pair(fixed):
+        raise RecipeError(f"{where}: fixed это точка [x, y] на неподвижной стороне")
+    return list(line), list(fixed)
 
 
 def validate_op(op: Mapping[str, Any], where: str, declared: set[str], features: set[str], bodies: int) -> int:
     """Проверить операцию из `KINDS`; вернуть, на сколько выросло число тел."""
     kind = op["op"]
     rules = _rules()
+    if kind == "unfold":
+        return 0
+    if kind == "sheet_line_bend":
+        R._require_body(bodies, where, "согнуть лист")
+        _bend_points(op, where)
+        R._numbers(op, where, rules["sheet_line_bend"], required=("angle",))
+        if "direction" in op:
+            _choice(op, "direction", where, ("up", "down"))
+        return 0
     if kind == "sheet_bend":
         R._require_body(bodies, where, "сделать отгиб")
         R._validate_selector(R._require_field(op, "edges", where), f"{where}: edges")
@@ -228,6 +253,21 @@ def evaluate_op(op: Mapping[str, Any], where: str, params: Mapping[str, float], 
         if "counterbore" in out and "depth" in out and out["counterbore"]["depth"] >= out["depth"]:
             raise RecipeError(f"{where}: counterbore.depth должен быть меньше глубины отверстия")
         out["thread"] = bool(op.get("thread", False))
+        return
+    if kind == "unfold":
+        return
+    if kind == "sheet_line_bend":
+        numbers = R._numbers(op, where, rules["sheet_line_bend"], params, required=("angle",))
+        raw, keep = _bend_points(op, where)
+        out["line"] = [[R._numeric(v, f"{where}: line", R._EXPR, params) for v in point] for point in raw]
+        out["fixed"] = [R._numeric(v, f"{where}: fixed", R._EXPR, params) for v in keep]
+        if out["line"][0] == out["line"][1]:
+            raise RecipeError(f"{where}: line: точки совпадают")
+        (x1, y1), (x2, y2) = out["line"]
+        if abs((out["fixed"][0] - x1) * (y2 - y1) - (out["fixed"][1] - y1) * (x2 - x1)) <= 1e-9:
+            raise RecipeError(f"{where}: fixed лежит на самой линии, укажите точку на неподвижной стороне")
+        out["angle"], out["radius"] = numbers["angle"], numbers.get("radius")
+        out["direction"] = op.get("direction", "up")
         return
     if kind == "sheet_bend":
         numbers = R._numbers(op, where, rules["sheet_bend"], params, required=("angle", "length"))

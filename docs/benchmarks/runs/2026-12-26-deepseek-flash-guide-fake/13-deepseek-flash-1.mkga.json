@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "name": "Ступенчатый вал Ø20×30 / Ø14×20, фаски 2×2, два глухих отверстия M8",
+  "params": {
+    "D1": 20,
+    "L1": 30,
+    "D2": 14,
+    "L2": 20,
+    "C": 2,
+    "dh": 6.8,
+    "hd": 15
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "shaft_stage1",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "circle": {
+            "x": 0,
+            "y": 0,
+            "r": "D1/2"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "shaft_stage1",
+      "depth": "L1"
+    },
+    {
+      "op": "sketch",
+      "id": "shaft_stage2",
+      "plane": "XOY",
+      "offset": "L1",
+      "shapes": [
+        {
+          "circle": {
+            "x": 0,
+            "y": 0,
+            "r": "D2/2"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "shaft_stage2",
+      "depth": "L2"
+    },
+    {
+      "op": "chamfer",
+      "edges": {
+        "kind": "circle",
+        "radius": "D1/2",
+        "at": {
+          "z": 0
+        }
+      },
+      "distance": "C"
+    },
+    {
+      "op": "chamfer",
+      "edges": {
+        "kind": "circle",
+        "radius": "D2/2",
+        "at": {
+          "z": "L1+L2"
+        }
+      },
+      "distance": "C"
+    },
+    {
+      "op": "hole",
+      "plane": "XOY",
+      "offset": 0,
+      "diameter": "dh",
+      "depth": "hd",
+      "direction": "normal",
+      "thread": true,
+      "at": [
+        [0, 0]
+      ]
+    },
+    {
+      "op": "hole",
+      "plane": "XOY",
+      "offset": "L1+L2",
+      "diameter": "dh",
+      "depth": "hd",
+      "direction": "reverse",
+      "thread": true,
+      "at": [
+        [0, 0]
+      ]
+    }
+  ],
+  "props": {
+    "title": "Ступенчатый вал Ø20×30 / Ø14×20, фаски 2×2, M8"
+  },
+  "expect": {
+    "volume_mm3": "pi/4*(D1**2*L1+D2**2*L2)-2*pi*(dh/2)**2*hd-pi*((D1/2-C/3)+(D2/2-C/3))*C**2",
+    "volume_tol": 1e-6,
+    "bbox_mm": [
+      "-D1/2",
+      "-D1/2",
+      0,
+      "D1/2",
+      "D1/2",
+      "L1+L2"
+    ],
+    "bbox_tol_mm": 0.001
+  }
+}
