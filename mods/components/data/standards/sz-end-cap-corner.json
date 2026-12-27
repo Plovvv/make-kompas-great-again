@@ -1,0 +1,72 @@
+{
+  "id": "sz-end-cap-corner",
+  "category": "profiles",
+  "subcategory": "caps",
+  "number": "(торцевая, угловая)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Заглушка торцевая угловая",
+  "aliases": [],
+  "kind_name": "Заглушка торцевая",
+  "full_name": "Заглушка торцевая для углового профиля",
+  "section": "other",
+  "shape": "end_cap_l",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "чёрная",
+        "color": "#202124",
+        "specularity": 0.35,
+        "shininess": 0.35
+      },
+      {
+        "name": "серая",
+        "color": "#8C9096",
+        "specularity": 0.3,
+        "shininess": 0.3
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "АБС-пластик",
+    "density": 1.05
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): C22 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_30/zaglushka_tortsevaya_60_kh_60_22_c22/, X25 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_40/zaglushka_tortsevaya_80_kh_80_22_x25/, B798 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_45/zaglushka_tortsevaya_90_kh_90_22_b798/",
+  "verified": false,
+  "notes": "Г-образная крышка для профилей 60x60.22, 80x80.22 и 90x90.22. Скругление верхней кромки и логотип не моделируются, поэтому объём на 1-2 % больше, чем у модели производителя.",
+  "sizes": {
+    "60x60.22": {
+      "A": 60,
+      "t": 5.1,
+      "top": 3.35,
+      "wall": 2,
+      "R": 2,
+      "d": 10,
+      "di": 5.8,
+      "p": 8.15
+    },
+    "80x80.22": {
+      "A": 80,
+      "t": 5.1,
+      "top": 2.1,
+      "wall": 2,
+      "R": 2,
+      "d": 12,
+      "di": 8,
+      "p": 8
+    },
+    "90x90.22": {
+      "A": 90,
+      "t": 5,
+      "top": 3,
+      "wall": 2,
+      "R": 1.5,
+      "d": 12,
+      "di": 8,
+      "p": 8
+    }
+  }
+}
