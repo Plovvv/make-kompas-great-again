@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "name": "Корпус 120x80x40 с четырьмя бобышками",
+  "params": {
+    "W": 120,
+    "H": 80,
+    "T": 40,
+    "wall": 2,
+    "bossD": 8,
+    "bossH": 10,
+    "holeD": 2.5,
+    "bx": 50,
+    "by": 30
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "base_sketch",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["-W/2", "-H/2"],
+              ["W/2", "-H/2"],
+              ["W/2", "H/2"],
+              ["-W/2", "H/2"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "id": "base_body",
+      "sketch": "base_sketch",
+      "depth": "T"
+    },
+    {
+      "op": "shell",
+      "thickness": "wall",
+      "open": {"max": "z"}
+    },
+    {
+      "op": "sketch",
+      "id": "bosses_sketch",
+      "plane": "XOY",
+      "offset": "wall",
+      "shapes": [
+        {"circle": {"x": "-bx", "y": "-by", "r": "bossD/2"}},
+        {"circle": {"x": "bx", "y": "-by", "r": "bossD/2"}},
+        {"circle": {"x": "-bx", "y": "by", "r": "bossD/2"}},
+        {"circle": {"x": "bx", "y": "by", "r": "bossD/2"}}
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "bosses_sketch",
+      "depth": "bossH"
+    },
+    {
+      "op": "hole",
+      "plane": "XOY",
+      "offset": "wall + bossH",
+      "diameter": "holeD",
+      "depth": "bossH",
+      "direction": "reverse",
+      "at": [
+        ["-bx", "-by"],
+        ["bx", "-by"],
+        ["-bx", "by"],
+        ["bx", "by"]
+      ]
+    }
+  ],
+  "props": {
+    "title": "Корпус 120x80x40 с бобышками"
+  },
+  "expect": {
+    "volume_mm3": "W*H*T-(W-2*wall)*(H-2*wall)*(T-wall)+pi*(bossD**2-holeD**2)*bossH",
+    "volume_tol": 1e-06,
+    "bbox_mm": ["-W/2", "-H/2", 0, "W/2", "H/2", "T"],
+    "bbox_tol_mm": 0.001
+  }
+}

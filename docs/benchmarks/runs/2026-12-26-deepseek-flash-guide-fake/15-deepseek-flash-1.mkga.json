@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "name": "Кронштейн 60x40x5 с двумя рёбрами 30x30",
+  "params": {
+    "L": 60,
+    "W": 40,
+    "T": 5,
+    "wall_t": 5,
+    "H": 45,
+    "rib_t": 3,
+    "rib_leg": 30
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "base_sk",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": "L",
+            "h": "W"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "base_sk",
+      "depth": "T"
+    },
+    {
+      "op": "sketch",
+      "id": "wall_sk",
+      "plane": "XOY",
+      "offset": "T",
+      "shapes": [
+        {
+          "rect": {
+            "x": "L-wall_t",
+            "y": 0,
+            "w": "wall_t",
+            "h": "W"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "wall_sk",
+      "depth": "H"
+    },
+    {
+      "op": "sketch",
+      "id": "rib1_sk",
+      "plane": "XOZ",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["L-wall_t-rib_leg", "-T"],
+              ["L-wall_t", "-T"],
+              ["L-wall_t", "-(T+rib_leg)"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "rib1_sk",
+      "depth": "rib_t"
+    },
+    {
+      "op": "sketch",
+      "id": "rib2_sk",
+      "plane": "XOZ",
+      "offset": "W-rib_t",
+      "shapes": [
+        {
+          "polyline": {
+            "points": [
+              ["L-wall_t-rib_leg", "-T"],
+              ["L-wall_t", "-T"],
+              ["L-wall_t", "-(T+rib_leg)"]
+            ],
+            "closed": true
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "rib2_sk",
+      "depth": "rib_t"
+    }
+  ],
+  "props": {
+    "title": "Кронштейн 60x40x5 с двумя рёбрами 30x30"
+  },
+  "expect": {
+    "volume_mm3": "L*W*T + wall_t*W*H + rib_leg**2*rib_t",
+    "volume_tol": 1e-06,
+    "bbox_mm": [0, 0, 0, "L", "W", "T+H"],
+    "bbox_tol_mm": 0.001
+  }
+}
