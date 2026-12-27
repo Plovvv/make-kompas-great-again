@@ -18,6 +18,7 @@ from tests.test_ui import display_available
 
 try:
     from mkga.ui import browser
+    from mkga.ui.theme import LIGHT
 except ImportError:  # нет tkinter
     browser = None  # type: ignore[assignment]
 
@@ -66,6 +67,8 @@ class ThemeRestartTests(unittest.TestCase):
             mock.patch("mkga.ui.browser.default_log_dir", return_value=self.base / "logs"),
             mock.patch("mkga.tabs_model.TabsModel.default_path", return_value=self.base / "hub-tabs.json"),
             mock.patch.dict(os.environ, {"MKGA_NO_UPDATE_CHECK": "1"}),
+            # тема «как в системе» не должна зависеть от настройки Windows на машине, где идёт тест
+            mock.patch("mkga.ui.theme.system_palette", return_value=LIGHT),
         ]
         for p in self.patches:
             p.start()
