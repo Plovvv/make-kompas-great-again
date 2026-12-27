@@ -37,6 +37,15 @@ class CatalogNamesTests(unittest.TestCase):
         self.assertEqual(c.standards["angle-alu"].subcategory, "angles")
         self.assertNotIn("паз", c.standards["bracket-sheet-50"].tree_name)
 
+    def test_file_names_of_different_standards_do_not_collide(self):
+        """Две разные детали в одной папке не должны получать одно имя файла (иначе запрос на замену)."""
+        from mods.components.mkga_components import catalog as cat
+        owners: dict[str, set[str]] = {}
+        for std in cat.load_catalog(DATA.parent).standards.values():
+            for size in std.sizes:
+                owners.setdefault(std.names(size).file_stem.lower(), set()).add(std.id)
+        self.assertEqual({n: sorted(v) for n, v in owners.items() if len(v) > 1}, {})
+
     def test_unknown_favorite_id_is_skipped(self):
         """Ссылка на исчезнувший id не ломает список избранного."""
         from mods.components.mkga_components import catalog as cat

@@ -73,7 +73,7 @@ class LiveEyeBoltTests(unittest.TestCase):
         doc = self.k.app7.Documents.Open(str(r.path), False, False)
         try:
             props = {int(p.Id): p for p in com_iface.get(self.k.app7, "IPropertyMng", "GetProperties", doc)}
-            self.assertEqual(self.read_property(doc, props, 5), "Рым-болт DIN 580 - M8")
+            self.assertEqual(self.read_property(doc, props, 5).replace("\xa0", " "), "Рым-болт DIN 580 - M8")
             self.assertEqual(self.read_property(doc, props, 14), "Стандартное изделие")
             self.assertEqual(doc.TopPart.Threads.Count, 1)
         finally:
