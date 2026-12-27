@@ -23,6 +23,7 @@ from mkga.core.explain import explain
 from mkga.ui.base import WindowBase
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
+from mkga.ui.tooltip import Tooltip
 from mkga.ui.theme import Palette, screen_size
 
 from . import drawing, pictures, place, sets, stack_view
@@ -58,6 +59,50 @@ def default_folder() -> Path:
 
 
 TIGHT_HEIGHT = 760          # страница ниже этого (в пикселях при 100 %): тесное окно, чертежу отдаётся всё место
+
+class _RowTip(Tooltip):
+    """Полное название строки дерева у указателя, когда в узком блоке оно не помещается."""
+
+    def __init__(self, tree: ttk.Treeview):
+        super().__init__(tree, "", click=False)
+        self._row = ""
+        self._at = (0, 0)
+        tree.bind("<Motion>", self._motion, add="+")
+
+    def _motion(self, event) -> None:
+        self._at = (event.x_root, event.y_root)
+        row = self.widget.identify_row(event.y)
+        if row != self._row:
+            self._row = row
+            self.hide()
+            self.text = self.cut_text(row)
+            if self.text:
+                self._schedule()
+
+    def cut_text(self, row: str) -> str:
+        """Текст строки, если он не виден целиком, иначе пустая строка."""
+        tree = self.widget
+        if not row:
+            return ""
+        style = ttk.Style(tree)
+        font = tkfont.nametofont(str(style.lookup("Treeview", "font") or "TkDefaultFont"), root=tree)
+        indent = int(float(str(style.lookup("Treeview", "indent") or 20)))
+        depth, parent = 1, tree.parent(row)
+        while parent:
+            depth, parent = depth + 1, tree.parent(parent)
+        text = str(tree.item(row, "text"))
+        return text if font.measure(text) + depth * indent > tree.winfo_width() else ""
+
+    def hide(self, event=None) -> None:
+        if event is not None:                  # указатель ушёл или нажата кнопка: при возврате показать снова
+            self._row = ""
+        super().hide()
+
+    def show(self) -> None:
+        super().show()
+        if self._tip is not None:
+            self._tip.wm_geometry(f"+{self._at[0] + 16}+{self._at[1] + 16}")
+
 
 class ComponentsWindow(WindowBase):
     def __init__(self, ctx, catalog: Catalog, *, version: str = "", palette: Palette | None = None,
@@ -259,22 +304,10 @@ class ComponentsWindow(WindowBase):
         sb = ttk.Scrollbar(card, orient="vertical", command=self.tree.yview)
         sb.grid(row=2, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
-        # длинные названия не обрезаются молча: появляется горизонтальная прокрутка
-        hsb = ttk.Scrollbar(card, orient="horizontal", command=self.tree.xview)
-        hsb.grid(row=3, column=0, sticky="ew")
-        hsb.grid_remove()
-
-        def show_hsb(first: str, last: str) -> None:
-            hsb.set(first, last)
-            if float(first) <= 0.0 and float(last) >= 1.0:
-                hsb.grid_remove()
-            else:
-                hsb.grid()
-
-        self.tree.configure(xscrollcommand=show_hsb)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+        self._tree_tip = _RowTip(self.tree)
         ttk.Label(card, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel",
-                  wraplength=t.px(170), justify="left").grid(row=4, column=0, columnspan=2, sticky="w",
+                  wraplength=t.px(170), justify="left").grid(row=3, column=0, columnspan=2, sticky="w",
                                                              pady=(t.pad_small, 0))
         return card
 
@@ -1467,22 +1500,8 @@ class ComponentsWindow(WindowBase):
                                        tags=(f"g:{cid}/{sid}",))
                 for s in members:
                     add_standard(sub, s)
-        self._fit_tree_text()
         if self.std is not None:
             self._focus_tree(self.std.id, reveal=bool(query))
-
-    def _fit_tree_text(self) -> None:
-        """Минимальная ширина колонки дерева по самой длинной строке: иначе Treeview обрезает название без следа."""
-        style = ttk.Style(self.tree)
-        font = tkfont.nametofont(str(style.lookup("Treeview", "font") or "TkDefaultFont"), root=self.tree)
-        indent = int(float(str(style.lookup("Treeview", "indent") or 20)))
-        widest = 0
-        stack = [(iid, 1) for iid in self.tree.get_children()]
-        while stack:
-            iid, depth = stack.pop()
-            widest = max(widest, font.measure(self.tree.item(iid, "text")) + depth * indent)
-            stack += [(child, depth + 1) for child in self.tree.get_children(iid)]
-        self.tree.column("#0", minwidth=widest + self.theme.px(12))
 
     def _focus_tree(self, std_id: str, reveal: bool = True) -> None:
         """Выделить стандарт в дереве. Если уже выделена его копия (в избранном или в папке), остаётся она."""
