@@ -75,7 +75,7 @@ class LiveFitStraightTests(unittest.TestCase):
                 self.assertTrue(r.path.is_file())
                 self.assertEqual(r.path.name, f"{std.names(size).file_stem}.m3d")
                 self.assertEqual(r.title, std.names(size).title)
-                self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * 1e-6)
+                self.assertAlmostEqual(r.volume_mm3, r.expected_mm3, delta=r.expected_mm3 * std.shape_obj.volume_tol)
 
 
 if __name__ == "__main__":
