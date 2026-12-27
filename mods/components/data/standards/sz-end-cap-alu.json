@@ -1,0 +1,69 @@
+{
+  "id": "sz-end-cap-alu",
+  "category": "profiles",
+  "subcategory": "caps",
+  "number": "(торцевая, алюминиевая)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Заглушка торцевая алюминиевая",
+  "aliases": [],
+  "kind_name": "Заглушка торцевая",
+  "full_name": "Заглушка торцевая алюминиевая",
+  "section": "other",
+  "shape": "cap_plate",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "чёрная",
+        "color": "#202124",
+        "specularity": 0.35,
+        "shininess": 0.35
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "Алюминий",
+    "density": 2.7
+  },
+  "file_template": "{kind_name} алюминиевая {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): B510 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/alyuminievaya_tortsevaya_zaglushka_20kh20_chernaya_b510/, B511 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/alyuminievaya_tortsevaya_zaglushka_20kh40_chernaya_b511/, B512 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/alyuminievaya_tortsevaya_zaglushka_20kh60_chernaya_b512/",
+  "verified": false,
+  "notes": "Крепится винтами в торец профиля; у 20x20 отверстие с цековкой Ø10.",
+  "sizes": {
+    "20x20": {
+      "W": 20,
+      "D": 20,
+      "t": 3.14,
+      "R": 1,
+      "n": 1,
+      "s": 0,
+      "d": 5,
+      "db": 10,
+      "hb": 1.8
+    },
+    "20x40": {
+      "W": 40,
+      "D": 20,
+      "t": 3.2,
+      "R": 0,
+      "n": 2,
+      "s": 20,
+      "d": 5,
+      "db": 0,
+      "hb": 0
+    },
+    "20x60": {
+      "W": 60,
+      "D": 20,
+      "t": 3,
+      "R": 0,
+      "n": 2,
+      "s": 40,
+      "d": 5,
+      "db": 0,
+      "hb": 0
+    }
+  }
+}

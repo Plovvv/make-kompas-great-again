@@ -24,17 +24,18 @@ MKGA_READ_GROUP = "mkga_read"
 #: случайно оставить без классификации; фактический набор правил берётся из реестра (`writes=False`).
 READ_ONLY_TOOLS = frozenset({
     "kompas_status", "kompas_selection", "catalog_search", "catalog_describe", "part_inspect", "part_image",
-    "recipe_validate",
+    "recipe_validate", "step_to_recipe",
     "modeling_guide", "recipe_examples", "recipe_example", "recipe_preview", "assembly_preview", "assembly_part_preview", "assembly_fasten_preview", "part_params",
     "model_info", "model_edit_preview", "drawing_preview", "vcs_status", "vcs_log", "automation_list", "automation_get", "job_list", "job_status",
     "knowledge_list", "knowledge_search", "knowledge_read",
     "assembly_parts", "assembly_mass", "assembly_material_preview",
+    "assembly_export_preview",
 })
 
 #: Инструменты MKGA, которые пишут файлы или версии. Их нельзя разрешать автоматически: запись подтверждается
 #: окном MKGA (`mkga/mcp/confirm.py`) и сессией отката.
 WRITING_TOOLS = frozenset({
-    "part_create_from_standard", "recipe_create", "assembly_create", "assembly_part_add", "assembly_fasten", "part_params_set", "model_edit_apply", "assembly_material_apply",
+    "part_create_from_standard", "recipe_create", "assembly_create", "assembly_part_add", "assembly_fasten", "part_params_set", "model_edit_apply", "assembly_material_apply", "assembly_export",
     "drawing_create", "vcs_commit",
     "vcs_restore", "automation_save", "automation_run", "automation_restore", "automation_merge",
     "job_submit", "job_cancel", "job_rollback",

@@ -12,6 +12,7 @@ from mkga import png  # noqa: E402
 from mkga_components import pictures  # noqa: E402
 
 INDEX = json.loads(render_iso.INDEX.read_text(encoding="utf-8"))
+SIZES = json.loads(render_iso.SIZES.read_text(encoding="utf-8"))
 
 
 class GeneralViewTests(unittest.TestCase):
@@ -29,15 +30,23 @@ class GeneralViewTests(unittest.TestCase):
                 if std.shape in render_iso.PLAIN:
                     self.assertNotIn(std.id, INDEX)
                     continue
-                size, dims, length = render_iso.representative(std)
-                body = render_iso.body_of(std.shape_obj, dims, length)
-                self.assertEqual(INDEX.get(std.id), render_iso.signature(body),
+                built = list(render_iso.bodies(std))
+                self.assertEqual(INDEX.get(std.id), render_iso.stamp(built),
                                  f"картинка устарела: python tools/render_iso.py {std.id}")
-                data = (pictures.FOLDER / f"{std.id}.png").read_bytes()
-                png.check_supported(png.read_header(data))
+                self.assertLessEqual(set(SIZES.get(std.id, {})), set(std.sizes))
+                for size in std.sizes:
+                    picture = pictures.picture_for(self.catalog.standards, std, size)
+                    self.assertEqual(picture.path.name, render_iso.file_name(std.id, SIZES.get(std.id, {}).get(size, 0)))
+                    png.check_supported(png.read_header(picture.path.read_bytes()))
 
     def test_no_orphan_pictures(self):
-        self.assertEqual(sorted(INDEX), sorted(p.stem for p in pictures.FOLDER.glob("*.png")))
+        used = {render_iso.file_name(i, n) for i in INDEX for n in {0, *SIZES.get(i, {}).values()}}
+        self.assertEqual(sorted(used), sorted(p.name for p in pictures.FOLDER.glob("*.png")))
+
+    def test_profile_sizes_of_different_shape_have_different_pictures(self):
+        std = self.catalog.standards["profile-20"]
+        paths = {s: pictures.picture_for(self.catalog.standards, std, s).path for s in ("20х20", "20х40", "20х40L")}
+        self.assertEqual(len(set(paths.values())), 3, paths)
 
     def test_picture_fits_its_place_and_drawing_gets_the_rest(self):
         picture = pictures.picture_for(self.catalog.standards, self.catalog.standards["din-315"])
