@@ -8,7 +8,7 @@ from pathlib import Path
 
 NAMES = (
     "arrow-left circle-arrow-up bell bolt book-open box check chevron-down circle-check download ellipsis external-link eye "
-    "folder-open git-branch history house info layers layout-grid list-checks message-circle nut package-open play plus "
+    "folder-open git-branch history house info layers layout-grid list-checks message-circle mic nut package-open play plus "
     "refresh-cw rows-3 scroll-text search settings sparkles star trash-2 triangle-alert undo-2 upload workflow x"
 ).split()
 

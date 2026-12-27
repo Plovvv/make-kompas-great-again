@@ -1,0 +1,30 @@
+{
+  "version": "gigaam-v3-punct-2025-12-16+sherpa-2.0.4",
+  "checked": "2026-12-25",
+  "parts": [
+    {
+      "name": "Программа распознавания sherpa-onnx 2.0.4 (Apache 2.0)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-no-tts.tar.bz2",
+      "size": 32427158,
+      "sha256": "156c0bc9d11c2e487988af145b1884e52b407930e4fbe5f0ff16fb65c7a639a8",
+      "files": {
+        "sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-no-tts/bin/sherpa-onnx-offline.exe": "sherpa-onnx-offline.exe",
+        "sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-no-tts/bin/onnxruntime.dll": "onnxruntime.dll",
+        "sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-no-tts/bin/onnxruntime_providers_shared.dll": "onnxruntime_providers_shared.dll"
+      }
+    },
+    {
+      "name": "Модель русской речи GigaAM v3 (Сбер, MIT)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16.tar.bz2",
+      "size": 170197019,
+      "sha256": "f9620a0099019c6afcee26525ef9ed3297fa50dd5691c1902af0c948fc1a470b",
+      "files": {
+        "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/encoder.int8.onnx": "encoder.int8.onnx",
+        "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/decoder.onnx": "decoder.onnx",
+        "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/joiner.onnx": "joiner.onnx",
+        "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/tokens.txt": "tokens.txt",
+        "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/LICENSE": "LICENSE-GigaAM.txt"
+      }
+    }
+  ]
+}

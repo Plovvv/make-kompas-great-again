@@ -21,6 +21,7 @@ from PIL import ImageGrab  # noqa: E402
 
 from mkga import automations  # noqa: E402
 from mkga.ai import sketch as sk  # noqa: E402
+from mkga.ai import voice  # noqa: E402
 from mkga.ai.config import Config, Provider  # noqa: E402
 from mkga.ai.credentials import MemoryKeyStore  # noqa: E402
 from mkga.ai.history import HistoryStore  # noqa: E402
@@ -33,6 +34,7 @@ from mkga_agent.ui import AgentWindow  # noqa: E402
 
 OUT = Path(sys.argv[1])
 AgentWindow._beside_text = lambda self: "Рядом с КОМПАС"      # снимок показывает окно, как в Windows
+voice.supported = lambda: None                                  # и кнопку микрофона, как в Windows
 store = BackupStore(TMP / "backups", trash=lambda p: p.unlink())
 
 
