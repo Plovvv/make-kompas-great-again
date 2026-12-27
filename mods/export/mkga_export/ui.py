@@ -43,6 +43,7 @@ class ExportWindow(ModWindow):
     def __init__(self, ctx, *, version: str = "", palette: Palette | None = None, parent=None):
         self.listing: export.Listing | None = None
         self.selection: dict[str, set[str]] = {}
+        self.executions: dict[str, int | str] = {}        # выбранные исполнения; нет записи: как сохранено
         self.cancel_event = threading.Event()
         self._rows: dict[str, export.Item] = {}
         super().__init__(ctx, "Экспорт сборки", version=version or _manifest_version(ctx), size=(1220, 780),
@@ -150,11 +151,11 @@ class ExportWindow(ModWindow):
 
         parts.columnconfigure(0, weight=1)
         parts.rowconfigure(0, weight=1)
-        columns = ("qty", *export.FORMATS, "drawing")
+        columns = ("qty", "execution", *export.FORMATS, "drawing")
         self.tree = tree = ttk.Treeview(parts, columns=columns, show="tree headings", selectmode="browse", height=6)
         tree.heading("#0", text="ДЕТАЛЬ", anchor="w")
         tree.column("#0", width=t.px(260), stretch=True)
-        for col, text, width in (("qty", "КОЛ-ВО", 76), ("step", "STEP", 54), ("stl", "STL", 54),
+        for col, text, width in (("qty", "КОЛ-ВО", 76), ("execution", "ИСПОЛНЕНИЕ", 130), ("step", "STEP", 54), ("stl", "STL", 54),
                                  ("dxf", "DXF", 54), ("pdf", "PDF", 54)):
             tree.heading(col, text=text)
             tree.column(col, width=t.px(width), stretch=False, anchor="center")
@@ -172,7 +173,8 @@ class ExportWindow(ModWindow):
         ttk.Button(bar, text="Указать чертёж…", style="Card.TButton", command=self._choose_drawing).pack(side="left")
         ttk.Button(bar, text="Без чертежа", style="Card.TButton", command=lambda: self._set_drawing(None)).pack(
             side="left", padx=(t.pad_small, 0))
-        ttk.Label(bar, text="Щёлкните по ☐, чтобы включить формат", style="Card.Small.Muted.TLabel").pack(side="right")
+        ttk.Label(bar, text="Щёлкните по ☐, чтобы включить формат, или по исполнению",
+                  style="Card.Small.Muted.TLabel").pack(side="right")
 
         files.columnconfigure(0, weight=1)
         files.rowconfigure(0, weight=1)
@@ -192,10 +194,39 @@ class ExportWindow(ModWindow):
     def _values(self, item: export.Item) -> tuple:
         chosen = self.selection.get(str(item.path), set())
         marks = [(ON if f in chosen else OFF) if item.available(f) else NONE for f in export.FORMATS]
-        return (item.quantity, *marks, item.drawing.name if item.drawing else "")
+        return (item.quantity, self._execution_text(item), *marks, item.drawing.name if item.drawing else "")
+
+    def _execution_text(self, item: export.Item) -> str:
+        if item.embodiments < 2:
+            return ""
+        choice = self.executions.get(str(item.path))
+        if choice is None:
+            return "как в файле ▾"
+        if choice == export.ALL_EMBODIMENTS:
+            return f"все ({item.embodiments}) ▾"
+        return item.embodiment_label(int(choice)) + " ▾"
+
+    def set_execution(self, iid: str, choice: int | str | None) -> None:
+        key = str(self._rows[iid].path)
+        if choice is None:
+            self.executions.pop(key, None)
+        else:
+            self.executions[key] = choice
+        self._refresh_row(iid)
+
+    def _execution_menu(self, iid: str, x: int, y: int) -> None:
+        item = self._rows[iid]
+        menu = PopupMenu(self.root, self.theme)
+        menu.add_command(label="Как сохранено в файле", command=lambda: self.set_execution(iid, None))
+        for index in range(item.embodiments):
+            menu.add_command(label=item.embodiment_label(index).capitalize(),
+                             command=lambda i=index: self.set_execution(iid, i))
+        menu.add_command(label="Все исполнения", command=lambda: self.set_execution(iid, export.ALL_EMBODIMENTS))
+        menu.popup(x, y)
 
     def show_listing(self, listing: export.Listing) -> None:
         self.listing = listing
+        self.executions = {}
         wanted = {f for f, v in self.format_vars.items() if v.get()}
         self.selection = {str(i.path): {f for f in wanted if i.available(f)} for i in listing.items}
         self.tree.delete(*self.tree.get_children())
@@ -236,10 +267,14 @@ class ExportWindow(ModWindow):
         if self.tree.identify_region(event.x, event.y) != "cell":
             return
         iid, column = self.tree.identify_row(event.y), self.tree.identify_column(event.x)
-        names = ("qty", *export.FORMATS, "drawing")
+        names = ("qty", "execution", *export.FORMATS, "drawing")
         index = int(column[1:]) - 1 if column.startswith("#") else -1
-        if iid and 0 <= index < len(names) and names[index] in export.FORMATS:
+        if not iid or not 0 <= index < len(names):
+            return
+        if names[index] in export.FORMATS:
             self.toggle(iid, names[index])
+        elif names[index] == "execution" and self._rows[iid].embodiments > 1:
+            self._execution_menu(iid, event.x_root, event.y_root)
 
     def _on_menu(self, event) -> None:
         iid = self.tree.identify_row(event.y)
@@ -319,7 +354,7 @@ class ExportWindow(ModWindow):
         try:
             jobs = export.make_plan(self.listing.items, self.selection, self.folder_var.get().strip(),
                                     self.template_var.get(), subfolders=self.subfolders_var.get(),
-                                    overwrite=self.overwrite_var.get())
+                                    overwrite=self.overwrite_var.get(), executions=self.executions)
         except (export.ExportError, OSError) as e:
             self.log(str(e), tag="error")
             return None

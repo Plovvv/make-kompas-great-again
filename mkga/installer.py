@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -47,8 +49,20 @@ def sha256_file(path: str | Path) -> str:
 def download(url: str, dest: str | Path) -> None:
     if not url.startswith("https://"):
         raise InstallError("скачивание разрешено только по https")
-    with urllib.request.urlopen(url, timeout=60) as resp, open(dest, "wb") as out:  # noqa: S310
-        shutil.copyfileobj(resp, out)
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp, open(dest, "wb") as out:  # noqa: S310
+            shutil.copyfileobj(resp, out)
+            expected = resp.headers.get("Content-Length")
+            if expected and expected.isdigit() and out.tell() < int(expected):
+                raise InstallError("файл скачался не полностью: связь прервалась. Повторите. Ничего не изменено.")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise InstallError("на GitHub нет файла этого мода (ошибка 404): автор удалил или переименовал релиз. "
+                               "Ничего не изменено.") from e
+        raise InstallError(f"GitHub не отдал файл мода (ошибка {e.code}). Повторите позже. Ничего не изменено.") from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+        raise InstallError("не удалось скачать мод: нет связи с GitHub. Проверьте интернет и повторите. "
+                           "Ничего не изменено.") from e
 
 
 MAX_UNCOMPRESSED = 200 * 1024 * 1024   # предел суммарного размера распакованных файлов (защита от zip-бомбы)
@@ -102,7 +116,8 @@ def install_zip(
     """Ставит мод из zip в mods_dir/<id>. Старая версия заменяется целиком."""
     zip_path, mods_dir = Path(zip_path), Path(mods_dir)
     if expected_sha256 is not None and sha256_file(zip_path) != expected_sha256.lower():
-        raise InstallError("хеш архива не совпал с реестром — установка отменена")
+        raise InstallError("хеш архива не совпал с каталогом: файл повреждён или его подменили после проверки. "
+                           "Установка отменена, ничего не изменено.")
     mods_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=mods_dir, prefix=".tmp-") as tmp:
         tmp_path = Path(tmp)
@@ -124,7 +139,11 @@ def install_zip(
         backup = None
         if final.exists():
             backup = tmp_path / "old"
-            final.rename(backup)
+            try:
+                final.rename(backup)
+            except OSError as e:
+                raise InstallError("не удалось заменить прежнюю версию: файлы мода заняты. Закройте вкладку и окна "
+                                   "этого мода и повторите. Прежняя версия осталась на месте.") from e
         try:
             shutil.move(str(mod_root), str(final))
         except Exception:
@@ -271,7 +290,15 @@ def uninstall(mod_id: str, mods_dir: str | Path) -> bool:
         return False
     if target.resolve().parent != Path(mods_dir).resolve():
         raise InstallError("недопустимый id")
-    shutil.rmtree(target)
+    # Сначала папка целиком уходит в скрытую временную: если файлы заняты, мод не останется удалённым наполовину.
+    doomed = Path(tempfile.mkdtemp(dir=mods_dir, prefix=".tmp-del-"))
+    try:
+        target.rename(doomed / mod_id)
+    except OSError as e:
+        doomed.rmdir()
+        raise InstallError("не удалось удалить мод: его файлы заняты. Закройте вкладку и окна этого мода и повторите. "
+                           "Ничего не удалено.") from e
+    shutil.rmtree(doomed, ignore_errors=True)
     from .ui import app_identity
     app_identity.unregister(f"MKGA.{mod_id}")      # имя и значок в уведомлениях Windows
     return True

@@ -18,7 +18,6 @@ from tkinter import filedialog, messagebox, ttk
 
 from mkga.core import constants as C, fasten, selection
 from mkga.core.kompas import com_thread
-from mkga.release_stage import label as stage_label
 from mkga.core.explain import explain
 from mkga.ui.base import WindowBase
 from mkga.ui.scroll import ScrollFrame
@@ -133,10 +132,7 @@ class ComponentsWindow(WindowBase):
 
         header = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         header.grid(row=0, column=0, sticky="ew")
-        header.columnconfigure(2, weight=1)
-        ttk.Label(header, text="Каталог комплектующих", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text=f"версия {stage_label(self.version)}" if self.version else "", style="Small.Muted.TLabel"
-                  ).grid(row=0, column=1, sticky="sw", padx=(t.pad_small, 0), pady=(0, t.px(6)))
+        header.columnconfigure(0, weight=1)
         pill, check = self.build_kompas_pill(header)
         pill.grid(row=0, column=3, sticky="e", padx=(0, t.pad_small))
         check.grid(row=0, column=4, sticky="e")
@@ -148,7 +144,7 @@ class ComponentsWindow(WindowBase):
 
         # Переключатель режима «Детали» | «Наборы крепежа» (T15): в шапке слева, виден в обоих режимах (отдельный ряд
         # над колонками не помещался по высоте на 1366x768)
-        self._build_mode_toggle(header).grid(row=0, column=2, sticky="w", padx=(t.pad, 0))
+        self._build_mode_toggle(header).grid(row=0, column=0, sticky="w")
 
         # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл».
         rows = Split(body, orient="vertical", key="components.rows", settings=settings)

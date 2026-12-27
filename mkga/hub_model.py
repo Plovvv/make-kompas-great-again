@@ -14,11 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from .bundled import BUNDLED_REPO
 from .core.safe_io import COMMITTED, CREATE, DELETE, MODIFY, OPEN, ROLLED_BACK, UNDONE, BackupStore, Operation
 from .installer import INSTALL, KEEP, REMOVE, REPLACE, PlannedChange
 from .manifest import Manifest
 from .release_stage import label as stage_label
 from .registry import RegistryEntry
+from .updater import GITHUB_REPO
 
 AVAILABLE, INSTALLED, UPDATE, LOCAL = "available", "installed", "update", "local"
 
@@ -343,6 +345,19 @@ def _plan_line(c: PlannedChange) -> str:
     if c.kind == KEEP:
         return f"Не затрагивается: {c.path} (настройки и данные мода)."
     return f"{c.kind}: {c.path}"
+
+
+def source_note(entries: Iterable[RegistryEntry]) -> str:
+    """Откуда придёт код: для вопроса перед установкой и обновлением из каталога. Для модов из поставки пусто."""
+    remote = [e.repo for e in entries if e.repo != BUNDLED_REPO]
+    third = sorted({repo for repo in remote if repo.lower() != GITHUB_REPO.lower()})
+    if third:
+        authors = "\n".join(f"  https://github.com/{repo}" for repo in third)
+        return ("Внимание: это сторонний код. Мод выполняется на вашем компьютере с теми же правами, что и вы.\n"
+                f"Автор:\n{authors}\n"
+                "Устанавливайте только то, чему доверяете. Каталог проверяет, что архив не подменили, "
+                "но это не гарантия безопасности.")
+    return "Мод будет скачан с GitHub проекта MKGA." if remote else ""
 
 
 def plan_text(changes: Sequence[PlannedChange]) -> str:

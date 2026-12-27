@@ -397,7 +397,22 @@ def _cmd_schema(args) -> int:
     return 0
 
 
+def _cmd_from_step(args) -> int:
+    """Напечатать рецепт простой детали из STEP (ничего не пишет и КОМПАС не нужен)."""
+    from .core import step_recipe
+    from .core.stepfile import StepError
+
+    try:
+        result = step_recipe.convert(args.file)
+    except StepError as e:
+        return _fail(str(e))
+    print(f"# {result.method}; объём по файлу {result.volume_mm3:.1f} мм³", file=sys.stderr)
+    sys.stdout.write(to_text(result.recipe).rstrip("\n") + "\n")
+    return 0
+
+
 _HANDLERS = {
+    "from-step": _cmd_from_step,
     "validate": _cmd_validate,
     "build": _cmd_build,
     "schema": _cmd_schema,
@@ -409,7 +424,8 @@ def run(args) -> int:
     action = getattr(args, "recipe_action", None)
     handler = _HANDLERS.get(action)
     if handler is None:
-        print("Укажите действие: recipe validate <файл> | recipe build <файл> [--out <папка>] | recipe schema",
+        print("Укажите действие: recipe validate <файл> | recipe build <файл> [--out <папка>] | "
+              "recipe from-step <файл.stp> | recipe schema",
               file=sys.stderr)
         return 2
     return handler(args)
@@ -442,6 +458,10 @@ def register(subparsers, name: str = "recipe") -> argparse.ArgumentParser:
     b.add_argument("--fake-kompas", action="store_true",
                    help="не подключаться к КОМПАСу, а использовать фейковый (для разработки)")
     b.set_defaults(func=_cmd_build)
+
+    f = actions.add_parser("from-step", help="рецепт простой детали из файла STEP (печатает JSON)")
+    f.add_argument("file", type=Path, help="файл .stp или .step")
+    f.set_defaults(func=_cmd_from_step)
 
     s = actions.add_parser("schema", help="напечатать схему рецепта (JSON Schema)")
     s.set_defaults(func=_cmd_schema)
