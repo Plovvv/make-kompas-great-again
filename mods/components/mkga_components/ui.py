@@ -15,14 +15,15 @@ import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from mkga.core import constants as C, fasten, selection
 from mkga.core.kompas import com_thread
-from mkga.release_stage import label as stage_label
 from mkga.core.explain import explain
 from mkga.ui.base import WindowBase
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
+from mkga.ui.tooltip import Tooltip
 from mkga.ui.theme import Palette, screen_size
 
 from . import drawing, pictures, place, sets, stack_view
@@ -58,6 +59,50 @@ def default_folder() -> Path:
 
 
 TIGHT_HEIGHT = 760          # страница ниже этого (в пикселях при 100 %): тесное окно, чертежу отдаётся всё место
+
+class _RowTip(Tooltip):
+    """Полное название строки дерева у указателя, когда в узком блоке оно не помещается."""
+
+    def __init__(self, tree: ttk.Treeview):
+        super().__init__(tree, "", click=False)
+        self._row = ""
+        self._at = (0, 0)
+        tree.bind("<Motion>", self._motion, add="+")
+
+    def _motion(self, event) -> None:
+        self._at = (event.x_root, event.y_root)
+        row = self.widget.identify_row(event.y)
+        if row != self._row:
+            self._row = row
+            self.hide()
+            self.text = self.cut_text(row)
+            if self.text:
+                self._schedule()
+
+    def cut_text(self, row: str) -> str:
+        """Текст строки, если он не виден целиком, иначе пустая строка."""
+        tree = self.widget
+        if not row:
+            return ""
+        style = ttk.Style(tree)
+        font = tkfont.nametofont(str(style.lookup("Treeview", "font") or "TkDefaultFont"), root=tree)
+        indent = int(float(str(style.lookup("Treeview", "indent") or 20)))
+        depth, parent = 1, tree.parent(row)
+        while parent:
+            depth, parent = depth + 1, tree.parent(parent)
+        text = str(tree.item(row, "text"))
+        return text if font.measure(text) + depth * indent > tree.winfo_width() else ""
+
+    def hide(self, event=None) -> None:
+        if event is not None:                  # указатель ушёл или нажата кнопка: при возврате показать снова
+            self._row = ""
+        super().hide()
+
+    def show(self) -> None:
+        super().show()
+        if self._tip is not None:
+            self._tip.wm_geometry(f"+{self._at[0] + 16}+{self._at[1] + 16}")
+
 
 class ComponentsWindow(WindowBase):
     def __init__(self, ctx, catalog: Catalog, *, version: str = "", palette: Palette | None = None,
@@ -133,10 +178,7 @@ class ComponentsWindow(WindowBase):
 
         header = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         header.grid(row=0, column=0, sticky="ew")
-        header.columnconfigure(2, weight=1)
-        ttk.Label(header, text="Каталог комплектующих", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text=f"версия {stage_label(self.version)}" if self.version else "", style="Small.Muted.TLabel"
-                  ).grid(row=0, column=1, sticky="sw", padx=(t.pad_small, 0), pady=(0, t.px(6)))
+        header.columnconfigure(0, weight=1)
         pill, check = self.build_kompas_pill(header)
         pill.grid(row=0, column=3, sticky="e", padx=(0, t.pad_small))
         check.grid(row=0, column=4, sticky="e")
@@ -148,7 +190,7 @@ class ComponentsWindow(WindowBase):
 
         # Переключатель режима «Детали» | «Наборы крепежа» (T15): в шапке слева, виден в обоих режимах (отдельный ряд
         # над колонками не помещался по высоте на 1366x768)
-        self._build_mode_toggle(header).grid(row=0, column=2, sticky="w", padx=(t.pad, 0))
+        self._build_mode_toggle(header).grid(row=0, column=0, sticky="w")
 
         # Подвижные границы (T16): колонки «Каталог | Параметры | Чертёж» и ряды «колонки / файл».
         rows = Split(body, orient="vertical", key="components.rows", settings=settings)
@@ -263,6 +305,7 @@ class ComponentsWindow(WindowBase):
         sb.grid(row=2, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+        self._tree_tip = _RowTip(self.tree)
         ttk.Label(card, text="Поиск: обозначение, аналог или название", style="Card.Small.Muted.TLabel",
                   wraplength=t.px(170), justify="left").grid(row=3, column=0, columnspan=2, sticky="w",
                                                              pady=(t.pad_small, 0))
@@ -1859,7 +1902,7 @@ class ComponentsWindow(WindowBase):
             return
         where = drawing.render_tk(self.canvas, d, self.theme.palette, self.theme.font_small, w, h,
                                   dpi_scale=max(1.0, self.theme.px(10) / 10),
-                                  picture=pictures.picture_for(self.catalog.standards, std))
+                                  picture=pictures.picture_for(self.catalog.standards, std, size))
         names = list(d.caption) + ([("Общий вид", where)] if where else [])
         self.views_hint.configure(text="   ·   ".join(f"{name}: {side}" for name, side in names))
 

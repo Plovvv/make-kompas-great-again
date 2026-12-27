@@ -201,7 +201,9 @@ def all_tools(read_only: bool = False) -> list[Tool]:
     from . import company_tools
     from . import knowledge_tools
     from . import read_tools
+    from . import step_tools
     tools: list[Tool] = list(read_tools.TOOLS) + list(knowledge_tools.TOOLS) + list(company_tools.TOOLS)
+    tools += list(step_tools.TOOLS)          # размеры детали из STEP в рецепт (A31)
     try:
         from . import create_tools
     except ImportError:  # A05 ещё не подключена
@@ -220,6 +222,8 @@ def all_tools(read_only: bool = False) -> list[Tool]:
         tools += list(fasten_tools.TOOLS)
         from . import bulk_tools              # действия над всей сборкой (A32)
         tools += list(bulk_tools.TOOLS)
+        from . import export_tools            # экспорт всей сборки (A32 на ядре M05)
+        tools += list(export_tools.TOOLS)
         from . import drawing_tools           # чертёж по модели (A29)
         tools += list(drawing_tools.TOOLS)
         from . import automation_tools        # автоматизации (A34)

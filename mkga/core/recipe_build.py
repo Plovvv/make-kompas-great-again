@@ -58,6 +58,7 @@ class BuildResult:
     tree: list[dict]
     variables: tuple[str, ...] = ()        # параметры, ставшие внешними переменными детали (A33)
     linked: tuple[str, ...] = ()           # что связано с переменными: «операция N: depth = L»
+    flat_mm: tuple[float, ...] | None = None   # размер развёртки листа (длина, ширина), если была операция unfold
     embodiments: tuple[dict, ...] = ()     # исполнения: {"name", "params", "volume_mm3", "mass_g"} (A33)
 
     def close(self) -> None:
@@ -93,7 +94,7 @@ def build(recipe: dict, kompas) -> BuildResult:
         _close_quietly(part)       # созданный нами документ не оставляем открытым ни при какой ошибке
         raise
     return BuildResult(part=part, volume_mm3=volume, bbox_mm=bbox, tree=tree, variables=variables, linked=linked,
-                       embodiments=embodiments)
+                       embodiments=embodiments, flat_mm=getattr(part, "flat_size", None))
 
 
 # --- операции рецепта ---------------------------------------------------------------------------------
@@ -281,6 +282,20 @@ def _op_sheet_bend(part: Part, op: Mapping, _sketches, _features) -> Any:
     return part.sheet_flange(found[0], op["angle"], op["length"], radius, up=op["direction"] == "up")
 
 
+def _op_sheet_line_bend(part: Part, op: Mapping, _sketches, _features) -> Any:
+    """Сгиб листа по линии; радиус по умолчанию равен толщине листа."""
+    radius = op["radius"] if op["radius"] is not None else getattr(part, "sheet_thickness", None)
+    if radius is None:
+        raise RecipeError("сгиб по линии: нет листового тела (сначала операция sheet)")
+    start, end = op["line"]
+    return part.sheet_line_bend(start, end, op["fixed"], op["angle"], radius, up=op["direction"] == "up")
+
+
+def _op_unfold(part: Part, _op: Mapping, _sketches, _features) -> Any:
+    """Параметры развёртки в модели; размер развёртки остаётся в `part.flat_size`."""
+    return part.sheet_unfold()
+
+
 def _op_rib(part: Part, op: Mapping, _sketches, _features) -> Any:
     """Ребро жёсткости: замкнутый контур на плоскости, выдавленный симметрично на толщину ребра.
 
@@ -359,6 +374,8 @@ def _op_loft(part: Part, op: Mapping, sketches, _features) -> Any:
 _FEATURE_OPERATIONS = {
     "sheet": _op_sheet,
     "sheet_bend": _op_sheet_bend,
+    "unfold": _op_unfold,
+    "sheet_line_bend": _op_sheet_line_bend,
     "rib": _op_rib,
     "hole": _op_hole,
     "pattern_circular": _op_pattern_circular,

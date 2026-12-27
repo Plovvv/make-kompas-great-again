@@ -401,7 +401,7 @@ class AgentWindow(WindowBase):
         self.compose_left.grid(row=3, column=0, sticky="w", pady=(t.pad_small, 0))
         self.plus_btn = FlatButton(self.compose_left, t, text="+", command=self._show_plus_menu)
         self.plus_btn.grid(row=0, column=0, sticky="w")
-        # микрофон рядом с «+»: виден, только если человек сам включил голосовой ввод; строка состояния под кнопками
+        # микрофон рядом с «+»: до согласия на скачивание открывает окно с предупреждением; строка состояния под кнопками
         self.voice = VoiceControl(self, self.compose_left, self.input_card)
 
         # выбор модели рядом с «Отправить»; когда не помещается, уезжает отдельной строкой ниже (_place_selectors)

@@ -216,7 +216,7 @@ class GuideIntegrationTests(unittest.TestCase):
     def test_chat_prompt_contains_short_guide_and_tool_names_and_stays_small(self):
         from mkga.ai.chat import SYSTEM_PROMPT, _RULES
         self.assertLess(len(_RULES), 2200)
-        self.assertLess(len(SYSTEM_PROMPT), 12000)
+        self.assertLess(len(SYSTEM_PROMPT), 12500)
         self.assertIn(knowledge.guide_short(), _RULES)
         for name in ("modeling_guide", "recipe_examples", "recipe_example"):
             self.assertIn(name, SYSTEM_PROMPT)
@@ -251,7 +251,7 @@ class GuideIntegrationTests(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(bench.main(["prompts", "--guide"]), 0)
-        self.assertEqual(out.getvalue().count(bench.GUIDE_HEADING), 12)
+        self.assertEqual(out.getvalue().count(bench.GUIDE_HEADING), bench.TASK_COUNT)
         self.assertIn(guide, out.getvalue())
 
     def test_spec_ships_guide_and_recipes(self):

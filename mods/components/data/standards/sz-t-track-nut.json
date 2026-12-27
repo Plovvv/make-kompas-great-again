@@ -1,0 +1,72 @@
+{
+  "id": "sz-t-track-nut",
+  "category": "profiles",
+  "subcategory": "slot-hw",
+  "number": "(T-track, M6-M8)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Сухарь для T-track M6-M8",
+  "aliases": [
+    "Т-гайка для T-track"
+  ],
+  "kind_name": "Сухарь для T-track",
+  "full_name": "Сухарь (Т-гайка) для направляющей T-track",
+  "section": "other",
+  "shape": "hammer_nut",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "синий",
+        "color": "#1E5FBF",
+        "specularity": 0.45,
+        "shininess": 0.4
+      },
+      {
+        "name": "серебристый",
+        "color": "#C4C7CB",
+        "specularity": 0.65,
+        "shininess": 0.55
+      },
+      {
+        "name": "красный",
+        "color": "#C62828",
+        "specularity": 0.45,
+        "shininess": 0.4
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "Алюминиевый сплав",
+    "density": 2.7
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): B724 https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m6_siniy_b724/, B997 https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m6_serebristyy_b997/, B998 https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m6_krasnyy_b998/, B725 https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m8_serebristyy_b725/, B999 https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m8_krasnyy_b999/, C82 https://www.soberizavod.ru/catalog/sukhari_dlya_t_track/sukhar_dlya_t_track_m8_siniy_c82/",
+  "verified": false,
+  "notes": "Форма hammer_nut: тело 23×30 мм высотой 3 мм, шейка 19×30 мм высотой 5 мм, сквозное резьбовое отверстие. У B997-B999 и C82 скругления R0,5 и фаски 0,6×45° не моделируются; у B724 и B725 кромки острые. Резьба показывается условным изображением. Цвет (синий, серебристый, красный) задаётся вариантом «Цвет»; материал — алюминиевый сплав, плотность 2,7 г/см3. На сайте для M6 артикулы B724 (синий), B997 (серебристый), B998 (красный); для M8 — B725 (серебристый), B999 (красный), C82 (синий).",
+  "sizes": {
+    "M6": {
+      "d": 6,
+      "P": 1.0,
+      "l": 23,
+      "w": 30,
+      "h": 8,
+      "hb": 5,
+      "bw": 19,
+      "tp": 0,
+      "th": 0
+    },
+    "M8": {
+      "d": 8,
+      "P": 1.25,
+      "l": 23,
+      "w": 30,
+      "h": 8,
+      "hb": 5,
+      "bw": 19,
+      "tp": 0,
+      "th": 0
+    }
+  }
+}

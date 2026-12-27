@@ -121,20 +121,19 @@ class VersionsWindow(WindowBase):
         root.columnconfigure(0, weight=1)
         root.rowconfigure(2, weight=1)
 
-        head = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, 0))
+        head = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         head.grid(row=0, column=0, sticky="ew")
         head.columnconfigure(0, weight=1)
-        ttk.Label(head, text=MOD_TITLE, style="Title.TLabel").grid(row=0, column=0, sticky="w")
         self.folder_var = tk.StringVar(value=self._folder_text())
-        ttk.Label(head, textvariable=self.folder_var, style="Small.Muted.TLabel").grid(row=1, column=0, sticky="w")
+        ttk.Label(head, textvariable=self.folder_var, style="Small.Muted.TLabel").grid(row=0, column=0, sticky="w")
         pill, check = self.build_kompas_pill(head)
-        pill.grid(row=0, column=1, rowspan=2, padx=(t.pad, t.pad_small))
-        check.grid(row=0, column=2, rowspan=2)
+        pill.grid(row=0, column=1, padx=(t.pad, t.pad_small))
+        check.grid(row=0, column=2)
         self.folder_btn = ttk.Button(head, text="Проект  ▾", style="Ghost.TButton", command=self.show_project_menu)
-        self.folder_btn.grid(row=0, column=3, rowspan=2, padx=(t.pad_small, 0))
+        self.folder_btn.grid(row=0, column=3, padx=(t.pad_small, 0))
         self.refresh_btn = ttk.Button(head, text=self.label("Обновить", "refresh"), style="Ghost.TButton",
                                       command=self.refresh)
-        self.refresh_btn.grid(row=0, column=4, rowspan=2, padx=(t.pad_small, 0))
+        self.refresh_btn.grid(row=0, column=4, padx=(t.pad_small, 0))
         self._buttons += [self.folder_btn, self.refresh_btn]
 
         self._build_toolbar(root).grid(row=1, column=0, sticky="ew", padx=t.pad, pady=(t.pad_small, 0))

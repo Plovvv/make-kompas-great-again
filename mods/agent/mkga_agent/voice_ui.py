@@ -1,6 +1,7 @@
 """Голосовой ввод в окне агента: кнопка микрофона у поля ввода и окно «Голосовой ввод» (скачать, выключить, удалить).
 
-Функция выключена, пока человек сам не скачает модель. Распознанный текст только вставляется в поле:
+Кнопка видна всегда, а сама функция выключена, пока человек не согласится скачать модель: до этого нажатие на
+микрофон открывает окно с предупреждением. Распознанный текст только вставляется в поле:
 отправляет человек. Логика без окна: `mkga.ai.voice` и `mkga.ai.microphone`.
 """
 
@@ -17,14 +18,14 @@ from mkga.ui.theme import geometry_over
 
 __all__ = ["VoiceControl", "VoiceDialog", "explanation"]
 
-ENABLED_KEY = "voice.enabled"
+BUTTON_KEY = "voice.button"        # показывать ли кнопку; по умолчанию да
 MAX_SECONDS = 120
 MIN_SECONDS = 0.4
 
 
 def explanation(pin: dict | None = None) -> str:
     size = voice.megabytes(voice.download_bytes(pin))
-    return ("Рядом с полем ввода появится кнопка микрофона: нажали, сказали, нажали ещё раз, и текст окажется "
+    return ("Голосовой ввод: нажали на микрофон, сказали, нажали ещё раз, и текст окажется "
             "в поле. Отправляете его вы сами.\n\n"
             "Речь распознаётся только на этом компьютере. Запись никуда не отправляется и после распознавания "
             "удаляется. Интернет нужен один раз, чтобы скачать модель. Русский язык.\n\n"
@@ -104,21 +105,21 @@ class VoiceControl:
         self.button.bind("<Escape>", lambda _e: self.cancel())
         self.refresh()
 
-    # --- включено ли ------------------------------------------------------------------------------
+    # --- кнопка -----------------------------------------------------------------------------------
     @property
-    def enabled(self) -> bool:
+    def button_wanted(self) -> bool:
         settings = getattr(self.window.ctx, "settings", None)
-        return bool(settings.get(ENABLED_KEY, False)) if settings is not None else False
+        return bool(settings.get(BUTTON_KEY, True)) if settings is not None else True
 
-    def set_enabled(self, value: bool) -> None:
-        self.window.ctx.settings.set(ENABLED_KEY, bool(value))
+    def show_button(self, value: bool) -> None:
+        self.window.ctx.settings.set(BUTTON_KEY, bool(value))
         if not value:
             self.cancel()
         self.refresh()
 
     def refresh(self) -> None:
-        """Кнопка видна, только если человек включил функцию и модель на месте."""
-        if self.enabled and voice.supported() is None and voice.is_installed():
+        """Кнопка видна везде, где голосовой ввод возможен, пока человек сам её не убрал."""
+        if self.button_wanted and voice.supported() is None:
             self.button.grid()
         else:
             self.button.grid_remove()
@@ -146,7 +147,10 @@ class VoiceControl:
 
     def toggle(self) -> None:
         if self.button.mode == "idle":
-            self.start()
+            if voice.is_installed():
+                self.start()
+            else:
+                self.open_dialog()          # сначала предупреждение и согласие на скачивание
         elif self.button.mode == "recording":
             self.finish()
 
@@ -292,9 +296,9 @@ class VoiceDialog(tk.Toplevel):
             size = voice.megabytes(voice.installed_bytes())
             self._label(f"Модель распознавания установлена и занимает {size} МБ.\nРечь распознаётся на этом "
                         "компьютере и никуда не отправляется.")
-            self.enabled_var = tk.BooleanVar(master=self, value=self.control.enabled)
-            ttk.Checkbutton(self.body, text="Показывать кнопку микрофона у поля ввода", variable=self.enabled_var,
-                            command=lambda: self.control.set_enabled(self.enabled_var.get())).grid(
+            self.button_var = tk.BooleanVar(master=self, value=self.control.button_wanted)
+            ttk.Checkbutton(self.body, text="Показывать кнопку микрофона у поля ввода", variable=self.button_var,
+                            command=lambda: self.control.show_button(self.button_var.get())).grid(
                 sticky="w", pady=(t.pad, 0))
         else:
             self._label(problem or explanation())
@@ -363,8 +367,9 @@ class VoiceDialog(tk.Toplevel):
         self._thread = None
         kind, text = state["end"]
         if kind == "ok":
-            self.control.set_enabled(True)
-            self.render("Готово: у поля ввода появилась кнопка микрофона.")
+            self.control.show_button(True)
+            self.control.say("")
+            self.render("Готово: нажмите на микрофон у поля ввода и говорите.")
         else:
             self.render(text, error=kind == "error")
         self._place(self.control.window)
@@ -383,7 +388,6 @@ class VoiceDialog(tk.Toplevel):
             self.control.refresh()
             self.render(str(exc), error=True)
             return
-        self.control.set_enabled(False)
         self.control.say("")
         self.render(f"Модель удалена, освобождено {size} МБ.")
         self._place(self.control.window)

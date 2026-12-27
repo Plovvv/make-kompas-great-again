@@ -16,7 +16,7 @@ import contextlib
 import re
 import shutil
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
@@ -29,6 +29,8 @@ SUFFIXES = {"step": ".stp", "stl": ".stl", "dxf": ".dxf", "pdf": ".pdf"}
 DEFAULT_TEMPLATE = "{обозначение} {наименование} - {количество} шт"
 TEMPLATE_FIELDS = ("обозначение", "наименование", "количество", "исполнение", "файл")
 MAX_DEPTH = 8
+ALL_EMBODIMENTS = "all"
+MARKING_FULL = -1                    # IEmbodiment.GetMarking: обозначение целиком
 MAX_NAME = 120                       # длина имени без расширения: запас до предела пути Windows
 MAX_FILE_MB = 1024
 
@@ -53,6 +55,9 @@ class Item:
     level: int = 0
     sheet: bool = False              # листовая деталь (есть листовое тело)
     embodiments: int = 1
+    current_embodiment: int = 0      # исполнение, которое сохранено в файле текущим
+    embodiment_markings: list[str] = field(default_factory=list)
+    embodiment: int | None = None    # что выгружать в этом задании; None: как сохранено в файле
     drawing: Path | None = None
     drawing_candidates: list[Path] = field(default_factory=list)
     error: str | None = None
@@ -60,6 +65,17 @@ class Item:
     @property
     def label(self) -> str:
         return " ".join(p for p in (self.marking, self.title) if p) or self.path.stem
+
+    def embodiment_label(self, index: int) -> str:
+        """Как назвать исполнение человеку: обозначение, а без него номер."""
+        marking = self.embodiment_markings[index] if index < len(self.embodiment_markings) else ""
+        base = "основное" if index == 0 else f"исполнение {index}"
+        return f"{base} ({marking})" if marking else base
+
+    def variant(self, index: int) -> "Item":
+        """Эта же деталь в исполнении `index`: со своим обозначением для имени файла."""
+        marking = self.embodiment_markings[index] if index < len(self.embodiment_markings) else ""
+        return replace(self, embodiment=index, marking=marking or self.marking)
 
     def available(self, fmt: str) -> bool:
         """Можно ли вообще получить этот формат из этой строки."""
@@ -114,6 +130,23 @@ def read_part_info(kompas, item: Item) -> None:
                 item.sheet = int(com_iface.get(top, "ISheetMetalContainer", "SheetMetalBodies").Count) > 0
             with contextlib.suppress(Exception):
                 item.embodiments = max(1, int(com_iface.get(doc, "IEmbodimentsManager", "EmbodimentCount")))
+            if item.embodiments > 1:
+                _read_embodiments(doc, item)
+
+
+def _read_embodiments(doc, item: Item) -> None:
+    """Обозначения исполнений и номер текущего; что не прочиталось, остаётся пустым."""
+    manager = "IEmbodimentsManager"
+    with contextlib.suppress(Exception):
+        item.current_embodiment = int(com_iface.get(doc, manager, "CurrentEmbodimentIndex"))
+    markings = []
+    for index in range(item.embodiments):
+        marking = ""
+        with contextlib.suppress(Exception):
+            entry = com_iface.get(doc, manager, "Embodiment", index)
+            marking = str(com_iface.call(entry, "IEmbodiment", "GetMarking", MARKING_FULL, False) or "").strip()
+        markings.append(marking)
+    item.embodiment_markings = markings
 
 
 def find_drawings(model: Path, marking: str = "") -> list[Path]:
@@ -213,8 +246,8 @@ def read_items(kompas, path: str | Path, *, on_step: Callable[[str], None] | Non
             listing.warnings.append(f"{item.label}: подходящих чертежей {len(item.drawing_candidates)}, "
                                     f"выбран {item.drawing.name}")
         if item.embodiments > 1:
-            listing.warnings.append(f"{item.label}: исполнений {item.embodiments}. Выгружается только то, что "
-                                    "сохранено в файле текущим; выбор исполнения пока не сделан.")
+            listing.warnings.append(f"{item.label}: исполнений {item.embodiments}. Если не выбрать другое, "
+                                    "выгружается то, что сохранено в файле.")
     return listing
 
 
@@ -251,8 +284,11 @@ def file_name(item: Item, template: str = DEFAULT_TEMPLATE) -> str:
     title = item.title.strip()
     if not title and not item.marking.strip():
         title = item.path.stem
+    number = execution.group(1) if execution else ""
+    if not number and item.embodiment:
+        number = f"{item.embodiment:02d}"
     values = {"обозначение": item.marking.strip(), "наименование": title, "количество": str(item.quantity),
-              "исполнение": execution.group(1) if execution else "", "файл": item.path.stem}
+              "исполнение": number, "файл": item.path.stem}
     text = re.sub(r"\{([^{}]*)\}", lambda m: values.get(m.group(1), m.group(0)), template)
     text = re.sub(r"\(\s*\)|\[\s*\]", "", text)                       # пустые скобки от пустых полей
     return safe_name(text.strip(" -_,"))
@@ -268,11 +304,35 @@ class Job:
     renamed: bool = False            # имя совпало с другим и получило номер
 
 
+def _variants(item: Item, choice: int | str | None) -> list[Item]:
+    if item.embodiments < 2 or choice is None:
+        return [item]
+    if choice == ALL_EMBODIMENTS:
+        return [item.variant(i) for i in range(item.embodiments)]
+    if not 0 <= int(choice) < item.embodiments:
+        raise ExportError(f"{item.label}: нет исполнения {choice}")
+    return [item.variant(int(choice))]
+
+
+def _variant_name(item: Item, template: str) -> str:
+    """Имя файла; исполнения различаются номером, если шаблон сам их не различает."""
+    base = file_name(item, template)
+    if not item.embodiment or "{исполнение}" in template:
+        return base
+    own = item.embodiment_markings[item.embodiment] if item.embodiment < len(item.embodiment_markings) else ""
+    if own and own != item.embodiment_markings[0] and "{обозначение}" in template:
+        return base
+    return safe_name(f"{base[:MAX_NAME - 10]} исп. {item.embodiment}")
+
+
 def make_plan(items: Iterable[Item], selection: Mapping[str, Sequence[str]], folder: str | Path,
               template: str = DEFAULT_TEMPLATE, *, subfolders: bool = False,
-              overwrite: bool = False) -> list[Job]:
+              overwrite: bool = False,
+              executions: Mapping[str, int | str] | None = None) -> list[Job]:
     """Что будет создано. `selection`: ключ детали (`str(item.path)`) -> выбранные форматы.
 
+    `executions`: ключ детали -> номер исполнения или `ALL_EMBODIMENTS`; без записи деталь выгружается как
+    сохранена. PDF чертежа один на деталь, от исполнения не зависит.
     Совпавшие имена получают « (2)», « (3)»; существующий файл помечается «skip», если перезапись не разрешена.
     Диск не меняется.
     """
@@ -294,22 +354,24 @@ def make_plan(items: Iterable[Item], selection: Mapping[str, Sequence[str]], fol
             sources.add(_key(item.drawing.resolve()))
     for item in items:
         chosen = selection.get(str(item.path)) or ()
+        variants = _variants(item, (executions or {}).get(str(item.path)))
         for fmt in FORMATS:
             if fmt not in chosen or not item.available(fmt):
                 continue
-            base = file_name(item, template)
-            where = out / fmt.upper() if subfolders else out
-            target, number = where / (base + SUFFIXES[fmt]), 1
-            while _key(target) in taken:
-                number += 1
-                target = where / f"{base} ({number}){SUFFIXES[fmt]}"
-            taken.add(_key(target))
-            if _key(target.resolve()) in sources:
-                raise ExportError(f"Экспорт затронул бы исходный файл: {target}")
-            status = "create"
-            if target.exists():
-                status = "overwrite" if overwrite else "skip"
-            jobs.append(Job(item, fmt, target, status, renamed=number > 1))
+            for variant in ([item] if fmt == "pdf" else variants):
+                base = _variant_name(variant, template)
+                where = out / fmt.upper() if subfolders else out
+                target, number = where / (base + SUFFIXES[fmt]), 1
+                while _key(target) in taken:
+                    number += 1
+                    target = where / f"{base} ({number}){SUFFIXES[fmt]}"
+                taken.add(_key(target))
+                if _key(target.resolve()) in sources:
+                    raise ExportError(f"Экспорт затронул бы исходный файл: {target}")
+                status = "create"
+                if target.exists():
+                    status = "overwrite" if overwrite else "skip"
+                jobs.append(Job(variant, fmt, target, status, renamed=number > 1))
     return jobs
 
 

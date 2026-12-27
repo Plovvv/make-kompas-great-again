@@ -1,4 +1,4 @@
-"""Голосовой ввод в окне агента: выключен по умолчанию, кнопка, вставка текста, понятные причины отказа."""
+"""Голосовой ввод в окне агента: кнопка и согласие на скачивание, вставка текста, понятные причины отказа."""
 
 from __future__ import annotations
 
@@ -55,15 +55,20 @@ class VoiceWindowTests(unittest.TestCase):
     def shown(self) -> bool:
         return bool(self.voice.button.grid_info())
 
-    def test_off_until_the_person_turns_it_on(self):
-        self.assertFalse(self.shown())
-        self.voice.set_enabled(True)
+    def test_button_is_there_and_first_click_asks_before_download(self):
         self.assertTrue(self.shown())
-        self.voice.set_enabled(False)
+        with mock.patch.object(voice, "is_installed", lambda *a, **k: False), \
+                mock.patch.object(voice, "install") as install:
+            self.voice.toggle()
+            dialog = self.voice._dialog
+            self.assertIn("install", dialog.buttons)
+            self.assertEqual(self.voice.button.mode, "idle")
+            install.assert_not_called()
+            dialog.close()
+        self.voice.show_button(False)
         self.assertFalse(self.shown())
 
     def test_speech_is_inserted_but_not_sent(self):
-        self.voice.set_enabled(True)
         self.voice.transcribe = lambda pcm: "Фаска 2 мм."
         self.window._fill_input("Втулка")
         self.window.input.mark_set("insert", "end-1c")
@@ -76,7 +81,6 @@ class VoiceWindowTests(unittest.TestCase):
         self.assertFalse(self.window._running)
 
     def test_silence_failure_and_cancel_say_why(self):
-        self.voice.set_enabled(True)
         before = self.window._input_text()
         with mock.patch.object(FakeRecorder, "pcm", b"\0\0" * voice.RATE):
             self.voice.toggle()
@@ -101,14 +105,12 @@ class VoiceWindowTests(unittest.TestCase):
             dialog = self.voice._dialog
             self.assertEqual(dialog.buttons["install"].cget("text"), "Скачать 194 МБ и включить")
             dialog.close()
-        self.voice.set_enabled(True)
         self.voice.open_dialog()
         dialog = self.voice._dialog
         with mock.patch.object(voice, "remove") as remove, \
                 mock.patch("mkga_agent.voice_ui.messagebox.askyesno", return_value=True):
             dialog.remove()
         remove.assert_called_once_with()
-        self.assertFalse(self.voice.enabled)
         dialog.close()
 
 

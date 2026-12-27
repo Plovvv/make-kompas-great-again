@@ -16,7 +16,6 @@ from pathlib import Path
 from tkinter import filedialog, simpledialog, ttk
 
 from mkga.core.api5 import document_path
-from mkga.release_stage import label as stage_label
 from mkga.ui.scroll import ScrollFrame
 from mkga.ui.split import Split
 from mkga.ui.theme import Palette
@@ -98,21 +97,21 @@ class BomWindow(ModWindow):
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
-        # Шапка: название и версия слева, под ними три шага; справа статус КОМПАСа и «Как пользоваться»
-        header = ttk.Frame(root, padding=(t.pad, t.pad, t.pad, t.pad_small))
+        # Шапка: три шага, справа статус КОМПАСа (только в своём окне) и «Как пользоваться».
+        # Названия мода здесь нет: оно стоит на вкладке или в заголовке окна.
+        header = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(0, weight=1)
-        ttk.Label(header, text=title, style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text=f"Версия мода {stage_label(version)}" if version else "", style="Small.Muted.TLabel"
-                  ).grid(row=1, column=0, sticky="w")
-        ttk.Label(header, text=help_mod.STEPS_SUMMARY, style="Small.Muted.TLabel", wraplength=t.px(980),
-                  justify="left").grid(row=2, column=0, columnspan=4, sticky="w", pady=(t.pad_small, 0))
+        steps = ttk.Label(header, text=help_mod.STEPS_SUMMARY, style="Small.Muted.TLabel", justify="left")
+        steps.grid(row=0, column=0, sticky="ew")
+        steps.bind("<Configure>", lambda e: steps.configure(wraplength=max(t.px(200), e.width)), add="+")
         pill, check = self.build_kompas_pill(header)
-        pill.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, t.pad_small))
-        check.grid(row=0, column=2, rowspan=2, sticky="e")
+        if not self.embedded:
+            pill.grid(row=0, column=1, sticky="e", padx=(t.pad_small, t.pad_small))
+            check.grid(row=0, column=2, sticky="e")
         self.help_btn = ttk.Button(header, text=self.label("Как пользоваться", "info"), style="Ghost.TButton",
                                    command=self._toggle_help)
-        self.help_btn.grid(row=0, column=3, rowspan=2, sticky="e", padx=(t.pad_small, 0))
+        self.help_btn.grid(row=0, column=3, sticky="e", padx=(t.pad_small, 0))
 
         body = ttk.Frame(root, padding=(t.pad, t.pad_small, t.pad, 0))
         body.grid(row=1, column=0, sticky="nsew")

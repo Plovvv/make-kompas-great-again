@@ -1,0 +1,96 @@
+{
+  "id": "sz-sukhar-slot-a",
+  "category": "profiles",
+  "subcategory": "slot-hw",
+  "number": "(паз 6, 8, 10, серия A)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Сухарь пазовый, исполнение 2",
+  "aliases": [],
+  "kind_name": "Сухарь пазовый",
+  "full_name": "Сухарь пазовый для профильной системы",
+  "section": "other",
+  "shape": "slot_block",
+  "material": {
+    "name": "Сталь (оцинкованная)",
+    "density": 7.85
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): A263 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m4_paz_6_a263/, A264 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m5_paz_6_a264/, A265 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_m6_paz_6_a265/, A269 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m8_paz_8_a269/, A270 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_10/sukhar_pazovyy_m10_paz_10_a270/, A605 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_8/sukhar_pazovyy_m3_paz_8_a605/",
+  "verified": false,
+  "notes": "Форма slot_block: шейка, полки и скос снизу; наружные скругления и фаски кромок не моделируются, резьба показывается условным изображением. У A264 и A265 резьба на модели производителя выполнена реальными витками, здесь условная; у A264 и A265 наружный размер по STEP 9,64 мм, принято 9,6 по чертежу. У A269 не моделируется продольная V-канавка на верхней грани (ширина 1, глубина 0,5), у A605 — скругления R1. У A270 ширина bb снята с чертежа (12,3), по модели 12,5. Масса по плотности стали 7,85 г/см3.",
+  "sizes": {
+    "M3 паз 8": {
+      "d": 3,
+      "P": 0.5,
+      "B": 15.7,
+      "b": 8,
+      "H": 5.8,
+      "h": 4.3,
+      "hc": 2.3,
+      "bb": 10.5,
+      "L": 15.7,
+      "c": 1.5
+    },
+    "M4 паз 6": {
+      "d": 4,
+      "P": 0.7,
+      "B": 9.6,
+      "b": 6,
+      "H": 4.5,
+      "h": 3,
+      "hc": 2,
+      "bb": 6,
+      "L": 9.8,
+      "c": 0.5
+    },
+    "M5 паз 6": {
+      "d": 5,
+      "P": 0.8,
+      "B": 9.6,
+      "b": 6,
+      "H": 4.5,
+      "h": 3,
+      "hc": 3,
+      "bb": 6,
+      "L": 9.8,
+      "c": 0.8
+    },
+    "M6 паз 6": {
+      "d": 6,
+      "P": 1.0,
+      "B": 9.6,
+      "b": 6,
+      "H": 4.5,
+      "h": 3,
+      "hc": 3,
+      "bb": 6,
+      "L": 9.3,
+      "c": 0.4
+    },
+    "M8 паз 8": {
+      "d": 8,
+      "P": 1.25,
+      "B": 16,
+      "b": 8,
+      "H": 6,
+      "h": 4,
+      "hc": 2,
+      "bb": 9,
+      "L": 15.5,
+      "c": 0
+    },
+    "M10 паз 10": {
+      "d": 10,
+      "P": 1.5,
+      "B": 18,
+      "b": 10,
+      "H": 8.5,
+      "h": 5.5,
+      "hc": 2.5,
+      "bb": 12.3,
+      "L": 15.8,
+      "c": 0.7
+    }
+  }
+}
