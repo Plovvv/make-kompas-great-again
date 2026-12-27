@@ -90,7 +90,9 @@ def body_of(shape, dims, length):
 def signature(body, scale: float = 1.0) -> str:
     """Отпечаток построения: картинка устарела, когда форма или размеры изменились."""
     def r(v):
-        return round(v / scale, 3) + 0.0 if math.isfinite(v) else str(v)     # +0.0: без «-0.0», разные libm
+        # Сдвиг уводит границу округления от «круглых» чисел: там sin и cos из libm Linux и Windows, различаясь
+        # в последнем знаке, давали разные отпечатки. +0.0: без «-0.0».
+        return round(v / scale + 0.000137, 3) + 0.0 if math.isfinite(v) else str(v)
 
     parts = []
     for op in body.ops:
