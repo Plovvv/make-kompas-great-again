@@ -169,6 +169,8 @@
 | `sob-corner-inner` | inner_threaded | Уголок внутр. · СОБЕРИЗАВОД | СОБЕРИЗАВОД | [ссылка](https://soberizavod.ru/catalog/vnutrennie_uglovye_soediniteli/) | #75 | нет | оставить |  |
 | `sz-end-cap` | end_cap | Заглушка торцевая 20-60 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_20_h17/) | a0d4bf7 | нет | оставить |  |
 | `sz-end-cap-alu` | cap_plate | Заглушка торцевая алюминиевая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/alyuminievaya_tortsevaya_zaglushka_20kh20_chernaya_b510/) | 4a0dd97 | нет | оставить |  |
+| `sz-end-cap-corner` | end_cap_l | Заглушка торцевая угловая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_30/zaglushka_tortsevaya_60_kh_60_22_c22/) |  | нет | оставить |  |
+| `sz-end-cap-round` | end_cap_quarter | Заглушка торцевая радиусная | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_20r_f36/) |  | нет | оставить |  |
 | `sz-end-cap-wide` | end_cap_grid | Заглушка торцевая широкая | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_60_h27/) | 5bd7d32 | нет | оставить |  |
 | `sz-slot-cover` | slot_cap | Заглушка в паз 6-10 | СОБЕРИЗАВОД | [ссылка](https://www.soberizavod.ru/catalog/zaglushki_dlya_paza/zaglushka_dlya_paza_6_mm_chernaya_z15/) | a0d4bf7 | нет | оставить |  |
 | `ldo-gt2-toothed-idler` | pulley_gt2 | Ролик натяжной GT2 · LDO | LDO | [ссылка](https://ooznest.co.uk/wp-content/uploads/2020/02/2GT-Toothed-Idler-20-Tooth-5mm-Bore-6mm-Belt-Drawing.pdf) | 1d85b26 | нет | переименовано |  |

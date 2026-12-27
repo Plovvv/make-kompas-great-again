@@ -1,0 +1,96 @@
+{
+  "id": "sz-end-cap-round",
+  "category": "profiles",
+  "subcategory": "caps",
+  "number": "(торцевая, радиусная)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Заглушка торцевая радиусная",
+  "aliases": [],
+  "kind_name": "Заглушка торцевая",
+  "full_name": "Заглушка торцевая для радиусного профиля",
+  "section": "other",
+  "shape": "end_cap_quarter",
+  "variants": {
+    "label": "Цвет",
+    "values": [
+      {
+        "name": "чёрная",
+        "color": "#202124",
+        "specularity": 0.35,
+        "shininess": 0.35
+      },
+      {
+        "name": "серая",
+        "color": "#8C9096",
+        "specularity": 0.3,
+        "shininess": 0.3
+      }
+    ]
+  },
+  "hide_default_variant": true,
+  "material": {
+    "name": "АБС-пластик",
+    "density": 1.05
+  },
+  "file_template": "{kind_name} {size}[ - {variant}]",
+  "title_template": "{full_name} {size}[, {variant}]",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): F36 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_20/zaglushka_tortsevaya_20_kh_20r_f36/, F21 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_40/zaglushka_tortsevaya_40_kh_40r_f21/, F22 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_45/zaglushka_tortsevaya_45_kh_45r_f22/",
+  "verified": false,
+  "notes": "Крышка в четверть круга. Скругление верхней кромки, защёлки у 20x20R и логотип не моделируются, конусность штырьков заменена средним диаметром. Объём отличается от модели производителя не более чем на 2 %.",
+  "sizes": {
+    "20x20R": {
+      "A": 20,
+      "Ra": 20.5,
+      "t": 4.1,
+      "top": 2,
+      "wall": 1.4,
+      "R": 1,
+      "b": 4.75,
+      "bi": 2.24,
+      "bp": 7.9,
+      "cd": 6,
+      "ch": 3.25,
+      "e": 0,
+      "d": 0,
+      "di": 0,
+      "p": 0,
+      "rib": 0
+    },
+    "40x40R": {
+      "A": 40,
+      "Ra": 40,
+      "t": 5,
+      "top": 2,
+      "wall": 2.2,
+      "R": 1,
+      "b": 12.1,
+      "bi": 9,
+      "bp": 8.6,
+      "cd": 0,
+      "ch": 0,
+      "e": 5,
+      "d": 4.6,
+      "di": 2.8,
+      "p": 8.2,
+      "rib": 0
+    },
+    "45x45R": {
+      "A": 45,
+      "Ra": 45,
+      "t": 5,
+      "top": 2,
+      "wall": 0.8,
+      "R": 1,
+      "b": 12.1,
+      "bi": 9,
+      "bp": 9.2,
+      "cd": 0,
+      "ch": 0,
+      "e": 6,
+      "d": 7.8,
+      "di": 4.3,
+      "p": 9.5,
+      "rib": 1.6
+    }
+  }
+}
