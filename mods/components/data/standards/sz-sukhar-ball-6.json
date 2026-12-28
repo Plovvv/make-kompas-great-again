@@ -1,0 +1,72 @@
+{
+ "id": "sz-sukhar-ball-6",
+ "category": "profiles",
+ "subcategory": "slot-hw",
+ "number": "(с фиксатором)",
+ "vendor": "СОБЕРИЗАВОД",
+ "tree_name": "Сухарь пазовый с фиксатором, паз 6",
+ "aliases": [],
+ "kind_name": "Сухарь пазовый",
+ "full_name": "Сухарь пазовый с фиксатором",
+ "section": "other",
+ "shape": "ball_nut",
+ "material": {
+  "name": "Сталь (оцинкованная)",
+  "density": 7.85
+ },
+ "file_template": "{kind_name} с фиксатором {size}",
+ "title_template": "{full_name} {size}",
+ "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): A134 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_s_fiksatorom_m3_paz_6_a134/, A135 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_s_fiksatorom_m4_paz_6_a135/, A136 https://www.soberizavod.ru/catalog/sukhari_pazovye_paz_6/sukhar_pazovyy_s_fiksatorom_m5_paz_6_a136/",
+ "verified": false,
+ "notes": "Шарик показан выступающим из нижней грани сегментом сферы (гнездо и пружина внутри сухаря не моделируются, поэтому объём больше, чем у модели производителя, на объём гнезда); скругления и фаски не моделируются, скруглённый низ заменён плоским. ",
+ "sizes": {
+  "M3 паз 6": {
+   "d": 3,
+   "P": 0.5,
+   "B": 8,
+   "b": 6,
+   "H": 4.3,
+   "h": 3.8,
+   "hc": 3.8,
+   "bb": 2.5,
+   "R": 4,
+   "L": 13,
+   "zt": 4,
+   "zb": -4,
+   "db": 3,
+   "hp": 0.8
+  },
+  "M4 паз 6": {
+   "d": 4,
+   "P": 0.7,
+   "B": 8,
+   "b": 6,
+   "H": 4.3,
+   "h": 3.8,
+   "hc": 3.8,
+   "bb": 2,
+   "R": 7.123,
+   "L": 13,
+   "zt": -2.5,
+   "zb": 4,
+   "db": 3,
+   "hp": 0.5
+  },
+  "M5 паз 6": {
+   "d": 5,
+   "P": 0.8,
+   "B": 8.14,
+   "b": 5.8,
+   "H": 4.53,
+   "h": 3.73,
+   "hc": 3.57,
+   "bb": 1.6,
+   "R": 0,
+   "L": 13,
+   "zt": 2,
+   "zb": -4,
+   "db": 3,
+   "hp": 0.5
+  }
+ }
+}

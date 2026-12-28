@@ -1,0 +1,80 @@
+{
+ "id": "sz-end-cap-sector",
+ "category": "profiles",
+ "subcategory": "caps",
+ "number": "(торцевая)",
+ "vendor": "СОБЕРИЗАВОД",
+ "tree_name": "Заглушка торцевая секторная",
+ "aliases": [],
+ "kind_name": "Заглушка торцевая",
+ "full_name": "Заглушка торцевая для радиусного профиля R45",
+ "section": "other",
+ "shape": "end_cap_sector",
+ "variants": {
+  "label": "Цвет",
+  "values": [
+   {
+    "name": "чёрная",
+    "color": "#202124",
+    "specularity": 0.35,
+    "shininess": 0.35
+   },
+   {
+    "name": "серая",
+    "color": "#8C9096",
+    "specularity": 0.3,
+    "shininess": 0.3
+   }
+  ]
+ },
+ "hide_default_variant": true,
+ "material": {
+  "name": "АБС-пластик",
+  "density": 1.05
+ },
+ "file_template": "{kind_name} {size}[ - {variant}]",
+ "title_template": "{full_name} {size}[, {variant}]",
+ "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): A797 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_30/zaglushka_tortsevaya_30_kh_30r45_a797/, A798 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_40/zaglushka_tortsevaya_40_kh_40r45_a798/",
+ "verified": false,
+ "notes": "Скругления углов и кромок, прорези и фаски штырьков не моделируются. Объём отличается от модели производителя не более чем на 3 %.",
+ "sizes": {
+  "30x30R45": {
+   "a1": 22.5,
+   "v1": 5.97,
+   "Rw": 45,
+   "a2": 11.75,
+   "v2": -22.04,
+   "Rn": 45,
+   "xs": 9.62,
+   "vs": -15.94,
+   "t": 5,
+   "top": 3,
+   "wall": 2,
+   "d": 10,
+   "di": 6,
+   "p": 8,
+   "hb": 7.5,
+   "ds": 4,
+   "dsi": 2.5
+  },
+  "40x40R45": {
+   "a1": 30.19,
+   "v1": 13.74,
+   "Rw": 79.65,
+   "a2": 15.12,
+   "v2": -22.63,
+   "Rn": 40.28,
+   "xs": 12.64,
+   "vs": -16.24,
+   "t": 5.15,
+   "top": 3.15,
+   "wall": 2,
+   "d": 12,
+   "di": 8,
+   "p": 8,
+   "hb": 0,
+   "ds": 5.1,
+   "dsi": 2
+  }
+ }
+}

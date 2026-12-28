@@ -49,6 +49,9 @@ TURN: dict[str, tuple[float, float, float]] = {
     "end_cap": (180.0, 0.0, 0.0),                     # штырями к зрителю, иначе это просто пластинка
     "end_cap_l": (180.0, 0.0, 0.0),
     "end_cap_quarter": (180.0, 0.0, 0.0),
+    "end_cap_sector": (180.0, 0.0, 0.0),
+    "end_cap_triangle": (180.0, 0.0, 0.0),
+    "end_cap_bend": (180.0, 0.0, 0.0),
 }
 
 

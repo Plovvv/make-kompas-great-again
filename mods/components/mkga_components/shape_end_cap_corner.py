@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 
+from .shape_end_cap import _chord_area
 from .shapes import Shape, ShapeError, _need, _positive
 
 L_NAMES = ("A", "t", "top", "wall", "R", "d", "di", "p")
@@ -247,8 +248,11 @@ def _check_quarter(dims, length):
     def inside(x, y, r):
         return min(x, y) - r >= w - 1e-9 and math.hypot(x + o, y + o) + r <= Ra - w
 
-    for pin in _pins(dims):
-        _check_pin(*pin, inside)
+    big, *small = _pins(dims)
+    _check_pin(*big, inside)
+    for x, y, d, di, p in small:                     # малый штырёк может заходить в бортик, отверстие нет
+        _check_pin(x, y, d, di, p, lambda x, y, r: min(x, y) - di / 2 >= w - 1e-9 and min(x, y) - r >= 0
+                   and math.hypot(x + o, y + o) + r <= Ra - w)
     if dims["cd"] and not (dims["bi"] < dims["cd"] and 0 < dims["ch"] < dims["t"] - dims["top"] + dims["bp"]
                            and inside(A / 2, A / 2, dims["cd"] / 2.0)):
         raise ShapeError("буртик большого штырька не помещается")
@@ -257,8 +261,16 @@ def _check_quarter(dims, length):
 
 
 def _pin_volume(dims) -> float:
+    """Штырьки: за торцом целая трубка, в выемке только то, что не занято бортиком."""
     c = dims["t"] - dims["top"]
-    return sum(math.pi / 4.0 * (d * d - di * di) * (c + p) for _x, _y, d, di, p in _pins(dims))
+    w, far = dims["wall"], 2.0 * dims["A"]
+    total = 0.0
+    for x, y, d, di, p in _pins(dims):
+        inside = math.pi / 4.0 * d * d
+        if min(x, y) - d / 2.0 < w:
+            inside = _chord_area(x, y, d / 2.0, w, far, w, far)
+        total += math.pi / 4.0 * (d * d * p - di * di * (c + p)) + inside * c
+    return total
 
 
 def _volume_l(dims, length):
