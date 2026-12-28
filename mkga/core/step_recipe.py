@@ -32,6 +32,7 @@ TOL = 1e-5                      # мм: совпадение точек, уро�
 ANGLE_TOL = 1e-6
 VOLUME_TOL = 1e-3               # относительный допуск объёма (в рецепте он же)
 BBOX_TOL_MM = 0.01
+CROSS_VOLUME_TOL = 2e-3         # КОМПАС неточно считает массу там, где пересекаются цилиндры (docs/MODEL3D.md)
 TIP_RADIUS = 0.01               # КОМПАС не сводит сечение в точку: вершина сверла это кружок такого радиуса
 TAU = 2 * math.pi
 
@@ -992,7 +993,7 @@ def recognize(solid: Solid, name: str = "Деталь из STEP") -> Converted:
     if any(abs(v) > TOL for v in best.shift):
         notes.append("Деталь перенесена так, чтобы ось вращения прошла через начало координат.")
     recipe = {"schema": 1, "name": name[:200] or "Деталь из STEP", "ops": best.ops,
-              "expect": {"volume_mm3": _r(volume, 4), "volume_tol": VOLUME_TOL,
+              "expect": {"volume_mm3": _r(volume, 4), "volume_tol": CROSS_VOLUME_TOL if crosses else VOLUME_TOL,
                          "bbox_mm": [_r(v, 4) for v in shifted], "bbox_tol_mm": BBOX_TOL_MM}}
     validate(recipe)
     return Converted(recipe, best.method, volume, shifted, notes)
