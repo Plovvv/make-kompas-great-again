@@ -6,6 +6,9 @@
 `Hidden` и `Update()` по отдельности; команды КОМПАС из библиотеки типов со словами «скрыть/показать»; и для
 подходящих команд: выделить всё лишнее, выполнить команду, сколько секунд и сколько компонентов стали скрытыми.
 Команды выполняются только когда активна своя временная сборка; чужие документы не трогаются.
+
+Результат на v25 (28.12.2026, 202 компонента): команды, скрывающей выделенные компоненты, нет; `ksCMHideInComp*` прячут
+объекты внутри компонентов (ответ False, скрыто 0). Запись чтения и замеров: docs/tasks/M07-show-only-selected.md.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from mkga.core.typelib import CONSTANTS_TYPELIB, describe_interface, read_enums 
 LISTED = re.compile(r"hid|show|visib", re.IGNORECASE)
 # Сами по себе выполняем только «скрыть выделенное/компонент»: остальные печатаем и пробуем по --try.
 TRIED = re.compile(r"hide\w*(select|comp|part|object)|(select|comp|part)\w*hide", re.IGNORECASE)
-SKIPPED = re.compile(r"all|show|axi|plane|sketch|point|curve|surface|thread|dim|layer", re.IGNORECASE)
+SKIPPED = re.compile(r"incomp|all|show|axi|plane|sketch|point|curve|surface|thread|dim|layer", re.IGNORECASE)
 
 
 def commands() -> dict[str, int]:
