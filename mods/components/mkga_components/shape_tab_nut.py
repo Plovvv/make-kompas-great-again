@@ -117,8 +117,8 @@ def _body_build(part, dims, z_start, holes):
         with part.sketch("XOZ") as hole:
             hole.circle(0.0, -z, _hole(d, pitch) / 2.0)
         part.cut_extrude(hole, direction="both")
-    for z, d, pitch in holes:
-        part.thread(_hole(d, pitch) / 2.0, start_near=(0.0, 0.0, z))
+    for radius in sorted({_hole(d, pitch) / 2.0 for _z, d, pitch in holes}):
+        part.thread_all(radius)                           # резьба в каждом отверстии этого радиуса
 
 
 # --- лапка ----------------------------------------------------------------------------------------------------------
