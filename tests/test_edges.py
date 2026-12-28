@@ -40,6 +40,12 @@ class SelectEdgesTests(unittest.TestCase):
         with self.assertRaises(E.EdgeSelectError):
             E.select_edges(self.box, {"parallel": "w"})
 
+    def test_any(self):
+        picked = E.select_edges(self.box, {"any": [{"max": "z"}, {"parallel": "x"}]})
+        self.assertEqual(len(picked), 6)
+        with self.assertRaises(E.EdgeSelectError):
+            E.select_edges(self.box, {"any": []})
+
     def test_formulas_match_the_live_v25_probe(self):
         # объёмы КОМПАС v25.0.5.0 (проба 10.12.2026): коробка 40x30x20, цилиндр R10 H20
         self.assertAlmostEqual(24000 - E.fillet_line_removed(3, 20), 23961.371669, places=5)

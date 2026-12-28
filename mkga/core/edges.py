@@ -70,7 +70,7 @@ def _axis(name: Any, where: str) -> int:
     return AXIS_NAMES.index(name.lower().lstrip("o"))
 
 
-SELECTOR_KEYS = ("kind", "radius", "parallel", "at", "max", "min", "index")
+SELECTOR_KEYS = ("kind", "radius", "parallel", "at", "max", "min", "index", "any")
 
 
 def select_edges(edges: Sequence[Edge], selector: Mapping[str, Any], tol: float = 1e-4) -> list[Edge]:
@@ -80,13 +80,20 @@ def select_edges(edges: Sequence[Edge], selector: Mapping[str, Any], tol: float 
     оси); at: {"z": 20} все известные точки ребра на этой координате; max / min: "x" | "y" | "z" рёбра, целиком
     лежащие на наибольшей (наименьшей) координате тела по этой оси (например "max": "z" это верхние рёбра);
     index: список номеров рёбер из `Part.edges()` (последнее средство, номера меняются при перестроении).
-    Ничего не нашлось: EdgeSelectError со списком рёбер, чтобы было видно, что есть.
+    any: список селекторов, берутся рёбра, подходящие хотя бы под один (чтобы скруглить разные рёбра одной
+    операцией и углы сошлись). Ничего не нашлось: EdgeSelectError со списком рёбер, чтобы было видно, что есть.
     """
     unknown = [k for k in selector if k not in SELECTOR_KEYS]
     if unknown:
         raise EdgeSelectError(f"неизвестные поля селектора рёбер: {', '.join(map(str, unknown))} "
                               f"(допустимы {', '.join(SELECTOR_KEYS)})")
     found = list(edges)
+    if "any" in selector:
+        options = selector["any"]
+        if not isinstance(options, (list, tuple)) or not options or not all(isinstance(o, Mapping) for o in options):
+            raise EdgeSelectError("any: нужен непустой список селекторов")
+        picked = {e.index for option in options for e in select_edges(edges, option, tol)}
+        found = [e for e in found if e.index in picked]
     if "index" in selector:
         wanted = selector["index"]
         if not isinstance(wanted, (list, tuple)) or not all(isinstance(i, int) for i in wanted):
