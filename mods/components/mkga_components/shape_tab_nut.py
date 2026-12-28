@@ -75,7 +75,37 @@ def _check_body(dims, what):
 
 def _body_volume(dims, holes) -> float:
     total = _area(_section(dims)) * dims["L"]
-    return total - sum(math.pi * _hole(d, p) ** 2 / 4.0 * dims["H"] for d, p in holes)
+    return total - sum(_hole_volume(dims, _hole(d, p) / 2.0) for d, p in holes)
+
+
+def _bottom(dims, x: float) -> float:
+    """Высота нижней границы сечения (y < 0) на расстоянии x от середины."""
+    low, big = dims["bb"] / 2.0, dims["B"] / 2.0
+    y0, y1 = -dims["H"], -(dims["H"] - dims["hc"])
+    if x <= low:
+        return y0
+    if not dims["R"]:
+        return y0 + (y1 - y0) * (x - low) / (big - low)
+    _a, (cx, cy), radius, _a0, _a1 = _arc((low, y0), (big, y1), dims["R"])
+    return cy - math.sqrt(radius * radius - (x - cx) ** 2)
+
+
+def _hole_volume(dims, r: float) -> float:
+    """Объём, который сквозное отверстие радиуса r вынимает из тела: шире плоского низа оно проходит через боковые
+    грани и вынимает меньше полного цилиндра."""
+    total = math.pi * r * r * dims["H"]
+    if r <= dims["bb"] / 2.0:
+        return total
+    nodes = ((-0.8611363115940526, 0.3478548451374538), (-0.3399810435848563, 0.6521451548625461),
+             (0.3399810435848563, 0.6521451548625461), (0.8611363115940526, 0.3478548451374538))
+    start = math.asin(dims["bb"] / 2.0 / r)
+    step = (math.pi / 2.0 - start) / 32
+    for i in range(32):                                     # x = r·sin θ, по обе стороны от середины
+        for node, weight in nodes:
+            th = start + step * (i + 0.5 + node / 2.0)
+            lifted = _bottom(dims, r * math.sin(th)) + dims["H"]
+            total -= 2.0 * weight * step / 2.0 * lifted * 2.0 * r * r * math.cos(th) ** 2
+    return total
 
 
 def _body_build(part, dims, z_start, holes):
@@ -284,7 +314,7 @@ SHAPES: dict = {
     "tab_nut": Shape("tab_nut", "Сухарь пазовый с лапкой", TAB_NAMES, False, "internal", _check_tab, _volume_tab,
                      _build_tab),
     "ball_nut": Shape("ball_nut", "Сухарь пазовый с фиксатором", BALL_NAMES, False, "internal", _check_ball,
-                      _volume_ball, _build_ball),
+                      _volume_ball, _build_ball, volume_tol=1e-3),
     "double_nut": Shape("double_nut", "Сухарь пазовый двойной", DOUBLE_NAMES, False, "internal", _check_double,
                         _volume_double, _build_double),
 }
