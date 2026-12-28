@@ -13,7 +13,10 @@ from mkga.core.kompas import connect
 from mkga.core.recipe_build import build
 
 DATA = Path(__file__).parent / "data" / "a31"
-GOOD = ("plate", "angle", "shaft", "flange", "half_ring", "rounded_end", "tube_holes")
+GOOD = ("plate", "angle", "shaft", "flange", "half_ring", "rounded_end", "tube_holes", "filleted_box",
+        "box_fillet_top", "box_fillet_all", "box_chamfer_all", "rounded_plate_top_fillet", "slot_chamfer",
+        "plate_countersink", "boss_fillet_both", "blind_drill", "shaft_groove", "shaft_dome", "cross_drilled_shaft",
+        "shaft_cross_two", "tube_cross_wall")
 
 
 @unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS") == "1", "нужен запущенный КОМПАС (MKGA_LIVE_KOMPAS=1)")

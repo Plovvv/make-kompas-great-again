@@ -28,6 +28,22 @@ GOOD = {
     "rounded_end": (None, "выдавливание вдоль Z", ["extrude", "cut_extrude"], (0, -10, 0, 40, 10, 8)),
     "tube_holes": (22085.841, "выдавливание вдоль Z", ["extrude"] + ["cut_extrude"] * 5,
                    (0, 0, 0, 40, 20, 100)),
+    # скругления и фаски на рёбрах призмы
+    "filleted_box": (5917.227, "выдавливание вдоль Z", ["extrude", "fillet"], None),
+    "box_fillet_top": (46974.926, "выдавливание вдоль Z", ["extrude", "fillet"], (0, 0, 0, 60, 40, 20)),
+    "box_fillet_all": (46437.569, "выдавливание вдоль Z", ["extrude", "fillet"], (0, 0, 0, 60, 40, 20)),
+    "box_chamfer_all": (45984.0, "выдавливание вдоль Z", ["extrude", "chamfer"], (0, 0, 0, 60, 40, 20)),
+    "rounded_plate_top_fillet": (39241.633, "выдавливание вдоль Z", ["extrude", "fillet"], None),
+    "slot_chamfer": (39541.333, "выдавливание вдоль Y", ["extrude", "chamfer"], None),
+    "plate_countersink": (38351.449, "выдавливание вдоль Z", ["extrude", "cut_extrude", "chamfer"], None),
+    "boss_fillet_both": (44498.564, "выдавливание вдоль Z", ["extrude", "extrude", "fillet"], None),
+    # конус сверла, торы и сферы, поперечные отверстия
+    "blind_drill": (39356.544, "выдавливание вдоль Y", ["extrude", "cut_extrude", "loft"], (0, 0, 0, 50, 40, 20)),
+    "shaft_groove": (33242.295, "вращение вокруг OZ", ["revolve"], None),
+    "shaft_dome": (8377.58, "вращение вокруг OZ", ["revolve"], (-10, -10, 0, 10, 10, 30)),
+    "cross_drilled_shaft": (12007.259, "вращение вокруг OZ", ["revolve", "cut_extrude"], None),
+    "shaft_cross_two": (38643.847, "вращение вокруг OZ", ["revolve", "cut_extrude", "cut_extrude"], None),
+    "tube_cross_wall": (26972.265, "вращение вокруг OZ", ["revolve", "cut_extrude"], None),
 }
 
 
@@ -44,7 +60,7 @@ class RecognizeTests(unittest.TestCase):
                 self.assertEqual(result.method, method)
                 self.assertEqual([op["op"] for op in result.recipe["ops"] if op["op"] != "sketch"], ops)
                 if volume is not None:
-                    self.assertAlmostEqual(result.volume_mm3, volume, delta=1e-3)
+                    self.assertAlmostEqual(result.volume_mm3, volume, delta=0.1)     # кривые в OCC приближённые
                 if box is not None:
                     for got, want in zip(result.bbox_mm, box):
                         self.assertAlmostEqual(got, want, places=4)
@@ -63,9 +79,14 @@ class RecognizeTests(unittest.TestCase):
                     self.assertGreater(built.volume_mm3, 0)
 
     def test_refusals(self):
-        for name in ("filleted_box", "cross_drilled_shaft"):
-            with self.subTest(name), self.assertRaisesRegex(StepError, "кривые рёбра"):
-                step_recipe.convert(DATA / f"{name}.step")
+        with self.assertRaisesRegex(StepError, "не насквозь"):
+            step_recipe.convert(DATA / "blind_cross_hole.step")
+
+    def test_blend_selectors(self):
+        """Скругления разных рёбер идут одной операцией, чтобы углы сошлись."""
+        ops = step_recipe.convert(DATA / "box_fillet_top.step").recipe["ops"]
+        self.assertEqual(ops[-1]["radius"], 5)
+        self.assertEqual(len(ops[-1]["edges"]["any"]), 4)
 
     def test_units(self):
         """Единицы файла переводятся в миллиметры."""
@@ -105,7 +126,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn('"cut_extrude"', text)
 
     def test_refusal_says_no_import(self):
-        text = self.call(DATA / "filleted_box.step").text()
+        text = self.call(DATA / "blind_cross_hole.step").text()
         self.assertIn("не получается", text)
         self.assertIn("импортом", text)
 

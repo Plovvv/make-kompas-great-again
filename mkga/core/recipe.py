@@ -634,6 +634,14 @@ def _validate_selector(selector: Any, where: str) -> None:
     if unknown:
         raise RecipeError(f"{where}: неизвестные поля селектора {', '.join(map(str, unknown))} "
                           f"(допустимы {', '.join(SELECTOR_KEYS)})")
+    if "any" in selector:
+        options = selector["any"]
+        if not isinstance(options, (list, tuple)) or not 1 <= len(options) <= MAX_SHAPES:
+            raise RecipeError(f"{where}: any должен быть списком от 1 до {MAX_SHAPES} селекторов")
+        for number, option in enumerate(options, 1):
+            if isinstance(option, Mapping) and "any" in option:
+                raise RecipeError(f"{where}: any внутри any не допускается")
+            _validate_selector(option, f"{where}: any[{number}]")
     if "kind" in selector:
         kind = selector["kind"]
         if not isinstance(kind, str) or kind not in _EDGE_KINDS:
@@ -990,6 +998,8 @@ def _evaluate_selector(selector: Mapping[str, Any], where: str,
                         for name, v in value.items()}
         elif key == "index":
             out[key] = list(value)
+        elif key == "any":
+            out[key] = [_evaluate_selector(option, f"{where}: any", params) for option in value]
         else:
             out[key] = value
     return out
