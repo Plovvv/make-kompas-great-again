@@ -1,0 +1,57 @@
+{
+ "id": "sz-end-cap-triangle",
+ "category": "profiles",
+ "subcategory": "caps",
+ "number": "(торцевая)",
+ "vendor": "СОБЕРИЗАВОД",
+ "tree_name": "Заглушка торцевая треугольная",
+ "aliases": [],
+ "kind_name": "Заглушка торцевая",
+ "full_name": "Заглушка торцевая для треугольного профиля",
+ "section": "other",
+ "shape": "end_cap_triangle",
+ "variants": {
+  "label": "Цвет",
+  "values": [
+   {
+    "name": "чёрная",
+    "color": "#202124",
+    "specularity": 0.35,
+    "shininess": 0.35
+   },
+   {
+    "name": "серая",
+    "color": "#8C9096",
+    "specularity": 0.3,
+    "shininess": 0.3
+   }
+  ]
+ },
+ "hide_default_variant": true,
+ "material": {
+  "name": "АБС-пластик",
+  "density": 1.05
+ },
+ "file_template": "{kind_name} {size}[ - {variant}]",
+ "title_template": "{full_name} {size}[, {variant}]",
+ "source": "СОБЕРИЗАВОД (soberizavod.ru), чертежи PDF и модели STEP на страницах товаров (только размеры, файлы производителя в проект не включены): A799 https://www.soberizavod.ru/catalog/zaglushki_tortsevye_seriya_40/zaglushka_tortsevaya_40_kh_40t_a799/",
+ "verified": false,
+ "notes": "Скругления углов и кромок, прорези и фаски штырьков не моделируются. Объём отличается от модели производителя не более чем на 2 %.",
+ "sizes": {
+  "40x40T": {
+   "A": 40,
+   "e": 10,
+   "c": 19.18,
+   "cs": 4.63,
+   "t": 5,
+   "top": 3,
+   "wall": 2,
+   "d": 12,
+   "di": 9,
+   "p": 10,
+   "hb": 0,
+   "ds": 5,
+   "dsi": 3
+  }
+ }
+}
