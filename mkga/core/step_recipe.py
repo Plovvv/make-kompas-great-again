@@ -6,10 +6,13 @@
 
 - **призматические детали** вдоль X, Y или Z (плиты, уголки, профили, ступени, карманы): выдавливания и вырезы;
 - **тела вращения** вокруг X, Y или Z (валы, втулки, фаски на них): один эскиз и вращение;
-- **круглые отверстия** вдоль X, Y или Z на плоских гранях, в том числе поперёк направления выдавливания.
+- **круглые отверстия** вдоль X, Y или Z на плоских гранях, в том числе поперёк направления выдавливания,
+  с конусом сверла на дне (вырез по сечениям);
+- **скругления и фаски** на рёбрах призмы и на круговых кромках (`mkga.core.step_blends`), на телах вращения
+  скругления идут дугами прямо в профиль;
+- **сквозные отверстия поперёк** вала или трубы.
 
-Всё прочее (скругления вне профиля, наклонные грани, сплайны, пересекающиеся отверстия, сборки) отклоняется с
-причиной (`StepError`): импортированное тело вместо построения не подставляется никогда (правило T17).
+Всё прочее (наклонные грани, сплайны, пересекающиеся между собой отверстия, сборки) отклоняется с причиной (`StepError`): импортированное тело вместо построения не подставляется никогда (правило T17).
 
 Проверка дважды: здесь объём построения по формулам сверяется с объёмом тела из файла, а при построении
 `mkga.core.recipe_build` сверяет объём и габарит КОМПАСа с `expect` рецепта.
@@ -22,12 +25,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .recipe import MAX_ABS_VALUE, MAX_OPS, MAX_SHAPES, validate
+from .step_blends import defeature as defeature_blends
 from .stepfile import Face, Solid, StepError, Vec, add, cross, dot, mul, norm, read_solid, sub, unit
 
 TOL = 1e-5                      # мм: совпадение точек, уровней, радиусов
 ANGLE_TOL = 1e-6
 VOLUME_TOL = 1e-3               # относительный допуск объёма (в рецепте он же)
 BBOX_TOL_MM = 0.01
+TIP_RADIUS = 0.01               # КОМПАС не сводит сечение в точку: вершина сверла это кружок такого радиуса
 TAU = 2 * math.pi
 
 AXES3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
@@ -55,6 +60,21 @@ class _Hole:
     radius: float
     low: float                  # начало и конец по координате вдоль оси (+X, +Y, +Z)
     high: float
+    tip: tuple[float, float, float] | None = None   # конус сверла на дне: (уровень дна, куда идёт +-1, высота)
+
+
+@dataclass
+class _Cross:
+    """Поперечное сквозное отверстие в круглой детали."""
+
+    axis: int                   # ось отверстия
+    host_axis: int              # ось детали
+    center: Vec                 # точка оси отверстия (координата вдоль неё не важна)
+    radius: float
+    outer: float                # радиус детали в месте отверстия
+    host: Vec                   # точка на оси детали
+    side: int                   # 0: насквозь, +1 или -1: одна стенка трубы с этой стороны
+    volume: float
 
 
 @dataclass
@@ -134,11 +154,41 @@ def _find_holes(faces: list[Face], keep) -> list[tuple[_Hole, list[Face]]]:
     return [(hole, members) for hole, members in groups if full(hole, members)]
 
 
+def _drill_tips(faces: list[Face], holes: list[_Hole]) -> set[int]:
+    """Конусы сверла на дне отверстий: записать в отверстие и вернуть грани, которые надо убрать."""
+    used: set[int] = set()
+    for face in faces:
+        s = face.surface
+        if s.kind != "cone" or face.outward:
+            continue
+        k = _principal(s.axis)
+        arcs = [edge for edge in face.edges() if edge.kind == "arc" and _principal(edge.normal) == k]
+        if k is None or not arcs:
+            continue
+        for hole in holes:
+            if (hole.axis != k or _off_axis(s.origin, hole.center, k) > TOL
+                    or any(abs(edge.radius - hole.radius) > TOL for edge in arcs)):
+                continue
+            level = arcs[0].center[k]
+            direction = -1.0 if abs(level - hole.low) < TOL else 1.0 if abs(level - hole.high) < TOL else 0.0
+            if not direction:
+                continue
+            height = hole.radius / abs(s.slope)
+            apex = level + direction * height
+            if abs(s.radius + s.slope * s.axis[k] * (apex - s.origin[k])) > 1e-4:
+                continue                                    # конус расширяется: это не вершина сверла
+            hole.tip = (level, direction, height)
+            used.add(id(face))
+            break
+    return used
+
+
 def _defeature(faces: list[Face], keep) -> tuple[list[Face], list[_Hole]]:
     """Убрать отверстия: их стенки, дно и внутренние контуры на плоских гранях."""
     found = _find_holes(faces, keep)
     holes = [hole for hole, _ in found]
     removed = {id(face) for _, members in found for face in members}
+    removed |= _drill_tips(faces, holes)
 
     def of_hole(loop) -> bool:
         return all(
@@ -185,7 +235,138 @@ def _hole_ops(holes: list[_Hole], shift: Vec, start: int) -> tuple[list[dict], f
                 sketch["offset"] = _r(offset)
             ops.append(sketch)
             ops.append({"op": "cut_extrude", "sketch": name, "depth": _r(high - low)})
+    for number, hole in enumerate((h for h in holes if h.tip), 1):
+        level, direction, height = hole.tip
+        plane, eu, ev, en = FRAMES[hole.axis]
+        center = add(hole.center, shift)
+        names = []
+        for suffix, at, radius in (("a", level, hole.radius), ("b", level + direction * height, TIP_RADIUS)):
+            sketch = {"op": "sketch", "id": f"tip{start + number}{suffix}", "plane": plane,
+                      "shapes": [{"circle": {"x": _r(dot(center, eu)), "y": _r(dot(center, ev)), "r": _r(radius)}}]}
+            offset = (at + shift[hole.axis]) * en[hole.axis]
+            if abs(offset) > TOL:
+                sketch["offset"] = _r(offset)
+            names.append(sketch["id"])
+            ops.append(sketch)
+        ops.append({"op": "loft", "sketches": names, "cut": True})
+        volume += math.pi * hole.radius ** 2 * height / 3
     return ops, volume
+
+
+# --- поперечные отверстия ------------------------------------------------------------------------------
+
+def _cross_volume(radius: float, offset: float, outer: float, inner: float, side: int) -> float:
+    """Объём, снятый отверстием радиуса radius в цилиндре outer (с расточкой inner), со смещением offset от оси."""
+    steps = 200
+    total = 0.0
+    for index in range(steps):                  # u = offset + radius*sin(phi), средние прямоугольники
+        phi = -math.pi / 2 + math.pi * (index + 0.5) / steps
+        u = offset + radius * math.sin(phi)
+        length = math.sqrt(outer * outer - u * u) - (math.sqrt(inner * inner - u * u) if inner else 0.0)
+        total += 2 * radius * radius * math.cos(phi) ** 2 * length * (1 if side else 2)
+    return total * math.pi / steps
+
+
+def _cross_holes(faces: list[Face]) -> tuple[list[Face], list[_Cross]]:
+    """Убрать сквозные отверстия поперёк круглой детали: их стенки и кривые рёбра на круглых гранях."""
+    curved = lambda face: [e for e in face.edges() if e.kind == "other"]       # noqa: E731
+    walls: list[tuple[int, Vec, float, list[Face]]] = []
+    hosts: list[tuple[int, Face]] = []
+    for face in faces:
+        s = face.surface
+        if not curved(face):
+            continue
+        k = _principal(s.axis)
+        if s.kind != "cylinder" or k is None:
+            raise StepError("кривые рёбра не на цилиндре: отверстие в такой поверхности не распознаётся")
+        hosts.append((k, face))
+    # стенка отверстия это та грань, у которой все кривые рёбра общие с более крупным цилиндром другой оси
+    ends = lambda e: frozenset((tuple(round(c, 3) for c in e.start), tuple(round(c, 3) for c in e.end)))  # noqa: E731
+    radius_of: dict[frozenset, list[float]] = {}
+    for _, face in hosts:
+        for edge in curved(face):
+            radius_of.setdefault(ends(edge), []).append(face.surface.radius)
+    rest_hosts: list[tuple[int, Face]] = []
+    for k, face in hosts:
+        s = face.surface
+        if not face.outward and all(max(radius_of[ends(edge)]) > s.radius + TOL for edge in curved(face)):
+            for axis, origin, radius, members in walls:
+                if axis == k and _off_axis(s.origin, origin, k) < TOL and abs(radius - s.radius) < TOL:
+                    members.append(face)
+                    break
+            else:
+                walls.append((k, s.origin, s.radius, [face]))
+        else:
+            rest_hosts.append((k, face))
+    if not walls or not rest_hosts:
+        raise StepError("кривые рёбра: поддерживаются только сквозные отверстия поперёк круглой детали "
+                        "(меньше её диаметра)")
+    k = rest_hosts[0][0]
+    host = rest_hosts[0][1].surface.origin
+    if any(axis != k or _off_axis(face.surface.origin, host, k) > TOL for axis, face in rest_hosts):
+        raise StepError("поперечные отверстия поддерживаются только в деталях с одной осью")
+
+    crosses: list[_Cross] = []
+    for j, origin, radius, members in walls:
+        if j == k:
+            raise StepError("отверстие вдоль оси с кривыми рёбрами: такое не распознаётся")
+        t = 3 - j - k
+        offset, along = origin[t] - host[t], origin[k]
+        hit: set[tuple[float, int]] = set()
+        for face in members:
+            for edge in curved(face):
+                for point in (edge.start, edge.end):
+                    hit.add((round(_off_axis(point, host, k), 3), 1 if point[j] > host[j] else -1))
+        radii = sorted({r for r, _ in hit}, reverse=True)
+        sides = {side for _, side in hit}
+        outer, inner = radii[0], radii[1] if len(radii) == 2 else 0.0
+        if len(radii) > 2 or hit != {(r, side) for r in radii for side in sides} or (not inner and len(sides) != 2):
+            raise StepError("поперечное отверстие не насквозь или выходит на разные диаметры: такое не распознаётся")
+        if abs(offset) + radius >= (inner or outer) - TOL:
+            raise StepError("поперечное отверстие выходит за край детали или расточки")
+        covered = any(min(values) <= along - radius and max(values) >= along + radius
+                      for values in ([p[k] for p in _points(face)] for _, face in rest_hosts
+                                     if face.outward and abs(face.surface.radius - outer) < 1e-2) if values)
+        if not covered:
+            raise StepError("поперечное отверстие выходит за круглую поверхность детали")
+        outer = next(face.surface.radius for _, face in rest_hosts if abs(face.surface.radius - outer) < 1e-2)
+        if inner:
+            inner = next((face.surface.radius for _, face in rest_hosts if abs(face.surface.radius - inner) < 1e-2), 0.0)
+            if not inner:
+                raise StepError("поперечное отверстие: расточка не найдена")
+        side = 0 if len(sides) == 2 else sides.pop()
+        crosses.append(_Cross(j, k, origin, radius, outer, host, side,
+                              _cross_volume(radius, offset, outer, inner, side)))
+
+    wall_ids = {id(face) for *_, members in walls for face in members}
+    cleaned = []
+    for face in faces:
+        if id(face) in wall_ids:
+            continue
+        if curved(face):
+            loops = [[e for e in loop if e.kind != "other"] for loop in face.loops]
+            face = Face(face.surface, face.outward, [loop for loop in loops if loop])
+        cleaned.append(face)
+    return cleaned, crosses
+
+
+def _cross_ops(crosses: list[_Cross], shift: Vec) -> list[dict]:
+    ops: list[dict] = []
+    for number, cross_hole in enumerate(crosses, 1):
+        j = cross_hole.axis
+        plane, eu, ev, en = FRAMES[j]
+        center = add(cross_hole.center, shift)
+        center = tuple(0.0 if i == j else center[i] for i in range(3))   # плоскость эскиза проходит через ось
+        name = f"x{number}"
+        ops.append({"op": "sketch", "id": name, "plane": plane, "shapes": [
+            {"circle": {"x": _r(dot(center, eu)), "y": _r(dot(center, ev)), "r": _r(cross_hole.radius)}}]})
+        depth = _r(cross_hole.outer + 1.0)
+        if cross_hole.side:
+            direction = "normal" if cross_hole.side * en[j] > 0 else "reverse"
+            ops.append({"op": "cut_extrude", "sketch": name, "depth": depth, "direction": direction})
+        else:
+            ops.append({"op": "cut_extrude", "sketch": name, "depth": depth, "direction": "both", "depth2": depth})
+    return ops
 
 
 # --- контуры на плоскости эскиза -----------------------------------------------------------------------
@@ -431,10 +612,18 @@ def _section(sides: list[Face], k: int, middle: float) -> list:
     return pieces
 
 
-def _prismatic(faces: list[Face], k: int) -> _Plan:
+def _no_ellipses(faces: list[Face]) -> None:
+    if any(edge.kind == "ellipse" for face in faces for edge in face.edges()):
+        raise StepError("есть эллиптические рёбра вне скруглений: такие детали пока не распознаются")
+
+
+def _prismatic(faces: list[Face], k: int, every: bool = False) -> _Plan:
+    """every: убрать и те прямые скругления, что идут вдоль выдавливания (углы сходятся сферой)."""
     plane, eu, ev, en = FRAMES[k]
     axis = "XYZ"[k]
-    rest, holes = _defeature(faces, lambda j, origin: j == k)
+    sharp, blends = defeature_blends(faces, None if every else k)
+    _no_ellipses(sharp)
+    rest, holes = _defeature(sharp, lambda j, origin: j == k)
     sides: list[Face] = []
     levels: list[float] = []
     for face in rest:
@@ -446,7 +635,7 @@ def _prismatic(faces: list[Face], k: int) -> _Plan:
             sides.append(face)
         else:
             what = {"plane": "наклонная грань", "cylinder": "цилиндр поперёк направления",
-                    "cone": "конус"}[s.kind]
+                    "cone": "конус", "torus": "тор или сфера"}[s.kind]
             raise StepError(f"выдавливание вдоль {axis} не подходит: {what}")
     merged: list[float] = []
     for level in sorted(levels):
@@ -512,19 +701,26 @@ def _prismatic(faces: list[Face], k: int) -> _Plan:
         emit("cut_extrude", low, high, loops)
 
     hole_ops, hole_volume = _hole_ops(holes, (0.0, 0.0, 0.0), 0)
-    return _Plan(ops + hole_ops, volume - hole_volume, f"выдавливание вдоль {axis}")
+    return _Plan(ops + hole_ops + blends.ops(), volume - hole_volume - blends.delta, f"выдавливание вдоль {axis}")
 
 
 # --- тело вращения -------------------------------------------------------------------------------------
 
 def _meridian(faces: list[Face], k: int, center: Vec) -> list[tuple]:
-    """Отрезки профиля (r, z) по граням вращения вокруг прямой вдоль оси k через center."""
+    """Куски профиля (r, z) по граням вращения вокруг прямой вдоль оси k через center.
+
+    Отрезок это (p, q), дуга (тор или сфера) это (p, q, середина, центр, радиус).
+    """
     segments = []
     for face in faces:
         s = face.surface
-        if _principal(s.axis) != k or (s.kind != "plane" and _off_axis(s.origin, center, k) > TOL):
+        sphere = s.kind == "torus" and not s.radius
+        if (not sphere and _principal(s.axis) != k) or (s.kind != "plane" and _off_axis(s.origin, center, k) > TOL):
             raise StepError("не тело вращения: есть грань не вокруг общей оси")
         radii = []
+        if s.kind == "torus":
+            segments.append(_meridian_arc(face, k, center))
+            continue
         for edge in face.edges():
             if edge.kind == "arc":
                 if _principal(edge.normal) != k or _off_axis(edge.center, center, k) > TOL:
@@ -557,8 +753,59 @@ def _meridian(faces: list[Face], k: int, center: Vec) -> list[tuple]:
     return segments
 
 
-def _profile(segments: list[tuple]) -> list[tuple[float, float]]:
-    """Замкнуть отрезки меридиана в один многоугольник (по оси добавляются отрезки r = 0)."""
+def _meridian_arc(face: Face, k: int, center: Vec) -> tuple:
+    """Дуга профиля по грани тора или сферы."""
+    s = face.surface
+    middle = (s.radius, s.origin[k])
+    rz = lambda p: (_off_axis(p, center, k), p[k])                       # noqa: E731
+    seams, circles = [], []
+    for edge in face.edges():
+        if edge.kind == "arc" and _principal(edge.normal) == k and _off_axis(edge.center, center, k) < TOL:
+            circles.append((edge.radius, edge.center[k]))
+        elif edge.kind == "arc":
+            seams.append(edge)                                          # шов: дуга в плоскости профиля
+        else:
+            raise StepError("не тело вращения: необычные рёбра на торе или сфере")
+    ends = sorted({(round(r, 6), round(z, 6)) for r, z in circles})
+    if seams:
+        points = [rz(edge.point(t)) for edge in seams for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
+    else:
+        points = list(ends)
+    if s.radius == 0.0 and len(ends) == 1:                              # купол: второй конец в полюсе
+        pole = max((p for p in points if p[0] < 1e-4), key=lambda p: abs(p[1] - ends[0][1]), default=None)
+        if pole is None:
+            raise StepError("не тело вращения: у сферы не найден полюс")
+        ends.append((0.0, pole[1]))
+    if len(ends) != 2:
+        raise StepError("не тело вращения: тор или сфера не ограничены двумя окружностями")
+
+    def angle(p) -> float:
+        return math.atan2(p[1] - middle[1], p[0] - middle[0])
+
+    a, b = angle(ends[0]), angle(ends[1])
+    sweep = (b - a) % TAU
+    if seams:                                                           # та из двух дуг, по которой идёт шов
+        inner = [p for p in points if min(math.dist(p, ends[0]), math.dist(p, ends[1])) > 1e-3]
+        if not inner:
+            raise StepError("не тело вращения: дугу профиля не определить")
+        if not all((angle(p) - a) % TAU < sweep + 1e-6 for p in inner):
+            ends, a, sweep = ends[::-1], b, TAU - sweep
+    elif abs(sweep - math.pi) < 1e-3:
+        raise StepError("не тело вращения: дугу профиля не определить")
+    elif sweep > math.pi:
+        ends, a, sweep = ends[::-1], b, TAU - sweep
+    half = a + sweep / 2
+    mid = (middle[0] + s.minor * math.cos(half), middle[1] + s.minor * math.sin(half))
+    if mid[0] < -TOL:
+        raise StepError("не тело вращения: дуга профиля пересекает ось")
+    return (ends[0], ends[1], mid, middle, s.minor)
+
+
+def _profile(segments: list[tuple]) -> list[tuple]:
+    """Замкнуть куски меридиана в один контур (по оси добавляются отрезки r = 0).
+
+    Возвращает по порядку куски (начало, конец, дуга или None); дуга это (середина, центр, радиус).
+    """
     nodes: list[tuple[float, float]] = []
 
     def node(p) -> int:
@@ -568,63 +815,125 @@ def _profile(segments: list[tuple]) -> list[tuple[float, float]]:
         nodes.append((0.0 if abs(p[0]) < 1e-4 else p[0], p[1]))
         return len(nodes) - 1
 
-    edges = set()
-    for a, b in segments:
-        i, j = node(a), node(b)
-        if i != j:
-            edges.add((min(i, j), max(i, j)))
-    degree = [sum(index in edge for edge in edges) for index in range(len(nodes))]
+    edges: dict[tuple, tuple | None] = {}
+    for segment in segments:
+        i, j = node(segment[0]), node(segment[1])
+        if i == j:
+            continue
+        arc = segment[2:] or None
+        key = (min(i, j), max(i, j), None if arc is None else tuple(round(c, 3) for c in arc[0]))
+        edges[key] = arc
+    degree = [sum(index in edge[:2] for edge in edges) for index in range(len(nodes))]
     open_axis = sorted((i for i in range(len(nodes)) if nodes[i][0] == 0.0 and degree[i] == 1),
                        key=lambda i: nodes[i][1])
     for i, j in zip(open_axis[::2], open_axis[1::2]):
-        edges.add((min(i, j), max(i, j)))
-    near: dict[int, list[int]] = {}
-    for i, j in edges:
-        near.setdefault(i, []).append(j)
-        near.setdefault(j, []).append(i)
+        edges[(min(i, j), max(i, j), None)] = None
+    near: dict[int, list[tuple]] = {}
+    for key in edges:
+        near.setdefault(key[0], []).append((key, key[1]))
+        near.setdefault(key[1], []).append((key, key[0]))
     if not near or any(len(value) != 2 for value in near.values()):
         raise StepError("не тело вращения: профиль не замыкается")
     start = min(near)
-    path, previous = [start], None
+    path, here, used = [], start, None
     while True:
-        here = path[-1]
-        following = near[here][0] if near[here][0] != previous else near[here][1]
-        previous = here
-        if following == start:
+        key, following = near[here][0] if near[here][0][0] != used else near[here][1]
+        path.append((nodes[here], nodes[following], edges[key]))
+        here, used = following, key
+        if here == start:
             break
-        path.append(following)
     if len(path) != len(near):
         raise StepError("не тело вращения с одним профилем (есть внутренняя полость)")
-    points = [nodes[i] for i in path]
-    result = []
-    for index, p in enumerate(points):                              # лишние точки на прямой
-        a, b = points[index - 1], points[(index + 1) % len(points)]
-        if abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 1e-7:
-            result.append(p)
-    return result
+
+    def straight(a: tuple, b: tuple) -> bool:                           # два отрезка на одной прямой
+        (p, q, first), (_, r, second) = a, b
+        return first is None and second is None and abs((q[0] - p[0]) * (r[1] - q[1])
+                                                        - (q[1] - p[1]) * (r[0] - q[0])) <= 1e-7
+    index = 0
+    while len(path) > 2 and index < len(path):
+        following = (index + 1) % len(path)
+        if straight(path[index], path[following]):
+            path[index] = (path[index][0], path[following][1], None)
+            del path[following]
+            index = 0
+        else:
+            index += 1
+    return path
 
 
-def _turned(faces: list[Face], k: int, center: Vec) -> _Plan:
+def _arc_sweep(start, end, arc) -> tuple[float, float]:
+    """(угол начала, подписанный угол обхода) дуги от start к end через середину."""
+    mid, (cx, cy), _ = arc
+    a = math.atan2(start[1] - cy, start[0] - cx)
+    to_end = (math.atan2(end[1] - cy, end[0] - cx) - a) % TAU
+    to_mid = (math.atan2(mid[1] - cy, mid[0] - cx) - a) % TAU
+    return a, to_end if to_mid < to_end else to_end - TAU
+
+
+def _revolved_volume(path: list[tuple]) -> float:
+    """π ∮ r² dz по замкнутому профилю."""
+    total = 0.0
+    for start, end, arc in path:
+        (r1, z1), (r2, z2) = start, end
+        if arc is None:
+            total += math.pi / 3 * (z2 - z1) * (r1 * r1 + r1 * r2 + r2 * r2)
+            continue
+        _, (cr, _), radius = arc
+        a, sweep = _arc_sweep(start, end, arc)
+
+        def primitive(t: float) -> float:            # ∫ (cr + R cos t)² R cos t dt
+            sin = math.sin(t)
+            return radius * (cr * cr * sin + cr * radius * (t + sin * math.cos(t))
+                             + radius * radius * (sin - sin ** 3 / 3))
+        total += math.pi * (primitive(a + sweep) - primitive(a))
+    return abs(total)
+
+
+def _profile_shapes(path: list[tuple], to_sketch) -> list[dict]:
+    if all(arc is None for _, _, arc in path):
+        points = [[_r(c) for c in to_sketch(start)] for start, _, _ in path]
+        return [{"polyline": {"points": points, "closed": True}}]
+    shapes = []
+    for start, end, arc in path:
+        (x1, y1), (x2, y2) = to_sketch(start), to_sketch(end)
+        if arc is None:
+            shapes.append({"line": {"x1": _r(x1), "y1": _r(y1), "x2": _r(x2), "y2": _r(y2)}})
+            continue
+        mid, center, radius = arc
+        cx, cy = to_sketch(center)
+        a = math.atan2(y1 - cy, x1 - cx)
+        b = math.atan2(y2 - cy, x2 - cx)
+        mx, my = to_sketch(mid)
+        if (math.atan2(my - cy, mx - cx) - a) % TAU > (b - a) % TAU:    # в эскизе дуга идёт против часовой
+            a, b = b, a
+        shapes.append({"arc": {"cx": _r(cx), "cy": _r(cy), "r": _r(radius),
+                               "start_deg": _r(math.degrees(a) % 360, 8), "end_deg": _r(math.degrees(b) % 360, 8)}})
+    if len(shapes) > MAX_SHAPES:
+        raise StepError("в профиле слишком много отрезков: это не простая деталь")
+    return shapes
+
+
+def _turned(faces: list[Face], k: int, center: Vec, crosses: list[_Cross] = ()) -> _Plan:
     def on_axis(j: int, origin: Vec) -> bool:
         return j == k and _off_axis(origin, center, k) < TOL
 
-    rest, holes = _defeature(faces, on_axis)
-    points = _profile(_meridian(rest, k, center))
-    volume = 0.0
-    for (r1, z1), (r2, z2) in zip(points, points[1:] + points[:1]):
-        volume += math.pi / 3 * (z2 - z1) * (r1 * r1 + r1 * r2 + r2 * r2)
+    sharp, blends = defeature_blends(faces, None, lines=False, keep_axis=on_axis)
+    _no_ellipses(sharp)
+    rest, holes = _defeature(sharp, on_axis)
+    path = _profile(_meridian(rest, k, center))
+    volume = _revolved_volume(path)
     shift = tuple(0.0 if i == k else -center[i] for i in range(3))   # ось детали переносится в начало координат
-    if k == 0:
-        plane, axis, sketch_points = "XOY", "OX", [[_r(z), _r(r)] for r, z in points]
-    elif k == 1:
-        plane, axis, sketch_points = "XOY", "OY", [[_r(r), _r(z)] for r, z in points]
-    else:
-        plane, axis, sketch_points = "XOZ", "OZ", [[_r(r), _r(-z)] for r, z in points]
+    plane, axis, to_sketch = (("XOY", "OX", lambda p: (p[1], p[0])), ("XOY", "OY", lambda p: (p[0], p[1])),
+                              ("XOZ", "OZ", lambda p: (p[0], -p[1])))[k]
     ops = [{"op": "sketch", "id": "profile", "plane": plane,
-            "shapes": [{"polyline": {"points": sketch_points, "closed": True}}]},
+            "shapes": _profile_shapes(path, to_sketch)},
            {"op": "revolve", "sketch": "profile", "axis": axis}]
     hole_ops, hole_volume = _hole_ops(holes, shift, 0)
-    return _Plan(ops + hole_ops, abs(volume) - hole_volume, f"вращение вокруг {axis}", shift)
+    if any(hole.host_axis != k or _off_axis(hole.host, center, k) > TOL for hole in crosses):
+        raise StepError("поперечное отверстие не в этой детали вращения")
+    hole_volume += sum(hole.volume for hole in crosses)
+    return _Plan(ops + _cross_ops(crosses, shift) + hole_ops + blends.ops(shift), volume - hole_volume - blends.delta,
+                 f"вращение вокруг {axis}", shift)
 
 
 # --- всё вместе ----------------------------------------------------------------------------------------
@@ -633,16 +942,18 @@ def recognize(solid: Solid, name: str = "Деталь из STEP") -> Converted:
     """Рецепт по телу из STEP или `StepError` с причинами."""
     if len(solid.faces) > 600:
         raise StepError(f"граней {len(solid.faces)}: это не простая деталь")
-    if any(edge.kind == "other" for face in solid.faces for edge in face.edges()):
-        raise StepError("есть кривые рёбра (пересекающиеся отверстия, отверстие в круглой поверхности или сплайн): "
-                        "такие детали пока не распознаются")
-    volume, bbox = solid.volume(), solid.bounds()
+    faces, crosses = solid.faces, []
+    bbox = solid.bounds()
+    if any(edge.kind == "other" for face in faces for edge in face.edges()):
+        faces, crosses = _cross_holes(faces)
+    volume = Solid(faces).volume() - sum(hole.volume for hole in crosses)
     if volume <= 0 or max(map(abs, bbox)) > MAX_ABS_VALUE:
         raise StepError("деталь пустая или больше допустимых 10 м")
 
-    attempts = [(f"prism{k}", lambda k=k: _prismatic(solid.faces, k)) for k in (2, 1, 0)]
+    attempts = [] if crosses else [(f"prism{k}", lambda k=k, every=every: _prismatic(faces, k, every))
+                                   for every in (False, True) for k in (2, 1, 0)]
     axes: list[tuple[int, Vec, float]] = []
-    for face in solid.faces:
+    for face in faces:
         s = face.surface
         k = _principal(s.axis)
         if s.kind == "plane" or k is None:
@@ -653,7 +964,7 @@ def recognize(solid: Solid, name: str = "Деталь из STEP") -> Converted:
         else:
             axes.append((k, s.origin, s.radius))
     axes.sort(key=lambda item: -item[2])                    # сначала оси крупных поверхностей
-    attempts += [("turn", lambda k=k, c=c: _turned(solid.faces, k, c)) for k, c, _ in axes[:6]]
+    attempts += [("turn", lambda k=k, c=c: _turned(faces, k, c, crosses)) for k, c, _ in axes[:6]]
 
     plans: list[_Plan] = []
     reasons: list[str] = []
@@ -669,7 +980,8 @@ def recognize(solid: Solid, name: str = "Деталь из STEP") -> Converted:
             continue
         plans.append(plan)
     if not plans:
-        raise StepError("деталь не распознана. Подходят плиты, уголки, валы и втулки с круглыми отверстиями. "
+        raise StepError("деталь не распознана. Подходят плиты, уголки, валы и втулки с отверстиями, "
+                        "скруглениями и фасками. "
                         "Причины: " + "; ".join(dict.fromkeys(reasons)))
     best = min(plans, key=lambda plan: (len(plan.ops), any(abs(v) > TOL for v in plan.shift)))
     if len(best.ops) > MAX_OPS:

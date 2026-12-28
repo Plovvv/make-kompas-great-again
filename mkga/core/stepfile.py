@@ -4,7 +4,7 @@ STEP здесь только ЧИТАЕТСЯ. Импортированное т
 `mkga.core.step_recipe` строит рецепт с обычными эскизами и операциями (правило T17).
 
 Читается ровно то, что нужно для простых деталей: одно тело `MANIFOLD_SOLID_BREP`, грани на плоскости,
-цилиндре и конусе, рёбра по отрезкам, окружностям и произвольным кривым (только их концы). Всё остальное
+цилиндре, конусе, торе и сфере, рёбра по отрезкам, окружностям, эллипсам и произвольным кривым (только их концы). Всё остальное
 отклоняется с понятной причиной (`StepError`). Единицы приводятся к миллиметрам и радианам.
 """
 
@@ -174,25 +174,32 @@ def parse_entities(text: str) -> dict[int, Entity]:
 
 @dataclass(frozen=True)
 class Surface:
-    kind: str                       # "plane" | "cylinder" | "cone"
+    kind: str                       # "plane" | "cylinder" | "cone" | "torus" (сфера это тор с radius=0)
     origin: Vec
     axis: Vec                       # нормаль плоскости или ось цилиндра и конуса
     ref: Vec                        # направление нулевого угла
-    radius: float = 0.0             # радиус в плоскости origin (цилиндр, конус)
+    radius: float = 0.0             # радиус в плоскости origin (цилиндр, конус), большой радиус тора
     slope: float = 0.0              # конус: прирост радиуса на 1 мм вдоль оси
+    minor: float = 0.0              # радиус трубки тора и сферы
 
 
 @dataclass(frozen=True)
 class Edge:
     """Ребро с учётом направления обхода контура."""
 
-    kind: str                       # "line" | "arc" | "other"
+    kind: str                       # "line" | "arc" | "ellipse" | "other"
     start: Vec
     end: Vec
     center: Vec = (0.0, 0.0, 0.0)
     normal: Vec = (0.0, 0.0, 1.0)   # ось окружности: обход против часовой стрелки вокруг неё
     radius: float = 0.0
-    sweep: float = 0.0              # угол дуги в радианах (0; 2π]
+    sweep: float = 0.0              # угол дуги в радианах (0; 2π]; у эллипса по его параметру
+    major: Vec = (1.0, 0.0, 0.0)    # эллипс: направление первой полуоси (radius), вторая radius2
+    radius2: float = 0.0
+    t0: float = 0.0                 # эллипс: параметр начала
+
+    def _angle(self, t: float) -> float:
+        return self.t0 + self.sweep * t
 
     def point(self, t: float) -> Vec:
         """Точка ребра при t от 0 до 1."""
@@ -201,12 +208,20 @@ class Edge:
             v = cross(self.normal, u)
             angle = self.sweep * t
             return add(self.center, add(mul(u, self.radius * math.cos(angle)), mul(v, self.radius * math.sin(angle))))
+        if self.kind == "ellipse":
+            angle, v = self._angle(t), cross(self.normal, self.major)
+            return add(self.center, add(mul(self.major, self.radius * math.cos(angle)),
+                                        mul(v, self.radius2 * math.sin(angle))))
         return add(self.start, mul(sub(self.end, self.start), t))
 
     def tangent(self, t: float) -> Vec:
         """Производная point по t."""
         if self.kind == "arc":
             return mul(cross(self.normal, sub(self.point(t), self.center)), self.sweep)
+        if self.kind == "ellipse":
+            angle, v = self._angle(t), cross(self.normal, self.major)
+            return mul(add(mul(self.major, -self.radius * math.sin(angle)), mul(v, self.radius2 * math.cos(angle))),
+                       self.sweep)
         return sub(self.end, self.start)
 
 
@@ -225,6 +240,11 @@ class Face:
         s = self.surface
         if s.kind == "plane":
             normal = s.axis
+        elif s.kind == "torus":
+            offset = sub(point, s.origin)
+            radial = sub(offset, mul(s.axis, dot(offset, s.axis)))
+            ring = add(s.origin, mul(unit(radial), s.radius)) if s.radius else s.origin
+            normal = unit(sub(point, ring))
         else:
             offset = sub(point, s.origin)
             radial = unit(sub(offset, mul(s.axis, dot(offset, s.axis))))
@@ -251,6 +271,14 @@ class Solid:
             for edge in face.edges():
                 take(edge.start)
                 take(edge.end)
+                if edge.kind == "ellipse":
+                    v = cross(edge.normal, edge.major)
+                    for k in range(3):
+                        angle = math.atan2(edge.radius2 * v[k], edge.radius * edge.major[k])
+                        for candidate in (angle, angle + math.pi):
+                            candidate = (candidate - edge.t0) % (2 * math.pi)
+                            if candidate <= edge.sweep:
+                                take(edge.point(candidate / edge.sweep))
                 if edge.kind != "arc":
                     continue
                 u = unit(sub(edge.start, edge.center))
@@ -272,7 +300,7 @@ _GAUSS = [(0.5 + s * x / 2, w / 2) for x, w in (
 
 def _integrate(edge: Edge, function) -> float:
     """∫ function(точка, производная) dt по ребру; дуги делятся на куски по 45°."""
-    pieces = max(1, math.ceil(edge.sweep / (math.pi / 4))) if edge.kind == "arc" else 1
+    pieces = max(1, math.ceil(edge.sweep / (math.pi / 4))) if edge.kind in ("arc", "ellipse") else 1
     total = 0.0
     for piece in range(pieces):
         for x, weight in _GAUSS:
@@ -292,6 +320,8 @@ def _face_flux(face: Face) -> float:
         for edge in face.edges():
             area += 0.5 * _integrate(edge, lambda p, d: dot(cross(sub(p, s.origin), d), normal))
         return dot(s.origin, normal) * area
+    if s.kind == "torus":
+        return _torus_flux(face)
     e1 = unit(sub(s.ref, mul(s.axis, dot(s.ref, s.axis))))
     e2 = cross(s.axis, e1)
     shift = dot(s.origin, s.axis)
@@ -318,6 +348,63 @@ def _face_flux(face: Face) -> float:
     for edge in face.edges():
         total += _integrate(edge, integrand)
     return total
+
+
+def _torus_flux(face: Face) -> float:
+    """То же для тора и сферы (сфера это тор с большим радиусом 0): поток r·n через участок (u, v).
+
+    u угол вокруг оси, v угол трубки. По теореме Грина интеграл по участку это -∮ G du, G первообразная по v.
+    """
+    s = face.surface
+    big, small = s.radius, s.minor
+    axis, ref = s.axis, s.ref
+    if not big:
+        # У сферы ось направляется в середину участка: тогда внутри него только «северный» полюс, и
+        # первообразная берётся равной нулю в нём (особенность угла u убирается).
+        middle = (0.0, 0.0, 0.0)
+        for edge in face.edges():
+            for t in (0.0, 0.5):
+                middle = add(middle, unit(sub(edge.point(t), s.origin)))
+        if norm(middle) < 1e-9:
+            raise StepError("грань-сфера больше полусферы: не поддерживается")
+        axis = unit(middle)
+        ref = (1.0, 0.0, 0.0) if abs(axis[0]) < 0.9 else (0.0, 1.0, 0.0)
+    e1 = unit(sub(ref, mul(axis, dot(ref, axis))))
+    e2 = cross(axis, e1)
+
+    def angles(p: Vec) -> tuple[float, float, float, float]:
+        offset = sub(p, s.origin)
+        z = dot(offset, axis)
+        x, y = dot(offset, e1), dot(offset, e2)
+        return math.atan2(y, x), math.atan2(z, math.hypot(x, y) - big), x, y
+
+    # ветвь угла трубки: вокруг середины участка, чтобы на нём не было разрыва
+    sine = cosine = 0.0
+    for edge in face.edges():
+        for t in (0.0, 0.25, 0.5, 0.75):
+            v = angles(edge.point(t))[1]
+            sine, cosine = sine + math.sin(v), cosine + math.cos(v)
+    middle_v = math.atan2(sine, cosine)
+
+    def integrand(p: Vec, d: Vec) -> float:
+        u, v, x, y = angles(p)
+        rho2 = x * x + y * y
+        if rho2 < 1e-18:
+            return 0.0
+        v = middle_v + math.remainder(v - middle_v, 2 * math.pi)
+        dtheta = (x * dot(d, e2) - y * dot(d, e1)) / rho2
+        oe = dot(s.origin, e1) * math.cos(u) + dot(s.origin, e2) * math.sin(u)
+        double = v / 2 + math.sin(2 * v) / 4                      # ∫cos²
+        i1 = big * math.sin(v) + small * double
+        i2 = -big * math.cos(v) + small * math.sin(v) ** 2 / 2
+        i3 = (big * big + small * small) * math.sin(v) + big * small * (double + v)
+        if not big:                                               # минус значения в полюсе v = 90°
+            i1 -= small * math.pi / 4
+            i2 -= small / 2
+            i3 -= small * small
+        return -small * (oe * i1 + dot(s.origin, axis) * i2 + i3) * dtheta
+
+    return sum(_integrate(edge, integrand) for edge in face.edges())
 
 
 # --- сборка тела из объектов ---------------------------------------------------------------------------
@@ -391,8 +478,16 @@ class _Reader:
             args = entity.parts["CONICAL_SURFACE"]
             return Surface("cone", *self.placement(args[1]), radius=args[2] * self.length,
                            slope=math.tan(args[3] * self.angle))
-        names = {"TOROIDAL_SURFACE": "тор (скругление на телах вращения)", "SPHERICAL_SURFACE": "сфера",
-                 "SURFACE_OF_REVOLUTION": "поверхность вращения", "SURFACE_OF_LINEAR_EXTRUSION": "поверхность сдвига"}
+        if entity.has("TOROIDAL_SURFACE"):
+            args = entity.parts["TOROIDAL_SURFACE"]
+            major, minor = args[2] * self.length, args[3] * self.length
+            if minor >= major:
+                raise StepError("грань не поддерживается: самопересекающийся тор")
+            return Surface("torus", *self.placement(args[1]), radius=major, minor=minor)
+        if entity.has("SPHERICAL_SURFACE"):
+            args = entity.parts["SPHERICAL_SURFACE"]
+            return Surface("torus", *self.placement(args[1]), radius=0.0, minor=args[2] * self.length)
+        names = {"SURFACE_OF_REVOLUTION": "поверхность вращения", "SURFACE_OF_LINEAR_EXTRUSION": "поверхность сдвига"}
         for key, name in names.items():
             if entity.has(key):
                 raise StepError(f"грань не поддерживается: {name}")
@@ -424,8 +519,56 @@ class _Reader:
             if forward:
                 return Edge("arc", start, end, center, normal, radius, sweep)
             return Edge("arc", end, start, center, mul(normal, -1.0), radius, sweep)
+        if curve.has("ELLIPSE"):
+            args = curve.parts["ELLIPSE"]
+            center, axis, major = self.placement(args[1])
+            a, b = args[2] * self.length, args[3] * self.length
+            normal = axis if same == ".T." else mul(axis, -1.0)
+            minor_dir = cross(normal, major)
+
+            def param(p: Vec) -> float:
+                offset = sub(p, center)
+                return math.atan2(dot(offset, minor_dir) / b, dot(offset, major) / a)
+
+            t0 = param(start)
+            sweep = (param(end) - t0) % (2 * math.pi)
+            if first == last or norm(sub(start, end)) < 1e-6:
+                sweep = 2 * math.pi
+            edge = Edge("ellipse", start, end, center, normal, a, sweep, major, b, t0)
+            return edge if forward else _reversed(edge)
         a, b = (start, end) if forward else (end, start)
         return Edge("other", a, b)
+
+    def uses(self, ref: Any) -> list[tuple[int, bool]]:
+        """(номер ребра EDGE_CURVE, идёт ли грань по нему в прямом направлении) для всех контуров грани."""
+        found = []
+        for bound_ref in self.get(ref).args("ADVANCED_FACE", "FACE_SURFACE")[1]:
+            _, loop_ref, orientation = self.get(bound_ref).args("FACE_OUTER_BOUND", "FACE_BOUND")
+            loop = self.get(loop_ref)
+            if loop.has("VERTEX_LOOP"):
+                continue
+            for item in loop.args("EDGE_LOOP")[1]:
+                oriented = self.get(item).args("ORIENTED_EDGE")
+                found.append((int(oriented[3]), (oriented[4] == ".T.") == (orientation != ".F.")))
+        return found
+
+    def orient_tori(self, refs: list, faces: list[Face]) -> None:
+        """Контуры тора и сферы развернуть по соседним граням.
+
+        В замкнутой оболочке две грани обходят общее ребро навстречу друг другу. Запись Open CASCADE это нарушает
+        у тора с same_sense .F. (вогнутое скругление), поэтому направление берётся у соседей.
+        """
+        others: dict[int, list[bool]] = {}
+        for ref, face in zip(refs, faces):
+            if face.surface.kind != "torus":
+                for edge, forward in self.uses(ref):
+                    others.setdefault(edge, []).append(forward)
+        for ref, face in zip(refs, faces):
+            if face.surface.kind != "torus":
+                continue
+            votes = [forward == other for edge, forward in self.uses(ref) for other in others.get(edge, [])]
+            if votes and sum(votes) * 2 > len(votes):
+                face.loops = [[_reversed(edge) for edge in reversed(loop)] for loop in face.loops]
 
     def face(self, ref: Any) -> Face:
         _, bounds, surface_ref, same = self.get(ref).args("ADVANCED_FACE", "FACE_SURFACE")
@@ -450,12 +593,18 @@ class _Reader:
         if len(solids) > 1:
             raise StepError(f"в файле {len(solids)} тел (сборка): разбирается только одна деталь с одним телом")
         shell = self.get(solids[0].parts["MANIFOLD_SOLID_BREP"][1])
-        return Solid([self.face(item) for item in shell.args("CLOSED_SHELL")[1]])
+        refs = shell.args("CLOSED_SHELL")[1]
+        faces = [self.face(item) for item in refs]
+        self.orient_tori(refs, faces)
+        return Solid(faces)
 
 
 def _reversed(edge: Edge) -> Edge:
     if edge.kind == "arc":
         return Edge("arc", edge.end, edge.start, edge.center, mul(edge.normal, -1.0), edge.radius, edge.sweep)
+    if edge.kind == "ellipse":
+        return Edge("ellipse", edge.end, edge.start, edge.center, mul(edge.normal, -1.0), edge.radius, edge.sweep,
+                    edge.major, edge.radius2, -(edge.t0 + edge.sweep))
     return Edge(edge.kind, edge.end, edge.start)
 
 
