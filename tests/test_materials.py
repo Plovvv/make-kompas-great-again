@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from mkga.core import assembly, assembly_bulk, materials as M, printmass
+from mkga.core import assembly, assembly_bulk, dnsfile, materials as M, printmass
 from mkga.core.fake import make_fake_kompas
 from mkga.core.safe_io import BackupStore
 from tests.test_assembly import small_recipe
@@ -83,19 +83,66 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(len({m.key for m in M.SEED}), len(M.SEED))
 
 
-class DnsTests(unittest.TestCase):
-    SAMPLE = "Сталь = 7.85 | | 1\nАлюминий = 2.7\n"
+def dns_sample() -> bytes:
+    """Маленький образец в формате GRAPHIC.DNS (данные выдуманы, файл АСКОН не копируется)."""
+    lines = ["{ Металлы", "  { Стали", "    Сталь тестовая ГОСТ 0 = 7.8|0", "  }", "}", "{ Припои", "  Припой  = 8.5|0",
+             "}", "", ""]
+    return b"\xff\xfe" + "\r\n".join(lines).encode("utf-16-le")
 
-    def test_roundtrip(self):
-        items = [M.Material("PETG", 1.27, hatch="3")]
-        text = M.dns_insert_block(self.SAMPLE, items)
-        self.assertIn("PETG = 1.27 | | 3", text)
-        self.assertEqual(M.dns_remove_block(text), self.SAMPLE)
-        # повторная вставка заменяет раздел, а не дублирует
-        again = M.dns_insert_block(text, [M.Material("PLA", 1.24)])
-        self.assertEqual(again.count(M.DNS_BEGIN), 1)
-        self.assertNotIn("PETG", again)
-        self.assertEqual(M.dns_names(self.SAMPLE), {"сталь", "алюминий"})
+
+class DnsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "GRAPHIC.DNS"
+        self.path.write_bytes(dns_sample())
+        self.store = BackupStore(Path(tmp.name) / "backups")
+        self.items = [M.Material("PETG", 1.27, "3D-печать"), M.Material("Дуб", 0.7, "Дерево"),
+                      M.Material("Сплав", 2.7, "Металлы"), M.Material("Мой {x}", 1.0)]
+
+    def apply(self, items, **kw):
+        kw.setdefault("running", lambda: False)
+        return dnsfile.apply(self.path, items, store=self.store, **kw)
+
+    def test_add_update_remove_keeps_other_bytes(self):
+        self.assertEqual(self.apply(self.items).count, 3)
+        text = self.path.read_bytes()[2:].decode("utf-16-le")
+        self.assertIn("{ Свои материалы MKGA\r\n  { Металлы\r\n    Сплав = 2.7|0\r\n  }", text)
+        self.assertIn("    PETG = 1.27|1\r\n", text)
+        self.assertIn("    Дуб = 0.7|13\r\n", text)
+        self.assertTrue(text.endswith("  }\r\n}\r\n\r\n"))
+        self.assertEqual(dnsfile.our_names(self.path), ["Сплав", "PETG", "Дуб"])
+        self.assertFalse(self.apply(self.items).changed)
+        self.apply(self.items[:1])
+        self.assertEqual(dnsfile.our_names(self.path), ["PETG"])
+        self.apply([])
+        self.assertEqual(self.path.read_bytes(), dns_sample())
+
+    def test_session_can_undo(self):
+        self.apply(self.items)
+        self.assertTrue(self.store.undo(self.store.sessions()[0].id).ok)
+        self.assertEqual(self.path.read_bytes(), dns_sample())
+
+    def test_refusals_leave_file_and_history_alone(self):
+        def denied(path, data):
+            raise dnsfile.DnsError("нет прав")
+
+        for kw in ({"running": lambda: True}, {"put": denied}):
+            with self.assertRaises(dnsfile.DnsError):
+                self.apply(self.items, **kw)
+        self.assertEqual(self.path.read_bytes(), dns_sample())
+        self.assertEqual(self.store.sessions(), [])
+        self.path.write_bytes("{ Металлы\r\n".encode("cp1251"))
+        with self.assertRaises(dnsfile.DnsError):
+            self.apply(self.items)
+
+    def test_half_written_file_is_restored(self):
+        def broken(path, data):
+            path.write_bytes(data[:20] if data != dns_sample() else data)
+
+        with self.assertRaises(dnsfile.DnsError):
+            self.apply(self.items, put=broken)
+        self.assertEqual(self.path.read_bytes(), dns_sample())
 
 
 class PrintMassTests(unittest.TestCase):
@@ -281,6 +328,22 @@ class WindowTests(unittest.TestCase):
     def _select(self, prefix):
         key = next(i for i in self.win.tree.get_children() if i.startswith(prefix))
         self.win._select(key)
+
+    def test_kompas_list_add_and_remove_from_menu(self):
+        """Всё на копии: настоящий файл КОМПАС тест не видит (MKGA_GRAPHIC_DNS)."""
+        w = self.win
+        path = Path(self._tmp.name) / "GRAPHIC.DNS"
+        path.write_bytes(dns_sample())
+        w.ctx.backups = BackupStore(Path(self._tmp.name) / "backups")
+        with mock.patch.dict("os.environ", {dnsfile.ENV_PATH: str(path)}), \
+                mock.patch("mkga.kompas_menu.is_kompas_running", return_value=False), \
+                mock.patch("tkinter.messagebox.askyesno", return_value=True), \
+                mock.patch.object(w, "run_in_background", lambda fn, title: fn(w.ctx)):
+            w._kompas_list(remove=False)
+            self.assertEqual(len(dnsfile.our_names(path)), len(M.SEED))
+            self.assertIn("Убрать из списка КОМПАС…", [item.label for item in w._menu().items])
+            w._kompas_list(remove=True)
+        self.assertEqual(path.read_bytes(), dns_sample())
 
     def test_delete_button_does_not_freeze(self):
         """Вопрос «Удалить?» задаётся из главного потока: раньше окно ждало само себя и зависало (24.12.2026)."""

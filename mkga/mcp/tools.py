@@ -200,10 +200,12 @@ def all_tools(read_only: bool = False) -> list[Tool]:
     """Все инструменты в порядке таблицы п. 6.1. `read_only` убирает инструменты с `writes=True`."""
     from . import company_tools
     from . import knowledge_tools
+    from . import material_tools
     from . import read_tools
     from . import step_tools
     tools: list[Tool] = list(read_tools.TOOLS) + list(knowledge_tools.TOOLS) + list(company_tools.TOOLS)
     tools += list(step_tools.TOOLS)          # размеры детали из STEP в рецепт (A31)
+    tools += list(material_tools.TOOLS)       # библиотека «Свои материалы» (M10)
     try:
         from . import create_tools
     except ImportError:  # A05 ещё не подключена
