@@ -74,6 +74,44 @@ class LiveAutomationCardTest(unittest.TestCase):
         self.assertFalse(failed)
         self.assertEqual(list(self.out.glob("*.m3d")), [])
 
+    def test_run_from_the_card_buttons(self):
+        """Как у человека: «Запустить» на карточке, поля в форме, «Запустить в фоне»; исполнителя поднимает сама форма."""
+        import tkinter as tk
+        from mkga.ui.theme import LIGHT, apply_theme
+        sys.path.insert(0, str(ROOT / "mods" / "agent"))
+        self.addCleanup(sys.path.remove, str(ROOT / "mods" / "agent"))
+        from mkga_agent.automation_ui import AutomationCard
+
+        old = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = str(ROOT)
+        self.addCleanup(lambda: os.environ.__setitem__("PYTHONPATH", old) if old is not None
+                        else os.environ.pop("PYTHONPATH", None))
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        card = AutomationCard(root, self.auto, apply_theme(root, LIGHT))
+        card.pack()
+        root.update()
+        card.run_button.invoke()
+        dialog = card.dialog
+        for name, value in {"w": "40", "h": "30", "t": "5", "folder": str(self.out)}.items():
+            dialog.vars[name].set(value)
+        root.update()
+        dialog.run_button.invoke()
+        root.update()
+        shown = dialog.status.cget("text")
+        self.assertIn("Поставлено в очередь", shown)
+        store = JobStore()
+        job_id = shown.split("задание ", 1)[1].split(")", 1)[0]
+        done = wait_for(lambda: (j := store.load(job_id)).is_final and j, 300)
+        log = "\n".join(store.read_log(job_id))
+        print(log)
+        self.assertIsNotNone(done, log)
+        self.assertEqual(done.status, jobs.DONE, done.error or log)
+        self.assertEqual(len(list(self.out.glob("*.m3d"))), 1, log)
+        failed = jobs.rollback_finished(store, job_id, lambda sid: BackupStore().undo(sid))
+        self.assertFalse(failed)
+        self.assertEqual(list(self.out.glob("*.m3d")), [])
+
 
 if __name__ == "__main__":
     unittest.main()
