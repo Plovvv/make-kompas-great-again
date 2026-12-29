@@ -1,0 +1,71 @@
+{
+ "id": "festo-qsm-union",
+ "category": "pneumatics",
+ "subcategory": "union",
+ "number": "Festo QSM",
+ "vendor": "Festo",
+ "aliases": [],
+ "kind_name": "Соединитель",
+ "full_name": "Фитинг цанговый прямой соединитель трубка-трубка",
+ "section": "other",
+ "shape": "fit_union_straight",
+ "classes": [],
+ "source": "Festo datasheet \"Push-in fittings QSM\" (2022/07), https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF. Read from the text layer and page images.",
+ "verified": false,
+ "variants": {
+  "label": "Цвет",
+  "values": [
+   {
+    "name": "чёрный",
+    "color": "#2B2B2B",
+    "specularity": 0.3,
+    "shininess": 0.4
+   }
+  ]
+ },
+ "notes": "D = D5, L = L1 из таблицы. ins = ins2 = 0,25·L — условная глубина гнезда с каждого торца, в каталоге её нет. t2 — трубка второго конца переходного соединителя. Упрощения контракта: нажимное кольцо цанги и фаска корпуса строятся по общему правилу от t и D (fittings_contract.md, условно); уплотнения, лепестки цанги и скругления не строятся.",
+ "sizes": {
+  "3": {
+   "t": 3.0,
+   "D": 6.0,
+   "ins": 5.0,
+   "L": 20.0
+  },
+  "4": {
+   "t": 4.0,
+   "D": 8.0,
+   "ins": 5.9,
+   "L": 23.5
+  },
+  "6": {
+   "t": 6.0,
+   "D": 10.5,
+   "ins": 6.3,
+   "L": 25.0
+  },
+  "3-2": {
+   "t": 3.0,
+   "D": 6.0,
+   "ins": 4.8,
+   "L": 19.1,
+   "t2": 2.0,
+   "ins2": 4.8
+  },
+  "4-3": {
+   "t": 4.0,
+   "D": 8.0,
+   "ins": 6.0,
+   "L": 23.9,
+   "t2": 3.0,
+   "ins2": 6.0
+  },
+  "6-4": {
+   "t": 6.0,
+   "D": 10.4,
+   "ins": 6.2,
+   "L": 24.9,
+   "t2": 4.0,
+   "ins2": 6.2
+  }
+ }
+}
