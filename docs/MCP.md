@@ -318,8 +318,8 @@ Refresh в Manage MCP Servers. Старые сборки IDE читают `%USER
 
 Библиотека образцов `mkga/ai/recipes/` (каталог `index.json`) содержит 15 рецептов: шесть образцов из
 `docs/recipes` и ещё `countersunk-flange` и `shell-box` (`verified_live: true`, построены на живом КОМПАС v25) и
-семь новых — `flange`, `bracket`, `cup`, `slot-plate`, `rounded-plate`, `spur-gear`, `spring` (`verified_live:
-false`: проверены на фейковом КОМПАСе по формулам, **на живом КОМПАС не проверены**). `recipe_examples` ищет по
+ещё семь — `flange`, `bracket`, `cup`, `slot-plate`, `rounded-plate`, `spur-gear`, `spring` (тоже `verified_live: true`,
+построены на живом КОМПАС v25 29.12.2026). `recipe_examples` ищет по
 словам в названии, тегах и описании (пустой запрос — все, `limit` по умолчанию 5), `recipe_example` возвращает
 выбранный JSON. Образец нужно адаптировать под задание и пересчитать `expect`, а не копировать ожидания без проверки.
 
