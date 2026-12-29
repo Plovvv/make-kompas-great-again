@@ -53,6 +53,9 @@ def _sketch_contains(sk, u, v):
 
 
 def _op_contains(op, x, y, z):
+    if op.turn:
+        c, s_ = math.cos(math.radians(op.turn)), math.sin(math.radians(op.turn))
+        x, z = c * x - s_ * z, s_ * x + c * z
     eu, ev, n = PLANES[op.sketch.plane]
     if op.kind == "extrude":
         w = x * n[0] + y * n[1] + z * n[2]

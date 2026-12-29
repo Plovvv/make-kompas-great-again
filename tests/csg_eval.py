@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # Плоскость: (eu, ev, n) в координатах детали.
 PLANES = {
@@ -150,8 +150,12 @@ class Op:
     hi: float = 0.0
     axis: str = ""
     tag: str = ""
+    turn: float = 0.0             # копия кругового массива: поворот вокруг OY, градусы
 
     def contains(self, x: float, y: float, z: float) -> bool:
+        if self.turn:
+            c, s = math.cos(math.radians(self.turn)), math.sin(math.radians(self.turn))
+            x, z = c * x - s * z, s * x + c * z
         eu, ev, n = PLANES[self.sketch.plane]
         p = (x, y, z)
         if self.kind == "extrude":
@@ -172,6 +176,13 @@ class Op:
         return False
 
     def bbox(self) -> tuple[list[float], list[float]]:
+        lo, hi = self._bbox()
+        if self.turn:
+            far = max(math.hypot(x, z) for x in (lo[0], hi[0]) for z in (lo[2], hi[2]))
+            lo, hi = [-far, lo[1], -far], [far, hi[1], far]
+        return lo, hi
+
+    def _bbox(self) -> tuple[list[float], list[float]]:
         eu, ev, n = PLANES[self.sketch.plane]
         u0, v0, u1, v1 = self.sketch.bbox()
         if self.kind == "extrude":
@@ -271,8 +282,10 @@ class RecPart:
         if depth is None or depth <= 0:
             raise ValueError("глубина выдавливания должна быть больше нуля")
         lo, hi = self._range(depth, direction, depth2)
-        self.body.ops.append(Op("extrude", sketch, False, lo + sketch.offset, hi + sketch.offset, tag=self._tag))
+        op = Op("extrude", sketch, False, lo + sketch.offset, hi + sketch.offset, tag=self._tag)
+        self.body.ops.append(op)
         self._additive += 1
+        return op
 
     def cut_extrude(self, sketch, depth=None, *, direction="normal", depth2=None):
         if depth is not None and depth <= 0:
@@ -293,6 +306,12 @@ class RecPart:
         self.body.ops.append(Op("revolve", sketch, cut, axis=axis, tag="" if cut else self._tag))
         if not cut:
             self._additive += 1
+
+    def pattern_circular(self, features, count, *, axis="OZ", angle=360.0):
+        if axis != "OY" or angle != 360.0 or count < 2:
+            raise ValueError("запись поддерживает только полный круговой массив вокруг OY")
+        for k in range(1, count):
+            self.body.ops += [replace(op, turn=360.0 * k / count) for op in features]
 
     def thread(self, radius, length=None, *, start_near=None, **kwargs):
         self.body.threads.append((radius, length, start_near))

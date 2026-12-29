@@ -1,0 +1,99 @@
+{
+  "id": "soberizavod-vibro-mount",
+  "category": "profiles",
+  "subcategory": "feet",
+  "number": "(виброопора)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Виброопора для станков",
+  "aliases": [
+    "Виброопора",
+    "Опора виброизолирующая"
+  ],
+  "kind_name": "Виброопора",
+  "full_name": "Виброопора для станков",
+  "section": "other",
+  "shape": "vibro_mount",
+  "material": {
+    "name": "Чугун и резина (средняя плотность)",
+    "density": 3.0
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), раздел «Опоры регулируемые»: модели STEP и чертежи PDF товаров https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f80_m12kh49_c378/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f100_m14kh52_c379/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f160x50_m18kh120_c380/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f120_m16kh60_c381/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f50_m10kh90_c382/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f80_m10kh100_c383/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f100_m16kh120_c384/, https://www.soberizavod.ru/catalog/opory_reguliruemye/vibroopory_dlya_stankov_f120_m16kh120_c385/",
+  "verified": false,
+  "notes": "Контуры сняты с моделей STEP производителя. Деталь одним телом и одним материалом (резина и металл не разделены), внутренние пустоты заполнены, плотность взята средняя: масса приблизительна, точную брать из паспорта. Фаска на торце квадрата под ключ не моделируется.",
+  "sizes": {
+    "Ф80 M12x49 (C378)": {
+      "v": 378,
+      "D": 80,
+      "H": 43,
+      "L": 115,
+      "d": 12,
+      "P": 1.75,
+      "s": 18.4
+    },
+    "Ф100 M14x52 (C379)": {
+      "v": 379,
+      "D": 96.5,
+      "H": 44,
+      "L": 135,
+      "d": 14,
+      "P": 2,
+      "s": 21.3
+    },
+    "Ф160x50 M18x120 (C380)": {
+      "v": 380,
+      "D": 152,
+      "H": 55.8,
+      "L": 134.4,
+      "d": 18,
+      "P": 2.5,
+      "s": 26
+    },
+    "Ф120 M16x60 (C381)": {
+      "v": 381,
+      "D": 117.6,
+      "H": 45.3,
+      "L": 143.3,
+      "d": 16,
+      "P": 2,
+      "s": 23.4
+    },
+    "Ф50 M10x90 (C382)": {
+      "v": 382,
+      "D": 48,
+      "H": 24,
+      "L": 68,
+      "d": 10,
+      "P": 1.5,
+      "s": 8
+    },
+    "Ф80 M10x100 (C383)": {
+      "v": 383,
+      "D": 80,
+      "H": 30,
+      "L": 95,
+      "d": 10,
+      "P": 1.5,
+      "s": 16
+    },
+    "Ф100 M16x120 (C384)": {
+      "v": 384,
+      "D": 100,
+      "H": 30,
+      "L": 146,
+      "d": 16,
+      "P": 2,
+      "s": 24
+    },
+    "Ф120 M16x120 (C385)": {
+      "v": 385,
+      "D": 117,
+      "H": 57.5,
+      "L": 136,
+      "d": 16,
+      "P": 2,
+      "s": 23.4
+    }
+  }
+}

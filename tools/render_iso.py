@@ -130,10 +130,21 @@ def _faces(body, np):
         eu, ev, n = (np.array(v) for v in csg_eval.PLANES[op.sketch.plane])
         sk = op.sketch
         if op.kind == "extrude":
-            faces += _extrusion(index, op, sk, eu, ev, n, far, lo_all, hi_all, np)
+            made = _extrusion(index, op, sk, eu, ev, n, far, lo_all, hi_all, np)
         else:
-            faces += _revolution(index, op, sk, eu, ev, far, np)
+            made = _revolution(index, op, sk, eu, ev, far, np)
+        faces += [_turned(face, op.turn, np) for face in made] if op.turn else made
     return faces
+
+
+def _turned(face, degrees, np):
+    """Грань копии кругового массива: лучи поворачиваются обратно, нормали вперёд (поворот вокруг OY)."""
+    index, (lo, hi), hit, normal, _cylinder = face
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    back = np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])       # деталь -> исходная операция
+    far = max(math.hypot(x, z) for x in (lo[0], hi[0]) for z in (lo[2], hi[2]))
+    box = (np.array([-far, lo[1], -far]), np.array([far, hi[1], far]))
+    return (index, box, lambda o, d: hit(o @ back.T, back @ d), lambda p: normal(p @ back.T) @ back, None)
 
 
 def _extrusion(index, op, sk, eu, ev, n, far, lo_all, hi_all, np):
