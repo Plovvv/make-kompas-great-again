@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 import threading
 import tkinter as tk
+from collections import deque
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -45,6 +46,7 @@ from mkga.ui.base import WindowBase
 from mkga.ui.popup import PopupMenu
 from mkga.ui.split import Split
 from mkga.ui.theme import Palette
+from mkga.hub_log import LogFile, default_log_dir
 from mkga.vcs import refs, view
 from mkga.vcs.credentials import CredentialError, default_store
 from mkga.vcs.git import Cancelled, VcsError, ensure_git, find_git
@@ -59,6 +61,7 @@ TABS = (("summary", "Сводка"), ("recipe", "Рецепт"), ("images", "К�
 #: Чтения, которые окно запускает само (после действия или при выборе файла).
 PASSIVE_TITLES = frozenset({"Чтение версий", "Состояние сервера", "Различия"})
 PAGES = (("changes", "Изменения"), ("requests", "Запросы на слияние"), ("locks", "Занятость"))
+GIT_LINES = 30           # сколько последних строк git идёт в «Подробности» и журнал
 IMAGE_BOX = 300          # картинка версии вписывается в квадрат этого размера (логические px)
 HISTORY_LIMIT = 100
 RECENT_LIMIT = 8         # сколько недавних проектов помнит меню «Проект»
@@ -86,6 +89,7 @@ class VersionsWindow(WindowBase):
         self.page_name = "changes"
         self.last_refs = None                        # итог последней «Проверить ссылки» (A13)
         self._keep_result = False
+        self._git_lines: deque = deque(maxlen=GIT_LINES)     # ход и ответ git последнего сетевого действия
         super().__init__(ctx, self._title_text(), size=(1180, 720), min_size=(940, 560), palette=palette,
                          parent=parent)
         self.state = "loading"                       # loading | nofolder | nogit | norepo | ready | error
@@ -419,6 +423,7 @@ class VersionsWindow(WindowBase):
             self.log("Отменяю…", tag="muted")
 
     def progress_line(self, line: str) -> None:
+        self._git_lines.append(line)
         self.set_status(line[:120])
 
     def guard(self, fn):
@@ -429,16 +434,33 @@ class VersionsWindow(WindowBase):
             except Cancelled as e:
                 self.log(str(e), tag="info")
             except (VcsError, RemoteError, CredentialError) as e:
-                self.log(str(e), tag="error")
+                self._report_failure(e)
             finally:
                 self.post("reload_sync")
         return run
+
+    def _report_failure(self, error: Exception) -> None:
+        """Отказ: на полосу словами и с ответом git, в файл журнала MKGA целиком (вкладка «Журнал» → папка)."""
+        text = str(error)
+        output, self._git_lines = list(self._git_lines), deque(maxlen=GIT_LINES)
+        reason = [line for line in output if line.lower().startswith(("error:", "fatal:", "remote:"))]
+        reason = "; ".join(line for line in reason if line not in text)[:300]
+        self.log(text, tag="error")
+        if reason:
+            self.log(f"Ответ git: {reason}", tag="error")
+        for line in output:
+            self.log(line, tag="muted")              # видны по кнопке «Подробности»
+        journal = LogFile(default_log_dir())
+        journal.write("\n".join(f"[versions] {line}" for line in [f"Не получилось: {text}", *output]))
+        if not journal.error:
+            self.log(f"Записано в журнал: {journal.path()}", tag="error")
 
     def run_network(self, fn, title: str) -> None:
         """Сетевое действие: рабочий поток, кнопка «Отмена» в нижней полосе, ошибки в журнал."""
         if self._busy:
             return
         self._cancel.clear()
+        self._git_lines.clear()
         self.cancel_btn.pack(side="right")
         self.run_in_background(self.guard(fn), title)
 

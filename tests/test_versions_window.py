@@ -364,7 +364,11 @@ class RemoteWindowTests(ProjectCase):
         self.assertEqual(win.push_btn.cget("text"), "Отправить  ↑1")
 
     def test_result_of_push_stays_on_screen(self):
-        """Чтение состояния после действия не стирает полосу «получилось / не получилось»."""
+        """Чтение состояния после действия не стирает полосу «получилось / не получилось»; отказ пишется в журнал."""
+        logs = self.tmp / "logs"
+        env = mock.patch.dict(os.environ, {"MKGA_LOG_DIR": str(logs)})
+        env.start()
+        self.addCleanup(env.stop)
         self.sync.set_remote(str(self.server))
         win = self.open()
         win.push()
@@ -381,6 +385,10 @@ class RemoteWindowTests(ProjectCase):
         self.idle()
         self.assertIn("Отправка на сервер: не получилось", win.result_bar.text)
         self.assertIn("boom", win.result_bar.text)
+        self.assertIn("Записано в журнал", win.result_bar.text)
+        written = "".join(p.read_text(encoding="utf-8") for p in logs.glob("hub-*.log"))
+        self.assertIn("[versions] Не получилось: Отправка", written)
+        self.assertIn("boom", written)
         self.assertEqual(win.push_btn.cget("text"), "Отправить  ↑1")
 
     def test_pull_through_window_uses_undoable_session(self):
