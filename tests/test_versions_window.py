@@ -363,6 +363,26 @@ class RemoteWindowTests(ProjectCase):
         self.idle()
         self.assertEqual(win.push_btn.cget("text"), "Отправить  ↑1")
 
+    def test_result_of_push_stays_on_screen(self):
+        """Чтение состояния после действия не стирает полосу «получилось / не получилось»."""
+        self.sync.set_remote(str(self.server))
+        win = self.open()
+        win.push()
+        self.idle()
+        self.assertIn("Отправка на сервер: готово", win.result_bar.text)
+        hook = self.server / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho boom\nexit 1\n", newline="\n")
+        hook.chmod(0o755)
+        self.part("Ось.m3d", 5, 60)
+        self.repo.commit("Ось")
+        win.refresh()
+        self.idle()
+        win.push()
+        self.idle()
+        self.assertIn("Отправка на сервер: не получилось", win.result_bar.text)
+        self.assertIn("boom", win.result_bar.text)
+        self.assertEqual(win.push_btn.cget("text"), "Отправить  ↑1")
+
     def test_pull_through_window_uses_undoable_session(self):
         self.sync.set_remote(str(self.server))
         self.sync.push()

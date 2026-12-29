@@ -56,6 +56,8 @@ from mkga.vcs.sync import CONFLICTS, KOMPAS_SUFFIXES, NO_REMOTE_BRANCH, DirtyErr
 from . import locks_ui, remote_ui
 
 TABS = (("summary", "Сводка"), ("recipe", "Рецепт"), ("images", "Картинки"))
+#: Чтения, которые окно запускает само (после действия или при выборе файла).
+PASSIVE_TITLES = frozenset({"Чтение версий", "Состояние сервера", "Различия"})
 PAGES = (("changes", "Изменения"), ("requests", "Запросы на слияние"), ("locks", "Занятость"))
 IMAGE_BOX = 300          # картинка версии вписывается в квадрат этого размера (логические px)
 HISTORY_LIMIT = 100
@@ -83,6 +85,7 @@ class VersionsWindow(WindowBase):
         self.lock_list: list = []                    # A12: занятые файлы по последней проверке сервера
         self.page_name = "changes"
         self.last_refs = None                        # итог последней «Проверить ссылки» (A13)
+        self._keep_result = False
         super().__init__(ctx, self._title_text(), size=(1180, 720), min_size=(940, 560), palette=palette,
                          parent=parent)
         self.state = "loading"                       # loading | nofolder | nogit | norepo | ready | error
@@ -357,6 +360,19 @@ class VersionsWindow(WindowBase):
         return PopupMenu(self.root, self.theme)
 
     # =========================== фоновые действия по очереди ==========================================
+    def run_in_background(self, fn, title: str = "") -> None:
+        """Служебное чтение после действия не должно стирать полосу «получилось / не получилось» этого действия."""
+        if not self._busy:
+            self._keep_result = title in PASSIVE_TITLES
+        super().run_in_background(fn, title)
+
+    def _handle(self, item: tuple) -> None:
+        if item[0] == "begin" and self._keep_result:
+            self._keep_result = False
+            self._action = {}           # как у обычного действия, но полоса результата остаётся
+            return
+        super()._handle(item)
+
     def _run(self, fn, title: str) -> None:
         """Выполнить в рабочем потоке; если занято, после текущего действия (а не потерять нажатие)."""
         if self._busy:

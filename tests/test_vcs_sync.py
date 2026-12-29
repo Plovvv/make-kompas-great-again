@@ -209,6 +209,28 @@ class RemoteTests(SyncCase):
         self.assertIn("100 МБ", warnings[0])
 
 
+class NetworkErrorTextTests(unittest.TestCase):
+    def reason(self, stderr: str) -> VcsError:
+        return sync_mod._friendly(sync_mod.GitResult(1, b"", stderr.encode("utf-8")), "Отправка")
+
+    def test_broken_connection_during_upload(self):
+        err = self.reason("Writing objects:  40% (13/32)\rerror: RPC failed; curl 56 Recv failure: Connection was reset\n"
+                          "fatal: the remote end hung up unexpectedly\n")
+        self.assertIn("оборвалась во время передачи", str(err))
+
+    def test_server_refusal_shows_the_reason_not_progress(self):
+        err = self.reason("Enumerating objects: 32, done.\nremote: boom\n ! [remote rejected] main -> main (hook)\n")
+        self.assertNotIsInstance(err, sync_mod.RejectedError)
+        self.assertIn("boom", str(err))
+        self.assertNotIn("Enumerating", str(err))
+
+    def test_big_file_and_outdated_branch(self):
+        big = self.reason("remote: error: GH001: Large files detected.\n ! [remote rejected] main -> main\n")
+        self.assertIn("больше 100 МБ", str(big))
+        old = self.reason(" ! [rejected] main -> main (fetch first)\n")
+        self.assertIsInstance(old, sync_mod.RejectedError)
+
+
 @requires_git
 class ConflictTests(SyncCase):
     def setUp(self):

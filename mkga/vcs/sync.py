@@ -211,16 +211,28 @@ def _friendly(result: GitResult, action: str) -> VcsError:
     if "repository not found" in low or ("not found" in low and "repository" in low) or "does not appear to be a git" \
             in low:
         return VcsError(f"{action}: репозиторий не найден по адресу или у вашей учётной записи нет к нему доступа.")
+    if "exceeds github's file size limit" in low or "large files detected" in low or "gh001" in low:
+        return VcsError(f"{action}: сервер отклонил файл больше 100 МБ. Уменьшите файл или уберите его из фиксации.")
+    if ("rpc failed" in low or "hung up unexpectedly" in low or "connection was reset" in low
+            or "connection reset" in low or "send failure" in low or "recv failure" in low
+            or "unexpected disconnect" in low):
+        return VcsError(f"{action}: связь с сервером оборвалась во время передачи. Если включён VPN или прокси, "
+                        "выключите его и повторите.")
     if ("could not resolve host" in low or "failed to connect" in low or "timed out" in low
             or "unable to access" in low and "connect" in low):
         return VcsError(f"{action}: нет связи с сервером. Проверьте интернет и адрес. Ничего не изменено.")
-    if "rejected" in low or "non-fast-forward" in low or "fetch first" in low:
+    if "non-fast-forward" in low or "fetch first" in low:
         return RejectedError(f"{action}: на сервере есть изменения, которых у вас ещё нет. Сначала нажмите "
                              "«Получить», затем отправьте снова. Ничего не отправлено.")
-    if "exceeds github's file size limit" in low or "large files detected" in low or "gh001" in low:
-        return VcsError(f"{action}: сервер отклонил файл больше 100 МБ. Уменьшите файл или уберите его из фиксации.")
-    first = next((line for line in text.splitlines() if line.strip()), f"код выхода {result.returncode}")
-    return VcsError(f"{action}: git не выполнил команду ({first.strip()}).")
+    return VcsError(f"{action}: git не выполнил команду ({_reason(text) or f'код выхода {result.returncode}'}).")
+
+
+def _reason(text: str) -> str:
+    """Строки с причиной отказа из вывода git: ход передачи («Enumerating objects…») причиной не является."""
+    lines = [line.strip() for line in text.replace("\r", "\n").splitlines() if line.strip()]
+    marked = [line for line in lines
+              if line.lower().startswith(("error:", "fatal:", "remote:", "!")) or "rejected]" in line]
+    return "; ".join((marked or lines[-1:])[:3])[:300]
 
 
 # --- синхронизация ----------------------------------------------------------------------------------------
