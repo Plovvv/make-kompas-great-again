@@ -101,6 +101,8 @@
 | `cn-pneumaticspro-pv-union-elbow` | fit_elbow_union | Pneumatics-Pro PV · Угольник | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qsl-male-elbow` | fit_elbow_male | Festo QSL · Угольник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `festo-qsl-union-elbow` | fit_elbow_union | Festo QSL · Угольник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
+| `festo-qsml-male-elbow` | fit_elbow_male | Festo QSML · Угольник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
+| `festo-qsml-union-elbow` | fit_elbow_union | Festo QSML · Угольник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
 | `pisco-plf-female-elbow` | fit_elbow_female | PISCO PLF · Угольник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
 | `pisco-pv-union-elbow` | fit_elbow_union | PISCO PV · Угольник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
 | `smc-kj-male-elbow` | fit_elbow_male | SMC KJL · Угольник | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
@@ -120,6 +122,7 @@
 | `cn-pneumaticspro-pc-male` | fit_male_straight | Pneumatics-Pro PC · Штуцер | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qs-male` | fit_male_straight | Festo QS · Штуцер | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `festo-qsf-female` | fit_female_straight | Festo QSF · Штуцер | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2006/EN/QS_EN.PDF) | 5004654 | нет | переименовано |  |
+| `festo-qsm-male` | fit_male_straight | Festo QSM · Штуцер | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
 | `pisco-pcf-female` | fit_female_straight | PISCO PCF · Штуцер | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
 | `smc-kj-female` | fit_female_straight | SMC KJF · Штуцер | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kj-male` | fit_male_straight | SMC KJH · Штуцер | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
@@ -128,6 +131,8 @@
 | `camozzi-6540-union-tee` | fit_tee_union | Camozzi 6540 · Тройник | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-pb-male-branch-tee` | fit_tee_male | Pneumatics-Pro PB · Тройник | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-pe-union-tee` | fit_tee_union | Pneumatics-Pro PE · Тройник | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
+| `festo-qsmt-male-branch-tee` | fit_tee_male | Festo QSMT · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
+| `festo-qsmt-union-tee` | fit_tee_union | Festo QSMT · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
 | `festo-qst-male-branch-tee` | fit_tee_male | Festo QST · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `festo-qst-union-tee` | fit_tee_union | Festo QST · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `pisco-pe-union-tee` | fit_tee_union | PISCO PE · Тройник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
@@ -138,12 +143,14 @@
 | `camozzi-6580-union` | fit_union_straight | Camozzi 6580 · Соединитель | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-pu-union` | fit_union_straight | Pneumatics-Pro PU · Соединитель | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
 | `festo-qs-union` | fit_union_straight | Festo QS · Соединитель | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
+| `festo-qsm-union` | fit_union_straight | Festo QSM · Соединитель | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
 | `pisco-pu-union` | fit_union_straight | PISCO PU · Соединитель | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
 | `smc-kj-union` | fit_union_straight | SMC KJH · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KJ.pdf) | cb71208 | нет | оставить |  |
 | `smc-kq2h-union` | fit_union_straight | SMC KQ2H · Соединитель | SMC | [ссылка](https://static.smc.eu/pdf/KQ2-C_EU.pdf) | fc1968b | нет | переименовано |  |
 | `smc-vhk-valve` | fit_hand_valve | SMC VHK · Кран | SMC | [ссылка](https://static.smc.eu/pdf/VHK-A_EU.pdf) | b820528 | нет | оставить |  |
 | `camozzi-6560-union-y` | fit_y_union | Camozzi 6560 · Тройник | Camozzi | [ссылка](https://docs.rs-online.com/5ce5/A700000013456676.pdf) | fc1968b | нет | переименовано |  |
 | `cn-pneumaticspro-py-union-y` | fit_y_union | Pneumatics-Pro PY · Тройник | Pneumatics-Pro | [ссылка](https://ik.imagekit.io/pneumaticspro/Pneumatics-pro/PDF/Push%20to%20connect%20(Push-in)%20Fittings.pdf) | fc1968b | нет | переименовано |  |
+| `festo-qsmy-union-y` | fit_y_union | Festo QSMY · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2022/EN/QSM_EN.PDF) | d6ac4c1 | нет | оставить |  |
 | `festo-qsy-male-y` | fit_y_male | Festo QSY · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fa1f404 | нет | переименовано |  |
 | `festo-qsy-union-y` | fit_y_union | Festo QSY · Тройник | Festo | [ссылка](https://ftp.festo.com/public/PNEUMATIC/SOFTWARE_SERVICE/Documentation/2024/EN/QS_EN.PDF) | fc1968b | нет | переименовано |  |
 | `pisco-px-male-y` | fit_y_male | PISCO PX · Тройник | PISCO | [ссылка](https://cdn.shopify.com/s/files/1/2609/9222/files/Pisco_Standard_Series_Push_In_Fittings.pdf) | 5004654 | нет | переименовано |  |
