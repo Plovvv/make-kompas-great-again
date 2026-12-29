@@ -1,4 +1,4 @@
-"""Скругления и фаски на рёбрах призмы: убрать их из тела и вернуть операциями `fillet` и `chamfer` (A31).
+"""Скругления, фаски и наклонные срезы рёбер призмы: убрать их из тела и вернуть операциями (A31).
 
     sharp, blends = defeature(faces, along=2)   # грани тела с острыми рёбрами
     blends.delta                                # насколько острое тело объёмнее настоящего, мм³ (по формулам)
@@ -7,6 +7,9 @@
 Распознаются между взаимно перпендикулярными гранями:
 
 - цилиндр в четверть оборота (скругление прямого ребра) и плоскость под 45° (фаска d×d);
+- наклонная плоскость под другим углом (фаска с неравными катетами, скос): треугольная призма вдоль ребра,
+  её строит `step_recipe` отдельным эскизом и вырезом (во внутреннем углу выдавливанием), направление катетов
+  при этом не зависит от того, как КОМПАС обойдёт ребро;
 - конус 45° и тор в четверть трубки (фаска и скругление круговой кромки или дуги контура);
 - сферический уголок там, где сходятся три скругления.
 
@@ -55,12 +58,13 @@ def _set(point: Vec, coords: dict[int, float]) -> Vec:
 
 @dataclass
 class _LineBlend:
-    kind: str                   # "fillet" | "chamfer"
+    kind: str                   # "fillet" | "chamfer" | "wedge"
     size: float                 # радиус или катет
     convex: bool                # True: материал снят, False: добавлен во внутреннем углу
     axis: int                   # ось ребра
     coords: dict[int, float]    # положение острого ребра по двум другим осям
     pieces: list[tuple[Vec, Vec]]   # куски касательной линии на одной из граней
+    legs: dict[int, float] = field(default_factory=dict)    # скос: катет по каждой из двух осей (со знаком)
 
 
 @dataclass
@@ -82,6 +86,8 @@ class Blends:
     arcs: list[_ArcBlend] = field(default_factory=list)
     delta: float = 0.0
     selectors: list[tuple[str, float, dict]] = field(default_factory=list)
+    #: треугольные призмы скосов: (ось ребра, начало, конец по оси, три вершины сечения, снят ли материал)
+    wedges: list[tuple[int, float, float, list[Vec], bool]] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(self.lines or self.arcs)
@@ -156,7 +162,7 @@ def _cylinder_blend(face: Face) -> _LineBlend | None:
 def _plane_blend(faces: list[Face], face: Face) -> _LineBlend | None:
     normal = mul(face.surface.axis, 1.0 if face.outward else -1.0)
     zero = [i for i in range(3) if abs(normal[i]) < 1e-6]
-    if len(zero) != 1 or any(abs(abs(normal[i]) - SQRT_HALF) > 1e-6 for i in range(3) if i not in zero):
+    if len(zero) != 1:
         return None
     a = zero[0]
     i, j = (n for n in range(3) if n != a)
@@ -176,13 +182,14 @@ def _plane_blend(faces: list[Face], face: Face) -> _LineBlend | None:
     on_i, on_j = found[i][0][0], found[j][0][0]        # линия на грани с нормалью i и на грани с нормалью j
     coords = {i: on_i[i], j: on_j[j]}
     leg_i, leg_j = on_j[i] - coords[i], on_i[j] - coords[j]
-    size = abs(leg_i)
-    if size < TOL or abs(size - abs(leg_j)) > TOL:
-        return None                                     # разные катеты: направление операции не определить
+    if min(abs(leg_i), abs(leg_j)) < TOL:
+        return None
     convex = leg_i * normal[i] < 0
     if (leg_j * normal[j] < 0) != convex:
         return None
-    return _LineBlend("chamfer", size, convex, a, coords, found[i])
+    if abs(abs(leg_i) - abs(leg_j)) <= TOL:
+        return _LineBlend("chamfer", abs(leg_i), convex, a, coords, found[i])
+    return _LineBlend("wedge", max(abs(leg_i), abs(leg_j)), convex, a, coords, found[i], {i: leg_i, j: leg_j})
 
 
 def _arc_blend(faces: list[Face], face: Face) -> _ArcBlend | None:
@@ -331,18 +338,29 @@ def _measure(blends: Blends, move) -> None:
     corners: dict[tuple, list[_LineBlend]] = {}
     for blend in blends.lines:
         sign = 1.0 if blend.convex else -1.0
+        if blend.kind == "wedge":
+            first, second = blend.legs.values()
+            area = abs(first * second) / 2
+        else:
+            area = _AREA[blend.kind] * blend.size ** 2
         for start, end in blend.pieces:
             a, b = move(start), move(end)
-            blends.delta += sign * _AREA[blend.kind] * blend.size ** 2 * norm(sub(a, b))
+            blends.delta += sign * area * norm(sub(a, b))
             for point in (a, b):
                 corners.setdefault(_key(point), []).append(blend)
-        blends.selectors.append((blend.kind, blend.size, {
-            "kind": "line", "at": {"xyz"[i]: value for i, value in sorted(blend.coords.items())}}))
+        if blend.kind == "wedge":
+            _wedges(blends, blend, move)
+        else:
+            blends.selectors.append((blend.kind, blend.size, {
+                "kind": "line", "at": {"xyz"[i]: value for i, value in sorted(blend.coords.items())}}))
     for found in corners.values():
         by_axis = {blend.axis: blend for blend in found}
         if len(by_axis) < 2:
             continue
         first = found[0]
+        if any(b.kind == "wedge" for b in found):
+            blends.delta -= (1.0 if first.convex else -1.0) * _wedge_overlap(list(by_axis.values()), found)
+            continue
         if any(b.kind != first.kind or abs(b.size - first.size) > TOL or b.convex != first.convex
                for b in by_axis.values()):
             raise StepError("в одном углу сходятся разные скругления или фаски: такое не распознаётся")
@@ -357,13 +375,45 @@ def _measure(blends: Blends, move) -> None:
             "at": {"xyz"[blend.axis]: blend.center[blend.axis]}}))
 
 
+def _wedges(blends: Blends, blend: _LineBlend, move) -> None:
+    """Треугольные призмы одного скоса: по одной на каждый непрерывный участок ребра."""
+    a = blend.axis
+    spans: list[list[float]] = []
+    for low, high in sorted(sorted((move(s)[a], move(e)[a])) for s, e in blend.pieces):
+        if spans and low <= spans[-1][1] + TOL:
+            spans[-1][1] = max(spans[-1][1], high)
+        else:
+            spans.append([low, high])
+    corner = _set((0.0, 0.0, 0.0), blend.coords)
+    triangle = [corner] + [_set(corner, {i: blend.coords[i] + leg}) for i, leg in sorted(blend.legs.items())]
+    blends.wedges += [(a, low, high, triangle, blend.convex) for low, high in spans]
+
+
+def _wedge_overlap(pair: list[_LineBlend], found: list[_LineBlend]) -> float:
+    """Общий объём двух скосов, сходящихся в углу на одной грани (иначе отказ)."""
+    refusal = StepError("скосы сходятся в одном углу так, что такое не распознаётся")
+    if len(pair) != 2 or len(found) != 2 or any(b.kind != "wedge" for b in pair) or pair[0].convex != pair[1].convex:
+        raise refusal
+    one, two = pair
+    common = 3 - one.axis - two.axis                        # ось, по которой у обоих скосов есть катет
+    first, second = one.legs[common], two.legs[common]
+    if first * second < 0:
+        raise refusal
+    low, high = abs(first), abs(second)
+    depth = min(low, high)
+    shape = depth - depth ** 2 / 2 * (1 / low + 1 / high) + depth ** 3 / (3 * low * high)
+    return abs(one.legs[two.axis] * two.legs[one.axis]) * shape
+
+
 def _check_selectors(blends: Blends, sharp: list[Face]) -> None:
     """Селектор не должен захватывать рёбра, которые в исходном теле остались острыми."""
     edges = [edge for face in sharp for edge in face.edges()]
     for blend in blends.lines:
+        if blend.kind == "wedge":                       # строится своим эскизом, селектора нет
+            continue
         a = blend.axis
         covered = [sorted((s[a], e[a])) for other in blends.lines
-                   if other.axis == a and all(abs(other.coords[i] - v) < TOL for i, v in blend.coords.items())
+                   if other.kind != "wedge" and other.axis == a and all(abs(other.coords[i] - v) < TOL for i, v in blend.coords.items())
                    for s, e in other.pieces]
         low = min(c[0] for c in covered) - blend.size - TOL
         high = max(c[1] for c in covered) + blend.size + TOL

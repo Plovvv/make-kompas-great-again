@@ -16,7 +16,9 @@ DATA = Path(__file__).parent / "data" / "a31"
 GOOD = ("plate", "angle", "shaft", "flange", "half_ring", "rounded_end", "tube_holes", "filleted_box",
         "box_fillet_top", "box_fillet_all", "box_chamfer_all", "rounded_plate_top_fillet", "slot_chamfer",
         "plate_countersink", "boss_fillet_both", "blind_drill", "shaft_groove", "shaft_dome", "cross_drilled_shaft",
-        "shaft_cross_two", "tube_cross_wall")
+        "shaft_cross_two", "tube_cross_wall", "bevel_two", "bevel_roof", "bevel_holes", "gusset", "two_gussets", "bevel_fillet",
+        "blind_cross_hole",
+        "blind_cross_shallow", "blind_cross_drill", "blind_cross_offset", "tube_blind_wall")
 
 
 @unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS") == "1", "нужен запущенный КОМПАС (MKGA_LIVE_KOMPAS=1)")

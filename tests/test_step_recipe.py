@@ -44,6 +44,19 @@ GOOD = {
     "cross_drilled_shaft": (12007.259, "вращение вокруг OZ", ["revolve", "cut_extrude"], None),
     "shaft_cross_two": (38643.847, "вращение вокруг OZ", ["revolve", "cut_extrude", "cut_extrude"], None),
     "tube_cross_wall": (26972.265, "вращение вокруг OZ", ["revolve", "cut_extrude"], None),
+    # скосы с неравными катетами
+    "bevel_two": (45040.0, "выдавливание вдоль Y", ["extrude", "cut_extrude"], (0, 0, 0, 60, 40, 20)),
+    "bevel_roof": (45141.333, "выдавливание вдоль Z", ["extrude"] + ["cut_extrude"] * 4, (0, 0, 0, 60, 40, 20)),
+    "bevel_holes": (43655.398, "выдавливание вдоль Z", ["extrude"] + ["cut_extrude"] * 3, (0, 0, 0, 60, 40, 20)),
+    "gusset": (17840.0, "выдавливание вдоль Y", ["extrude", "cut_extrude"], (0, 0, 0, 60, 40, 25)),
+    "two_gussets": (27418.628, "выдавливание вдоль Y", ["extrude"] * 4 + ["cut_extrude"], (0, 0, 0, 60, 60, 25)),
+    "bevel_fillet": (46045.487, "выдавливание вдоль Y", ["extrude", "cut_extrude", "fillet"], (0, 0, 0, 60, 40, 20)),
+    # глухие отверстия поперёк вала и в стенке трубы
+    "blind_cross_hole": (41664.282, "вращение вокруг OZ", ["revolve", "cut_extrude"], (-15, -15, 0, 15, 15, 60)),
+    "blind_cross_shallow": (41878.320, "вращение вокруг OZ", ["revolve", "cut_extrude"], None),
+    "blind_cross_drill": (41724.543, "вращение вокруг OZ", ["revolve", "cut_extrude", "loft"], None),
+    "blind_cross_offset": (41678.949, "вращение вокруг OZ", ["revolve", "cut_extrude", "cut_extrude"], None),
+    "tube_blind_wall": (56201.861, "вращение вокруг OZ", ["revolve", "cut_extrude"], None),
 }
 
 
@@ -79,8 +92,8 @@ class RecognizeTests(unittest.TestCase):
                     self.assertGreater(built.volume_mm3, 0)
 
     def test_refusals(self):
-        with self.assertRaisesRegex(StepError, "не насквозь"):
-            step_recipe.convert(DATA / "blind_cross_hole.step")
+        with self.assertRaisesRegex(StepError, "кривые рёбра"):
+            step_recipe.convert(DATA / "oblique_hole.step")
 
     def test_blend_selectors(self):
         """Скругления разных рёбер идут одной операцией, чтобы углы сошлись."""
@@ -126,7 +139,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn('"cut_extrude"', text)
 
     def test_refusal_says_no_import(self):
-        text = self.call(DATA / "blind_cross_hole.step").text()
+        text = self.call(DATA / "oblique_hole.step").text()
         self.assertIn("не получается", text)
         self.assertIn("импортом", text)
 

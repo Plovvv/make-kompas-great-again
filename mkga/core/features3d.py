@@ -86,13 +86,15 @@ class FeatureOps:
         """`count` экземпляров (вместе с исходным) вокруг оси детали на угле `angle`.
 
         Count1 это радиальный ряд, Count2/Step2 угловое направление; угол идёт против часовой стрелки (v25).
+        `Step2` это угол от первого экземпляра до ПОСЛЕДНЕГО, а не между соседними (v25, 29.12.2026): при шаге вместо
+        него все копии собирались в один сектор.
         """
         if count < 2 or not 0 < angle <= 360:
             _fail("круговой массив: нужно не меньше двух экземпляров и угол от 0 до 360 градусов")
         step = angle / count if angle >= 360 else angle / (count - 1)
         return self._pattern("круговой массив", O3D_CIRCULAR_PATTERN, features,
                              Axis=self.top.DefaultObject(_AXIS_CODES[axis]),
-                             Count1=1, Count2=int(count), Step2=float(step))
+                             Count1=1, Count2=int(count), Step2=float(step * (count - 1)))
 
     def pattern_linear(self, features: Sequence, axis: str, count: int, step: float, *,
                        axis2: str | None = None, count2: int = 1, step2: float = 0.0):

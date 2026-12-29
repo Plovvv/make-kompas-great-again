@@ -130,6 +130,30 @@ class LiveFeatureTests(unittest.TestCase):
     def test_pattern_circular(self):
         self.check(PLATE + SIDE_HOLE + [{"op": "pattern_circular", "ops": ["h"], "count": 4}], BOX - 4 * BORE)
 
+    def check_places(self, pattern, expected):
+        """Копии стоят там, где должны: поверх них режутся чуть меньшие отверстия в ожидаемых местах (объём они не
+        меняют, только если копии на месте) и одно новое, чтобы операции было что резать. Одного объёма после
+        массива мало: копии, собравшиеся в сектор, дают тот же объём."""
+        probe = [{"circle": {"x": x, "y": y, "r": 3.9}} for x, y in expected] + [{"circle": {"x": 32, "y": 22, "r": 4}}]
+        ops = PLATE + SIDE_HOLE + [pattern, {"op": "sketch", "id": "p", "plane": "XOY", "shapes": probe},
+                                   {"op": "cut_extrude", "sketch": "p", "direction": "both"}]
+        self.check(ops, BOX - (len(expected) + 1) * BORE)
+
+    def test_pattern_circular_places(self):
+        def ring(*degrees):
+            return [(20 * math.cos(math.radians(a)), 20 * math.sin(math.radians(a))) for a in degrees]
+
+        self.check_places({"op": "pattern_circular", "ops": ["h"], "count": 4}, ring(180, 270, 0, 90))
+        self.check_places({"op": "pattern_circular", "ops": ["h"], "count": 6}, ring(180, 240, 300, 0, 60, 120))
+        self.check_places({"op": "pattern_circular", "ops": ["h"], "count": 3, "angle": 180}, ring(180, 270, 0))
+
+    def test_pattern_linear_places(self):
+        self.check_places({"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 3, "step": 15},
+                          [(-20, 0), (-5, 0), (10, 0)])
+        self.check_places({"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 3, "step": 15,
+                           "axis2": "OY", "count2": 2, "step2": -15},
+                          [(x, y) for x in (-20, -5, 10) for y in (0, -15)])
+
     def test_pattern_linear(self):
         self.check(PLATE + SIDE_HOLE + [{"op": "pattern_linear", "ops": ["h"], "axis": "OX", "count": 3, "step": 15}],
                    BOX - 3 * BORE)

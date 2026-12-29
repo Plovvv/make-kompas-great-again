@@ -10,9 +10,11 @@
   с конусом сверла на дне (вырез по сечениям);
 - **скругления и фаски** на рёбрах призмы и на круговых кромках (`mkga.core.step_blends`), на телах вращения
   скругления идут дугами прямо в профиль;
-- **сквозные отверстия поперёк** вала или трубы.
+- **отверстия поперёк** вала или трубы: сквозные и глухие (с плоским дном или конусом сверла);
+- **скосы** на рёбрах призмы (наклонная плоскость между двумя перпендикулярными гранями, в том числе фаска
+  с неравными катетами): треугольный эскиз и вырез вдоль ребра.
 
-Всё прочее (наклонные грани, сплайны, пересекающиеся между собой отверстия, сборки) отклоняется с причиной (`StepError`): импортированное тело вместо построения не подставляется никогда (правило T17).
+Всё прочее (прочие наклонные грани, сплайны, пересекающиеся между собой отверстия, сборки) отклоняется с причиной (`StepError`): импортированное тело вместо построения не подставляется никогда (правило T17).
 
 Проверка дважды: здесь объём построения по формулам сверяется с объёмом тела из файла, а при построении
 `mkga.core.recipe_build` сверяет объём и габарит КОМПАСа с `expect` рецепта.
@@ -74,8 +76,10 @@ class _Cross:
     radius: float
     outer: float                # радиус детали в месте отверстия
     host: Vec                   # точка на оси детали
-    side: int                   # 0: насквозь, +1 или -1: одна стенка трубы с этой стороны
+    side: int                   # 0: насквозь, +1 или -1: одна стенка трубы или глухое отверстие с этой стороны
     volume: float
+    bottom: float | None = None     # глухое: координата дна вдоль оси отверстия
+    tip: float = 0.0                # глухое: высота конуса сверла за дном
 
 
 @dataclass
@@ -256,16 +260,56 @@ def _hole_ops(holes: list[_Hole], shift: Vec, start: int) -> tuple[list[dict], f
 
 # --- поперечные отверстия ------------------------------------------------------------------------------
 
-def _cross_volume(radius: float, offset: float, outer: float, inner: float, side: int) -> float:
-    """Объём, снятый отверстием радиуса radius в цилиндре outer (с расточкой inner), со смещением offset от оси."""
+def _cross_volume(radius: float, offset: float, outer: float, inner: float, side: int,
+                  floor: float | None = None) -> float:
+    """Объём, снятый отверстием радиуса radius в цилиндре outer (с расточкой inner), со смещением offset от оси.
+
+    floor: глухое отверстие, расстояние от оси детали до плоского дна в сторону входа (меньше нуля: дно за осью).
+    """
     steps = 200
     total = 0.0
     for index in range(steps):                  # u = offset + radius*sin(phi), средние прямоугольники
         phi = -math.pi / 2 + math.pi * (index + 0.5) / steps
         u = offset + radius * math.sin(phi)
-        length = math.sqrt(outer * outer - u * u) - (math.sqrt(inner * inner - u * u) if inner else 0.0)
-        total += 2 * radius * radius * math.cos(phi) ** 2 * length * (1 if side else 2)
+        if floor is None:
+            length = math.sqrt(outer * outer - u * u) - (math.sqrt(inner * inner - u * u) if inner else 0.0)
+            length *= 1 if side else 2
+        else:
+            length = math.sqrt(outer * outer - u * u) - floor
+        total += 2 * radius * radius * math.cos(phi) ** 2 * length
     return total * math.pi / steps
+
+
+def _blind_bottom(faces: list[Face], j: int, origin: Vec, radius: float, members: list[Face]):
+    """Дно глухого поперечного отверстия: (координата дна, высота конуса, грани дна) или None, если дна нет."""
+    def rim(edge) -> bool:
+        return (edge.kind == "arc" and _principal(edge.normal) == j and _off_axis(edge.center, origin, j) < TOL
+                and abs(edge.radius - radius) < TOL)
+
+    levels = [edge.center[j] for face in members for edge in face.edges() if rim(edge)]
+    if not levels:
+        return None
+    level = levels[0]
+    if any(abs(value - level) > TOL for value in levels):
+        raise StepError("поперечное отверстие с уступами: такое не распознаётся")
+    wall = {id(face) for face in members}
+    bottom, height = [], 0.0
+    for face in faces:
+        s = face.surface
+        edges = list(face.edges())
+        if id(face) in wall or s.kind not in ("plane", "cone") or _principal(s.axis) != j:
+            continue
+        arcs = [edge for edge in edges if edge.kind == "arc"]
+        if not arcs or not all(rim(edge) and abs(edge.center[j] - level) < TOL for edge in arcs):
+            continue
+        if s.kind == "plane" and len(arcs) != len(edges):
+            continue
+        if s.kind == "cone":
+            height = radius / abs(s.slope)
+        bottom.append(face)
+    if not bottom or abs(sum(e.sweep for f in bottom for e in f.edges() if rim(e)) - TAU) > 1e-4:
+        raise StepError("дно поперечного отверстия не распознано (поддерживаются плоское и конус сверла)")
+    return level, height, bottom
 
 
 def _cross_holes(faces: list[Face]) -> tuple[list[Face], list[_Cross]]:
@@ -308,6 +352,7 @@ def _cross_holes(faces: list[Face]) -> tuple[list[Face], list[_Cross]]:
         raise StepError("поперечные отверстия поддерживаются только в деталях с одной осью")
 
     crosses: list[_Cross] = []
+    walls_bottom: list[Face] = []
     for j, origin, radius, members in walls:
         if j == k:
             raise StepError("отверстие вдоль оси с кривыми рёбрами: такое не распознаётся")
@@ -320,8 +365,12 @@ def _cross_holes(faces: list[Face]) -> tuple[list[Face], list[_Cross]]:
                     hit.add((round(_off_axis(point, host, k), 3), 1 if point[j] > host[j] else -1))
         radii = sorted({r for r, _ in hit}, reverse=True)
         sides = {side for _, side in hit}
+        blind = _blind_bottom(faces, j, origin, radius, members)
+        if blind and (len(radii) != 1 or len(sides) != 1):
+            raise StepError("глухое поперечное отверстие выходит на разные поверхности: такое не распознаётся")
         outer, inner = radii[0], radii[1] if len(radii) == 2 else 0.0
-        if len(radii) > 2 or hit != {(r, side) for r in radii for side in sides} or (not inner and len(sides) != 2):
+        if len(radii) > 2 or hit != {(r, side) for r in radii for side in sides} \
+                or (not inner and len(sides) != 2 and not blind):
             raise StepError("поперечное отверстие не насквозь или выходит на разные диаметры: такое не распознаётся")
         if abs(offset) + radius >= (inner or outer) - TOL:
             raise StepError("поперечное отверстие выходит за край детали или расточки")
@@ -336,10 +385,20 @@ def _cross_holes(faces: list[Face]) -> tuple[list[Face], list[_Cross]]:
             if not inner:
                 raise StepError("поперечное отверстие: расточка не найдена")
         side = 0 if len(sides) == 2 else sides.pop()
-        crosses.append(_Cross(j, k, origin, radius, outer, host, side,
-                              _cross_volume(radius, offset, outer, inner, side)))
+        if not blind:
+            crosses.append(_Cross(j, k, origin, radius, outer, host, side,
+                                  _cross_volume(radius, offset, outer, inner, side)))
+            continue
+        bottom, height, bottom_faces = blind
+        floor = side * (bottom - host[j])                       # от оси детали до дна в сторону входа
+        half = math.sqrt(outer * outer - (abs(offset) + radius) ** 2)
+        if not -half + TOL < floor - height or floor >= half - TOL:
+            raise StepError("глухое поперечное отверстие: дно выходит на поверхность детали")
+        volume = _cross_volume(radius, offset, outer, 0.0, side, floor) + math.pi * radius ** 2 * height / 3
+        walls_bottom += bottom_faces
+        crosses.append(_Cross(j, k, origin, radius, outer, host, side, volume, bottom, height))
 
-    wall_ids = {id(face) for *_, members in walls for face in members}
+    wall_ids = {id(face) for *_, members in walls for face in members} | {id(face) for face in walls_bottom}
     cleaned = []
     for face in faces:
         if id(face) in wall_ids:
@@ -362,11 +421,28 @@ def _cross_ops(crosses: list[_Cross], shift: Vec) -> list[dict]:
         ops.append({"op": "sketch", "id": name, "plane": plane, "shapes": [
             {"circle": {"x": _r(dot(center, eu)), "y": _r(dot(center, ev)), "r": _r(cross_hole.radius)}}]})
         depth = _r(cross_hole.outer + 1.0)
+        if cross_hole.bottom is not None:           # глухое: эскиз на дне, вырез наружу
+            level = cross_hole.bottom + shift[j]
+            if abs(level) > TOL:
+                ops[-1]["offset"] = _r(level * en[j])
+            depth = _r(cross_hole.outer - cross_hole.side * (cross_hole.bottom - cross_hole.host[j]) + 1.0)
         if cross_hole.side:
             direction = "normal" if cross_hole.side * en[j] > 0 else "reverse"
             ops.append({"op": "cut_extrude", "sketch": name, "depth": depth, "direction": direction})
         else:
             ops.append({"op": "cut_extrude", "sketch": name, "depth": depth, "direction": "both", "depth2": depth})
+        if cross_hole.tip:
+            apex = cross_hole.bottom - cross_hole.side * cross_hole.tip + shift[j]
+            names = []
+            for suffix, level, radius in (("a", cross_hole.bottom + shift[j], cross_hole.radius),
+                                          ("b", apex, TIP_RADIUS)):
+                sketch = {"op": "sketch", "id": f"{name}{suffix}", "plane": plane, "shapes": [
+                    {"circle": {"x": _r(dot(center, eu)), "y": _r(dot(center, ev)), "r": _r(radius)}}]}
+                if abs(level) > TOL:
+                    sketch["offset"] = _r(level * en[j])
+                names.append(sketch["id"])
+                ops.append(sketch)
+            ops.append({"op": "loft", "sketches": names, "cut": True})
     return ops
 
 
@@ -618,6 +694,22 @@ def _no_ellipses(faces: list[Face]) -> None:
         raise StepError("есть эллиптические рёбра вне скруглений: такие детали пока не распознаются")
 
 
+def _wedge_ops(wedges: list) -> list[dict]:
+    """Скосы: треугольник на торце ребра и вырез (во внутреннем углу выдавливание) вдоль ребра."""
+    ops: list[dict] = []
+    for number, (axis, low, high, triangle, convex) in enumerate(wedges, 1):
+        plane, eu, ev, en = FRAMES[axis]
+        offset = min(low * en[axis], high * en[axis])
+        name = f"w{number}"
+        sketch = {"op": "sketch", "id": name, "plane": plane, "shapes": [{"polyline": {
+            "points": [[_r(dot(point, eu)), _r(dot(point, ev))] for point in triangle], "closed": True}}]}
+        if abs(offset) > TOL:
+            sketch["offset"] = _r(offset)
+        ops.append(sketch)
+        ops.append({"op": "cut_extrude" if convex else "extrude", "sketch": name, "depth": _r(high - low)})
+    return ops
+
+
 def _prismatic(faces: list[Face], k: int, every: bool = False) -> _Plan:
     """every: убрать и те прямые скругления, что идут вдоль выдавливания (углы сходятся сферой)."""
     plane, eu, ev, en = FRAMES[k]
@@ -702,7 +794,7 @@ def _prismatic(faces: list[Face], k: int, every: bool = False) -> _Plan:
         emit("cut_extrude", low, high, loops)
 
     hole_ops, hole_volume = _hole_ops(holes, (0.0, 0.0, 0.0), 0)
-    return _Plan(ops + hole_ops + blends.ops(), volume - hole_volume - blends.delta, f"выдавливание вдоль {axis}")
+    return _Plan(ops + _wedge_ops(blends.wedges) + hole_ops + blends.ops(), volume - hole_volume - blends.delta, f"выдавливание вдоль {axis}")
 
 
 # --- тело вращения -------------------------------------------------------------------------------------
