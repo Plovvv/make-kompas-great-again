@@ -1,0 +1,32 @@
+{
+  "id": "soberizavod-swivel-foot-ribbed",
+  "category": "profiles",
+  "subcategory": "feet",
+  "number": "(шарнирная)",
+  "vendor": "СОБЕРИЗАВОД",
+  "tree_name": "Опора шарнирная, купол с рёбрами",
+  "aliases": [],
+  "kind_name": "Опора шарнирная",
+  "full_name": "Опора резьбовая шарнирная с куполом и рёбрами",
+  "section": "other",
+  "shape": "swivel_ribbed",
+  "material": {
+    "name": "Пластик и сталь (средняя плотность)",
+    "density": 2.6
+  },
+  "file_template": "{kind_name} {size}",
+  "title_template": "{full_name} {size}",
+  "source": "СОБЕРИЗАВОД (soberizavod.ru), раздел «Опоры регулируемые»: модель STEP и чертёж PDF товара https://www.soberizavod.ru/catalog/opory_reguliruemye/opora_rezbovaya_sharnirnaya_f50_m10kh45_a954/",
+  "verified": false,
+  "notes": "Контуры и рёбра сняты с модели STEP производителя. Основание пластик, стержень сталь, деталь одним телом: масса по средней плотности приблизительна, точную брать из паспорта. Шарнир не подвижен, зазор в нём заполнен, фаски шестигранника не моделируются.",
+  "sizes": {
+    "Ф50 M10x45 (A954)": {
+      "F": 48.96,
+      "H": 20,
+      "L": 77,
+      "d": 10,
+      "P": 1.5,
+      "s": 17.2
+    }
+  }
+}

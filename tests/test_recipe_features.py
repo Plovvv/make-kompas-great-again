@@ -329,7 +329,7 @@ class BuildTests(RecipeCase):
         self.assertEqual(pattern.args, (F.O3D_CIRCULAR_PATTERN,))
         self.assertEqual(tuple(pattern.Axis), ("default-object", C.o3d_axisOZ))
         self.assertEqual((pattern.Count1, pattern.Count2), (1, 4))
-        self.assertEqual(pattern.Step2, 90.0)
+        self.assertEqual(pattern.Step2, 270.0)         # до последней копии: 3 шага по 90
         self.assertIn("Update", pattern.calls)
         self.assertEqual(pattern.InitialObjects.OperationResult, 2)
 
@@ -339,7 +339,7 @@ class BuildTests(RecipeCase):
             BOX - 3 * BORE)
         pattern = result.part.top.FeaturePatterns.items[0]
         self.assertEqual(tuple(pattern.Axis), ("default-object", C.o3d_axisOY))
-        self.assertEqual(pattern.Step2, 90.0)          # 180 / (3 - 1)
+        self.assertEqual(pattern.Step2, 180.0)         # от первой копии до последней
         self.assertEqual(pattern.Count2, 3)
 
     def test_pattern_linear_axes_second_direction_and_multiple_ops(self):
