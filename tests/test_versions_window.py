@@ -391,6 +391,53 @@ class RemoteWindowTests(ProjectCase):
         self.assertIn("boom", written)
         self.assertEqual(win.push_btn.cget("text"), "Отправить  ↑1")
 
+    def test_github_email_privacy_offers_hidden_address(self):
+        """GH007: настоящая причина вместо «на сервере есть изменения»; с согласия почта меняется и всё уходит."""
+        from mkga.vcs.git import run_git
+        env = mock.patch.dict(os.environ, {"MKGA_LOG_DIR": str(self.tmp / "logs")})
+        env.start()
+        self.addCleanup(env.stop)
+
+        def git(*args):
+            return run_git(self.project, *args, git=GIT).decode("utf-8").strip()
+
+        self.sync.set_remote(str(self.server))
+        self.sync.push()
+        git("config", "user.email", "real@example.com")
+        self.part("Ось.m3d", 5, 60)
+        self.repo.commit("Ось")
+        self.part("Вал.m3d", 6, 70)
+        self.repo.commit("Вал")
+        tree, dates = git("rev-parse", "HEAD^{tree}"), git("log", "-2", "--format=%aI %cI %s")
+        hook = self.server / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nwhile read old new ref; do\n  if git log --format=%ae $old..$new | grep -q real@;"
+                        " then\n    echo 'error: GH007: Your push would publish a private email address.'; exit 1\n"
+                        "  fi\ndone\n", newline="\n")
+        hook.chmod(0o755)
+        win = self.open()
+        provider = mock.Mock(_api=mock.Mock(return_value={"id": 7, "login": "ivan"}))
+        ref = mock.Mock(host="github.com")
+        account = mock.Mock(login="ivan")
+        hidden = "7+ivan@users.noreply.github.com"
+        with mock.patch.object(win, "server_provider", return_value=(provider, ref)), \
+                mock.patch.object(win.credentials, "load", return_value=(account, None)):
+            before = git("rev-parse", "HEAD")
+            with mock.patch.object(win, "ask", return_value=False):
+                win.push()
+                self.idle()
+            self.assertEqual(git("rev-parse", "HEAD"), before)                  # без согласия ничего не меняется
+            self.assertIn("защита почты", win.result_bar.text)
+            with mock.patch.object(win, "ask", return_value=True):
+                win.push()
+                self.idle()
+        self.assertIn("Отправлено на сервер: ветка main", self.logged())
+        self.assertEqual(git("log", "-2", "--format=%ae %ce"), f"{hidden} {hidden}\n{hidden} {hidden}")
+        self.assertEqual(git("rev-parse", "HEAD^{tree}"), tree)
+        self.assertEqual(git("log", "-2", "--format=%aI %cI %s"), dates)
+        self.assertEqual(git("config", "user.email"), hidden)
+        self.assertEqual(git("status", "--porcelain", "--untracked-files=no"), "")
+        self.assertEqual(win.server_var.get().split()[-1], "синхронно")
+
     def test_pull_through_window_uses_undoable_session(self):
         self.sync.set_remote(str(self.server))
         self.sync.push()

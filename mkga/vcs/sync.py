@@ -221,6 +221,10 @@ def _friendly(result: GitResult, action: str) -> VcsError:
     if ("could not resolve host" in low or "failed to connect" in low or "timed out" in low
             or "unable to access" in low and "connect" in low):
         return VcsError(f"{action}: нет связи с сервером. Проверьте интернет и адрес. Ничего не изменено.")
+    if "gh007" in low or "email privacy restrictions" in low:
+        return VcsError(f"{action}: GitHub не принял отправку из-за защиты почты: в фиксации записана настоящая почта. "
+                        "Используйте скрытую почту ...@users.noreply.github.com или снимите на GitHub (Settings → Emails) "
+                        "галочку «Block command line pushes that expose my email».")
     if "non-fast-forward" in low or "fetch first" in low:
         return RejectedError(f"{action}: на сервере есть изменения, которых у вас ещё нет. Сначала нажмите "
                              "«Получить», затем отправьте снова. Ничего не отправлено.")

@@ -55,7 +55,7 @@ from mkga.vcs.remote import CHECK_WORDS, RemoteError, make_provider, parse_remot
 from mkga.vcs.repo import Repo
 from mkga.vcs.sync import CONFLICTS, KOMPAS_SUFFIXES, NO_REMOTE_BRANCH, DirtyError, Sync, SyncState
 
-from . import locks_ui, remote_ui
+from . import email_privacy, locks_ui, remote_ui
 
 TABS = (("summary", "Сводка"), ("recipe", "Рецепт"), ("images", "Картинки"))
 #: Чтения, которые окно запускает само (после действия или при выборе файла).
@@ -1401,10 +1401,37 @@ class VersionsWindow(WindowBase):
         if busy_files and not self.ask(foreign_text(busy_files, "отправить изменения"), "Всё равно отправить?"):
             ctx.log("Отправка отменена: файлы в работе у других людей.", tag="info")
             return False
-        branch = sync.push(on_line=self.progress_line, cancel=self.cancelled)
+        branch = self._push_branch(ctx, sync)
         ctx.log(f"Отправлено на сервер: ветка {branch}.", tag="ok")
         locks_ui.release_after_push(self, ctx, sync, locks.own(outgoing))
         return True
+
+    def _push_branch(self, ctx: ModContext, sync: Sync) -> str:
+        """Отправка; отказ из-за защиты почты GitHub предлагает скрытую почту и повторяет отправку."""
+        try:
+            return sync.push(on_line=self.progress_line, cancel=self.cancelled)
+        except VcsError as e:
+            if not email_privacy.refused([str(e), *self._git_lines]):
+                raise
+        blocked = ("GitHub не принял отправку: в фиксации записана ваша настоящая почта, а на GitHub включена защита "
+                   "почты.")
+        repo = sync.repo
+        old = email_privacy.current_email(repo)
+        provider, ref = self.server_provider(sync)
+        account = self.credentials.load(ref.host)[0]
+        email = email_privacy.address(provider, account.login)
+        count = len(email_privacy.unsent(repo))
+        if not self.ask(f"{blocked}\n\nMKGA может заменить почту {old} на скрытую {email} в неотправленных фиксациях "
+                        f"({count}) и запомнить её для этого проекта. Файлы не меняются.",
+                        "Заменить почту и отправить?"):
+            raise VcsError(f"{blocked} Ничего не отправлено и не изменено. Нажмите «Отправить» ещё раз и согласитесь "
+                           "на замену или снимите на GitHub (Settings → Emails) галочку «Block command line pushes "
+                           "that expose my email».")
+        changed = email_privacy.replace(repo, email)
+        ctx.log(f"Почта заменена на скрытую в фиксациях: {changed}.", tag="ok")
+        self.post("reload")
+        self._git_lines.clear()
+        return sync.push(on_line=self.progress_line, cancel=self.cancelled)
 
     def push(self) -> None:
         def work(ctx: ModContext) -> None:
