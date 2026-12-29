@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "name": "Фланец Ø60x8, 4 отв. Ø6 на Ø45, фаска 1x1",
+  "params": {
+    "D": 60,
+    "T": 8,
+    "d": 6,
+    "PCD": 45,
+    "c": 1
+  },
+  "ops": [
+    {
+      "op": "sketch",
+      "id": "outer",
+      "plane": "XOY",
+      "shapes": [
+        {
+          "circle": {
+            "x": 0,
+            "y": 0,
+            "r": "D/2"
+          }
+        }
+      ]
+    },
+    {
+      "op": "extrude",
+      "sketch": "outer",
+      "depth": "T"
+    },
+    {
+      "op": "hole",
+      "plane": "XOY",
+      "diameter": "d",
+      "circle": {
+        "count": 4,
+        "radius": "PCD/2",
+        "angle_deg": 0
+      }
+    },
+    {
+      "op": "chamfer",
+      "edges": {
+        "kind": "circle",
+        "radius": "D/2",
+        "at": {
+          "z": "T"
+        }
+      },
+      "distance": "c"
+    }
+  ],
+  "props": {
+    "title": "Фланец Ø60x8"
+  },
+  "expect": {
+    "volume_mm3": "pi*(D**2/4*T - d**2*T - c**2*(D/2 - c/3))",
+    "volume_tol": 1e-06,
+    "bbox_mm": [
+      "-D/2",
+      "-D/2",
+      0,
+      "D/2",
+      "D/2",
+      "T"
+    ],
+    "bbox_tol_mm": 0.001
+  }
+}

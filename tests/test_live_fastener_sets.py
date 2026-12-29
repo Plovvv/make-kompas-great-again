@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -96,6 +97,49 @@ class LiveFastenerSetTests(unittest.TestCase):
                 self.assertAlmostEqual(_origin(raw)[0], axes[0][0], places=4)
             m8 = sets.with_diameter(self.catalog.standards, std_set, "M8")
             self.assertEqual([i.size for i in m8.items], ["M8", "M8", "M8"])
+        finally:
+            doc.Close(0)
+        self.assertEqual(self.k.app7.Documents.Count, count)
+
+    def test_speed_of_twenty_sets(self):
+        """M03: двадцать наборов по три детали за один вызов; время печатается (мерка, порога нет)."""
+        from mkga.core import com_iface, selection
+        from mkga.core import constants as C
+        from mkga.core.model3d import Part
+        from mkga_components import place, sets
+        std_set = sets.default_sets()[1]
+        path = self.tmp / "plate20.m3d"
+        with self.ctx.session("плита на 20 отверстий") as session:
+            with Part.new(self.k) as part:
+                with part.sketch("XOY") as sk:
+                    sk.rect(-60, -50, 120, 100)
+                part.extrude(sk, 10)
+                with part.sketch("XOY") as sk:
+                    for i in range(5):
+                        for j in range(4):
+                            sk.circle(-40 + 20 * i, -30 + 20 * j, 3.3)
+                part.cut_extrude(sk, direction="both")
+                part.save_as(session, path)
+        count = self.k.app7.Documents.Count
+        doc = self.k.app7.Documents.Add(C.ksDocumentAssembly, False)
+        try:
+            top = doc.TopPart
+            plate = top.Parts.AddFromFile(str(path), True, False)
+            plate.Fixed = True
+            faces = list(com_iface.get(plate, "IFeature7", "ModelObjects", C.o3d_face))
+            info = [(f, selection.describe(f, top)) for f in faces]
+            holes = [f for f, d in info if d.get("surface") == "cylinder"]
+            topf = next(f for f, d in info if d.get("surface") == "plane" and d["normal"][2] > 0.5)
+            self.assertEqual(len(holes), 20)
+            folder = self.tmp / "parts20"
+            folder.mkdir(exist_ok=True)
+            start = time.perf_counter()
+            comps = place.place_many(self.k, self.ctx.session, self.catalog.standards, doc, folder, std_set,
+                                     holes, topf)
+            spent = time.perf_counter() - start
+            print(f"\n20 наборов (60 деталей): {spent:.1f} с", flush=True)
+            self.assertEqual(len(comps), 60)
+            self.assertEqual(int(top.Parts.Count), 61)
         finally:
             doc.Close(0)
         self.assertEqual(self.k.app7.Documents.Count, count)

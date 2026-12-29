@@ -108,17 +108,9 @@ class LibraryTests(unittest.TestCase):
                                  (ROOT / "docs" / "recipes" / source).read_bytes())
 
     def test_verified_live_flags_match_docs(self):
-        by_name = {example.name: example for example in knowledge.examples()}
-        for name in COPIES:
-            self.assertTrue(by_name[name].verified_live, name)       # A02: шесть образцов на v25
-        checked = ("countersunk-flange", "shell-box")             # A25: построены на v25 22.12.2026
-        for name in checked:
-            self.assertTrue(by_name[name].verified_live, name)
-        for name in NEW_EXAMPLES:
-            if name in checked:
-                continue
-            self.assertFalse(by_name[name].verified_live, name)
-            self.assertIn("на живом КОМПАС не проверено", by_name[name].description)
+        for example in knowledge.examples():           # все построены на v25: шесть A02, A25 22.12, остальные 29.12
+            self.assertTrue(example.verified_live, example.name)
+            self.assertNotIn("не проверено", example.description)
 
     def test_search_by_words_and_empty_query(self):
         self.assertEqual([example.name for example in knowledge.search_examples("", limit=20)],
@@ -264,7 +256,7 @@ class GuideIntegrationTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("MKGA_LIVE_KOMPAS") == "1",
                      "живая проверка: MKGA_LIVE_KOMPAS=1 и запущенный КОМПАС")
 class LiveLibraryTests(unittest.TestCase):
-    """Живая проверка всех образцов; новые помечены verified_live=false, пока она не выполнена."""
+    """Живая проверка всех образцов; новый помечается verified_live=false, пока она не выполнена."""
 
     @classmethod
     def setUpClass(cls):
